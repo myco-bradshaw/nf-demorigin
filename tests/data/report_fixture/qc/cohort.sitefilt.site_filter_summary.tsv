@@ -1,0 +1,8 @@
+step	sites_remaining	description
+input	1913	raw VCF
+biallelic_snps	1910	biallelic SNPs, >5 bp from indels
+site_quality	1892	exclude: QUAL<30 || INFO/QD<2.0 || INFO/FS>60.0 || INFO/MQ<40.0 || INFO/SOR>3.0 || INFO/MQRankSum<-12.5 || INFO/ReadPosRankSum<-8.0
+site_depth	1892	exclude INFO/DP > 224 (median 112 x 2.0)
+genotype_mask	1892	set GT missing where: FMT/DP<3 | FMT/GQ<20
+haploid_het_mask	1892	not applied (--ploidy diploid)
+polymorphic	1871	sites still polymorphic after masking

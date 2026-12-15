@@ -1,0 +1,925 @@
+{
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "https://example.org/demorigin/nextflow_schema.json",
+    "title": "demorigin pipeline parameters",
+    "description": "GADMA2 demographic modelling + geographic origin inference",
+    "type": "object",
+    "$defs": {
+        "input_output_options": {
+            "title": "Input/output options",
+            "type": "object",
+            "properties": {
+                "vcf": {
+                    "type": "string",
+                    "description": "Population VCF (bgzipped or plain). Biallelic SNPs are kept; haploid and diploid GTs both work. Give this or --input.",
+                    "format": "file-path",
+                    "exists": true,
+                    "pattern": "^\\S+\\.vcf(\\.gz|\\.bgz)?$"
+                },
+                "input": {
+                    "type": "string",
+                    "format": "file-path",
+                    "exists": true,
+                    "pattern": "^\\S+\\.(csv|tsv)$",
+                    "schema": "assets/schema_input.json",
+                    "description": "Samplesheet (.csv or .tsv) to call variants from instead of --vcf: sample,population,fastq_1,fastq_2,bam,is_historical,year (one row per lane/library/BAM). Needs --reference.",
+                    "help_text": "Rows with the same sample are merged before duplicate marking. is_historical blank = year < --old_sample_year. The popmap (and, without --sample_years, the sample years) are built from it."
+                },
+                "popmap": {
+                    "type": "string",
+                    "description": "Tab/space separated: sample<TAB>population (GADMA popmap format). Optional with --input (built from the samplesheet).",
+                    "format": "file-path",
+                    "exists": true
+                },
+                "pop_coords": {
+                    "type": "string",
+                    "description": "CSV with header population,latitude,longitude (decimal degrees).",
+                    "format": "file-path",
+                    "exists": true,
+                    "schema": "assets/schema_coords.json"
+                },
+                "outdir": {
+                    "type": "string",
+                    "description": "Output directory.",
+                    "default": "results",
+                    "format": "directory-path"
+                }
+            },
+            "required": [
+                "pop_coords",
+                "outdir"
+            ]
+        },
+        "polarisation_options": {
+            "title": "Ancestral-state polarisation",
+            "type": "object",
+            "properties": {
+                "ancestral": {
+                    "type": "string",
+                    "description": "How ancestral alleles are identified. Leave unset for auto: 'aa' when --outgroup_genomes is given, 'outgroup' when --outgroup_pop is given, otherwise 'none' (folded SFS, no psi).",
+                    "enum": [
+                        "outgroup",
+                        "aa",
+                        "ref",
+                        "none"
+                    ]
+                },
+                "outgroup_pop": {
+                    "type": "string",
+                    "description": "Population name in the popmap that holds outgroup samples (excluded from analyses)."
+                },
+                "reference": {
+                    "type": "string",
+                    "description": "Reference FASTA the VCF was called against (needed with --outgroup_genomes).",
+                    "format": "file-path",
+                    "exists": true
+                },
+                "outgroup_genomes": {
+                    "type": "string",
+                    "description": "CSV with columns name,type,file_1,file_2 (type: assembly | reads | bam). Each outgroup is aligned to --reference and its base at every SNP becomes INFO/AA; no variant recalling.",
+                    "format": "file-path",
+                    "exists": true,
+                    "schema": "assets/schema_outgroups.json"
+                },
+                "outgroup_min_depth": {
+                    "type": "integer",
+                    "description": "Minimum read depth for a read-based outgroup base.",
+                    "default": 3,
+                    "minimum": 1
+                },
+                "outgroup_min_mapq": {
+                    "type": "integer",
+                    "description": "Minimum mapping quality of outgroup alignments.",
+                    "default": 20,
+                    "minimum": 0
+                }
+            }
+        },
+        "filtering_options": {
+            "title": "Final filtering",
+            "type": "object",
+            "properties": {
+                "max_missing": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 1,
+                    "description": "Optional global cap on the fraction of missing genotypes per site (applied after the per-population filter)."
+                },
+                "thin_all": {
+                    "type": "boolean",
+                    "description": "Also use the LD-thinned SNP set for the SFS, GADMA, psi and diversity (behaviour before 1.14). By default those use every SNP, since their block bootstraps and CLAIC account for linkage; thinning then applies to ADMIXTURE, PCA, TreeMix and the clonality test only.",
+                    "default": false
+                },
+                "thin_window": {
+                    "type": "string",
+                    "description": "bcftools +prune window for LD thinning (e.g. 10kb). Empty/null disables thinning.",
+                    "default": "10kb"
+                },
+                "transversions_only": {
+                    "type": "boolean",
+                    "default": false,
+                    "description": "Keep only transversion SNPs, removing C<->T and A<->G changes that carry postmortem deamination damage in museum/historical specimens."
+                },
+                "min_pop_call_rate": {
+                    "type": "number",
+                    "default": 0.5,
+                    "minimum": 0,
+                    "maximum": 1,
+                    "description": "Keep a site only if every ingroup population has at least this fraction of its samples genotyped. Replaces the global missingness filter, so low-coverage specimens only cost sites in their own population."
+                }
+            }
+        },
+        "gadma_options": {
+            "title": "GADMA options",
+            "type": "object",
+            "properties": {
+                "pop_sets": {
+                    "type": "string",
+                    "description": "Population sets (<= 3 populations each) separated by ';', e.g. 'A,B,C;A,D,E'; or 'auto' for trios that fit every pair of populations together at least once, overlapping for the cross-set checks."
+                },
+                "topologies": {
+                    "type": "string",
+                    "description": "'all' runs one GADMA job per distinct rooted topology; 'fixed' uses the order given.",
+                    "default": "all",
+                    "enum": [
+                        "all",
+                        "fixed"
+                    ]
+                },
+                "projections": {
+                    "type": "string",
+                    "description": "Comma-separated SFS projections in chromosomes (same order as the set). Default: auto per population."
+                },
+                "engine": {
+                    "type": "string",
+                    "description": "GADMA engine.",
+                    "default": "moments",
+                    "enum": [
+                        "moments",
+                        "dadi"
+                    ]
+                },
+                "initial_structure": {
+                    "type": "string",
+                    "description": "GADMA initial structure, e.g. '1,1,1'."
+                },
+                "final_structure": {
+                    "type": "string",
+                    "description": "GADMA final structure, e.g. '2,1,1'."
+                },
+                "only_sudden": {
+                    "type": "boolean",
+                    "description": "Sudden size changes only.",
+                    "default": false
+                },
+                "no_migrations": {
+                    "type": "boolean",
+                    "description": "Disable migration.",
+                    "default": false
+                },
+                "symmetric_migrations": {
+                    "type": "boolean",
+                    "description": "Force symmetric migration.",
+                    "default": false
+                },
+                "local_optimizer": {
+                    "type": "string",
+                    "description": "GADMA local optimizer.",
+                    "default": "BFGS_log"
+                },
+                "gadma_repeats": {
+                    "type": "integer",
+                    "description": "Independent GA repeats per run (also = cpus requested).",
+                    "default": 4,
+                    "minimum": 1
+                },
+                "linked_snps": {
+                    "type": "boolean",
+                    "description": "Tell GADMA the SNPs are linked (it then ranks models by CLAIC from the --n_bootstrap spectra BUILD_SFS writes). Default: true, since the SFS uses every SNP; false with --thin_all (and --thin_window) or with fewer than 2 bootstrap spectra."
+                },
+                "mutation_rate": {
+                    "type": "number",
+                    "description": "Mutation rate per site per generation (for absolute units)."
+                },
+                "sequence_length": {
+                    "type": "integer",
+                    "description": "Legacy: one fixed sequence length for every population set. Times are then NOT comparable across sets; prefer --callable_length."
+                },
+                "callable_length": {
+                    "type": "integer",
+                    "description": "Genome-wide callable length in bp (variant + invariant sites passing the same filters as the VCF). With --mutation_rate gives absolute times; each fit uses callable_length x the fraction of VCF SNPs its SFS kept, so all sets share one time scale."
+                },
+                "generation_time": {
+                    "type": "number",
+                    "description": "Generation time in years."
+                },
+                "time_units_drawing": {
+                    "type": "string",
+                    "description": "Time units in model plots.",
+                    "default": "years",
+                    "enum": [
+                        "years",
+                        "kya",
+                        "generations"
+                    ]
+                },
+                "model_criterion": {
+                    "type": "string",
+                    "description": "Which GADMA best model to summarise.",
+                    "default": "aic",
+                    "enum": [
+                        "aic",
+                        "logLL"
+                    ]
+                },
+                "gadma_extra_params": {
+                    "type": "string",
+                    "description": "Text file of extra GADMA parameter lines appended verbatim.",
+                    "format": "file-path",
+                    "exists": true
+                },
+                "ancestral_misid": {
+                    "type": "boolean",
+                    "description": "When alleles are polarised, let GADMA estimate the ancestral-misidentification rate (recommended with a single outgroup).",
+                    "default": true
+                },
+                "n_bootstrap": {
+                    "type": "integer",
+                    "description": "Block-bootstrap spectra per run (used for CLAIC with linked SNPs and for parameter CIs). 0 disables both.",
+                    "default": 100,
+                    "minimum": 0
+                },
+                "bootstrap_block_bp": {
+                    "type": "integer",
+                    "description": "Bootstrap/jackknife block size in bp. Aim for >= 50 blocks genome-wide.",
+                    "default": 500000,
+                    "minimum": 1000
+                },
+                "skip_ci": {
+                    "type": "boolean",
+                    "description": "Skip Godambe confidence intervals for GADMA parameters.",
+                    "default": false
+                },
+                "model_structures": {
+                    "type": "string",
+                    "description": "Semicolon-separated GADMA final structures to compare, e.g. '1,1,1;1,2,2'. Each topology is fitted under each; structures whose length does not match a set's population count are skipped for that set."
+                },
+                "test_migration": {
+                    "type": "boolean",
+                    "default": false,
+                    "description": "Also fit a no-migration variant of every structure (migration test by CLAIC)."
+                },
+                "ci_refit": {
+                    "type": "boolean",
+                    "default": true,
+                    "description": "For each set's best model without complete Godambe CIs: re-optimise locally and recompute Godambe CIs; if that fails, refit on bootstrap spectra."
+                },
+                "skip_museum_bias": {
+                    "type": "boolean",
+                    "description": "Skip the parametric bootstrap that measures how treating museum specimens as contemporary biases each set's split times (MUSEUM_BIAS). It runs when the fits are in absolute units (--mutation_rate with a callable length), collection years are known and a generation time (or range) is given.",
+                    "default": false
+                },
+                "museum_bias_reps": {
+                    "type": "integer",
+                    "description": "MUSEUM_BIAS: simulated replicates with the real collection times (and as many contemporary controls).",
+                    "default": 20,
+                    "minimum": 2
+                },
+                "museum_bias_sim_bp": {
+                    "type": "integer",
+                    "description": "MUSEUM_BIAS: sequence simulated per replicate, in unlinked 1 Mb pieces.",
+                    "default": 10000000,
+                    "minimum": 100000
+                },
+                "museum_bias_refit": {
+                    "type": "string",
+                    "enum": [
+                        "times",
+                        "all"
+                    ],
+                    "default": "times",
+                    "description": "MUSEUM_BIAS: parameters re-optimised in each refit. 'times' (default) refits the split and epoch times with sizes and migration at the fitted values: the bias is a ratio of split times, and each optimiser step needs one model evaluation per refitted parameter, so this is several times cheaper. 'all' refits every parameter."
+                },
+                "museum_bias_maxiter": {
+                    "type": "integer",
+                    "description": "MUSEUM_BIAS: L-BFGS-B iterations per refit (started at the fitted model). Each iteration costs one model evaluation per free parameter; lower it to save time on large models.",
+                    "default": 30,
+                    "minimum": 1
+                },
+                "museum_bias_recombination_rate": {
+                    "type": "number",
+                    "description": "MUSEUM_BIAS: recombination rate per bp per generation within each simulated piece (affects only the spread between replicates).",
+                    "default": 1e-08,
+                    "minimum": 0
+                },
+                "ci_refit_bootstraps": {
+                    "type": "integer",
+                    "default": 20,
+                    "minimum": 0,
+                    "description": "Bootstrap spectra refitted when re-optimisation alone does not give CIs (0 = re-optimise only)."
+                },
+                "ci_refit_maxiter": {
+                    "type": "integer",
+                    "default": 20,
+                    "minimum": 1,
+                    "description": "L-BFGS-B iterations per refit (function evaluations capped at twice this)."
+                },
+                "mutation_rate_range": {
+                    "type": "string",
+                    "pattern": "^[0-9.eE+-]+,[0-9.eE+-]+$",
+                    "description": "Plausible range of the mutation rate, 'lo,hi' (per site per generation). Dated split intervals are widened to cover it (times scale with 1/rate). Write small numbers in full or as 1.0e-8 in a params file."
+                },
+                "generation_time_range": {
+                    "type": "string",
+                    "pattern": "^[0-9.eE+-]+,[0-9.eE+-]+$",
+                    "description": "Plausible range of the generation time in years, 'lo,hi'. Dated split intervals are widened to cover it."
+                },
+                "sampling_year": {
+                    "type": "integer",
+                    "description": "Calendar year the split dates count back from (default: the year of the run). Your specimens' median collection year is a sensible choice."
+                },
+                "dating_threshold_year": {
+                    "type": "integer",
+                    "default": 1492,
+                    "description": "Each dated split is reported as entirely after, entirely before, or spanning this year (1492: start of the window for human-mediated transfer to the Americas)."
+                }
+            }
+        },
+        "origin_options": {
+            "title": "Origin inference",
+            "type": "object",
+            "properties": {
+                "psi_downsample": {
+                    "type": "integer",
+                    "description": "Chromosomes per population for psi down-sampling.",
+                    "default": 2,
+                    "minimum": 2
+                },
+                "psi_bootstrap": {
+                    "type": "integer",
+                    "description": "Block-bootstrap replicates for the origin.",
+                    "default": 100,
+                    "minimum": 0
+                },
+                "psi_block_bp": {
+                    "type": "integer",
+                    "description": "Genomic block length (bp) for the psi, diversity-cline and old-specimen block bootstraps. Blocks span a fixed stretch of genome, whatever the SNP density.",
+                    "default": 1000000,
+                    "minimum": 1000
+                },
+                "grid_step": {
+                    "type": "number",
+                    "description": "Grid resolution (degrees).",
+                    "default": 0.25,
+                    "minimum": 0.01
+                },
+                "grid_margin": {
+                    "type": "number",
+                    "description": "Margin around sampled range (degrees).",
+                    "default": 5.0,
+                    "minimum": 0
+                },
+                "seed": {
+                    "type": "integer",
+                    "description": "Random seed.",
+                    "default": 42
+                },
+                "origin_pops": {
+                    "type": "string",
+                    "description": "Comma-separated populations for the geographic origin search (TDOA and diversity cline). psi, Tajima's D and diversity are still reported for all populations. Use to exclude populations reached by long-distance (e.g. human-mediated) jumps."
+                },
+                "sample_coords": {
+                    "type": "string",
+                    "format": "file-path",
+                    "exists": true,
+                    "description": "Table with sample,latitude,longitude (CSV or TSV). Adds a per-specimen psi/TDOA analysis within origin_pops; specimens with fewer than psi_downsample chromosomes (e.g. haploid) are skipped."
+                }
+            }
+        },
+        "skip_options": {
+            "title": "Skip steps",
+            "type": "object",
+            "properties": {
+                "skip_gadma": {
+                    "type": "boolean",
+                    "description": "Skip GADMA.",
+                    "default": false
+                },
+                "skip_origin": {
+                    "type": "boolean",
+                    "description": "Skip psi/diversity origin inference.",
+                    "default": false
+                }
+            }
+        },
+        "generic_options": {
+            "title": "Generic options",
+            "type": "object",
+            "properties": {
+                "python_container": {
+                    "type": "string",
+                    "description": "Image for python analysis modules (build from containers/Dockerfile)."
+                },
+                "help": {
+                    "type": "boolean",
+                    "description": "Show help.",
+                    "default": false,
+                    "hidden": true
+                },
+                "publish_dir_mode": {
+                    "type": "string",
+                    "description": "Publish mode.",
+                    "default": "copy",
+                    "enum": [
+                        "symlink",
+                        "rellink",
+                        "link",
+                        "copy",
+                        "copyNoFollow",
+                        "move"
+                    ],
+                    "hidden": true
+                },
+                "max_cpus": {
+                    "type": "integer",
+                    "description": "Max cpus per process.",
+                    "default": 16,
+                    "hidden": true
+                },
+                "max_memory": {
+                    "type": "string",
+                    "description": "Max memory per process.",
+                    "default": "64.GB",
+                    "hidden": true
+                },
+                "max_time": {
+                    "type": "string",
+                    "description": "Max time per process.",
+                    "default": "72.h",
+                    "hidden": true
+                },
+                "gadma_container": {
+                    "type": "string",
+                    "description": "Image for GADMA (build from containers/Dockerfile.gadma)."
+                },
+                "tools_container": {
+                    "type": "string",
+                    "description": "Image for plink/ADMIXTURE/TreeMix/minimap2/samtools (build from containers/Dockerfile.tools)."
+                },
+                "wave_build": {
+                    "type": "boolean",
+                    "default": false,
+                    "hidden": true,
+                    "description": "Set by -profile wave."
+                },
+                "calling_container": {
+                    "type": "string",
+                    "description": "Image built from containers/Dockerfile.calling (GATK4, bwa-mem2, fastp, samtools, bamUtil, pysam)."
+                }
+            }
+        },
+        "qc_options": {
+            "title": "VCF QC",
+            "type": "object",
+            "description": "Applied to the raw VCF before any analysis",
+            "properties": {
+                "skip_qc": {
+                    "type": "boolean",
+                    "description": "Skip site/genotype/sample QC (input VCF already filtered).",
+                    "default": false
+                },
+                "ploidy": {
+                    "type": "string",
+                    "description": "Organism ploidy. 'haploid' masks heterozygous calls and counts one chromosome per sample, even if genotypes are diploid-coded.",
+                    "default": "auto",
+                    "enum": [
+                        "auto",
+                        "haploid",
+                        "diploid"
+                    ]
+                },
+                "sample_ploidy": {
+                    "type": "string",
+                    "format": "file-path",
+                    "exists": true,
+                    "description": "Table of sample,ploidy (haploid/diploid, or 1/2; comma, tab or space separated) marking haploid samples among diploid ones, e.g. monokaryotic cultures among dikaryotic fruiting bodies. Their heterozygous calls become missing and each counts as one chromosome. With --input, the samplesheet's ploidy column does the same (and the samples are also called as haploid)."
+                },
+                "snp_gap": {
+                    "type": "integer",
+                    "description": "Drop SNPs within this many bp of an indel.",
+                    "default": 5,
+                    "minimum": 0
+                },
+                "min_qual": {
+                    "type": "number",
+                    "description": "Minimum site QUAL.",
+                    "default": 30
+                },
+                "gatk_hard_filters": {
+                    "type": "boolean",
+                    "description": "Apply GATK hard filters for annotations present in the header.",
+                    "default": true
+                },
+                "scale_length_by_site_filters": {
+                    "type": "boolean",
+                    "description": "Absolute units with --input: also scale the callable length by the share of SNPs the QUAL/GATK hard filters keep. Those filters drop SNPs but no invariant sites; if the dropped SNPs were mostly real, unscaled sizes and split times are too small (dates too recent) by that share. Off by default because the filters also remove false SNPs; the report states the share either way.",
+                    "default": false
+                },
+                "max_depth_factor": {
+                    "type": "number",
+                    "description": "Drop sites with INFO/DP greater than this multiple of the median.",
+                    "default": 2.0,
+                    "minimum": 1
+                },
+                "min_gt_depth": {
+                    "type": "integer",
+                    "description": "Set genotypes with FORMAT/DP below this to missing. Keep it at about min_gq/3 + 1 or more for diploid calls: with fewer reads a homozygote cannot reach the GQ threshold while a heterozygote can, so low-depth genotypes that survive are almost all heterozygous and heterozygosity is inflated in low-coverage samples (11-30% at 10x with a floor of 4 in the test data; 0-7% with 8).",
+                    "default": 8,
+                    "minimum": 0
+                },
+                "min_gq": {
+                    "type": "integer",
+                    "description": "Set genotypes with FORMAT/GQ below this to missing.",
+                    "default": 20,
+                    "minimum": 0
+                },
+                "max_sample_missing": {
+                    "type": "number",
+                    "description": "Remove samples with a higher fraction of missing genotypes.",
+                    "default": 0.5,
+                    "minimum": 0,
+                    "maximum": 1
+                },
+                "clone_correct": {
+                    "type": "boolean",
+                    "description": "Collapse clonal samples (repeated multilocus genotypes) to one representative.",
+                    "default": true
+                },
+                "relatedness_threshold": {
+                    "type": "number",
+                    "default": 0.35,
+                    "minimum": 0,
+                    "maximum": 1,
+                    "description": "Flag sample pairs within a population whose relatedness reaches this value (0.5 = full siblings, parent and offspring, or haploid sister spores of one fruiting body; 0.25 = half-sibs; 1 = clones). Works for haploid, diploid and mixed samples; populations with fewer than 4 samples are not assessed. 0 = off."
+                },
+                "remove_relatives": {
+                    "type": "boolean",
+                    "default": false,
+                    "description": "Keep one sample (the one with the least missing data) of each group of related samples (--relatedness_threshold). Default: report only."
+                },
+                "clone_threshold": {
+                    "type": "number",
+                    "description": "Maximum pairwise distance treated as clonal.",
+                    "default": 0.005,
+                    "minimum": 0,
+                    "maximum": 0.5
+                },
+                "min_samples_per_pop": {
+                    "type": "integer",
+                    "description": "Warn when a population retains fewer samples.",
+                    "default": 4,
+                    "minimum": 1
+                },
+                "qc_max_sites": {
+                    "type": "integer",
+                    "description": "Random SNP subset used for distances and PCA.",
+                    "default": 20000,
+                    "minimum": 500
+                },
+                "sample_years": {
+                    "type": "string",
+                    "format": "file-path",
+                    "exists": true,
+                    "description": "Table with sample and year columns (CSV or TSV; unknown years as N/A). Enables the old-specimen sensitivity analysis and --exclude_before."
+                },
+                "old_sample_year": {
+                    "type": "integer",
+                    "default": 1950,
+                    "description": "Specimens collected before this year are 'old' in the sensitivity analysis."
+                },
+                "exclude_before": {
+                    "type": "integer",
+                    "description": "Remove ingroup specimens collected before this year (for a full rerun without them). Unknown years are kept."
+                },
+                "pilot": {
+                    "type": "boolean",
+                    "description": "Pilot run: first population set, its given topology, the 1,2,2 model with migration, at the real GADMA settings. Reports runtime, repeat and Godambe convergence, and the projected cost of the full run. Skips origin, structure and sensitivity steps."
+                },
+                "skip_clonality": {
+                    "type": "boolean",
+                    "default": false,
+                    "description": "Skip the multilocus linkage disequilibrium (r̄d) test per population."
+                },
+                "clonality_max_missing": {
+                    "type": "number",
+                    "default": 0.2,
+                    "minimum": 0,
+                    "maximum": 1,
+                    "description": "Loci missing in more than this fraction of a population's samples are not used for r̄d."
+                },
+                "clonality_permutations": {
+                    "type": "integer",
+                    "default": 199,
+                    "minimum": 19,
+                    "description": "Permutations for the r̄d test (smallest p-value = 1/(n+1))."
+                },
+                "clonality_block_bp": {
+                    "type": "integer",
+                    "default": 100000,
+                    "minimum": 1,
+                    "description": "Loci further apart than this on a contig, or on different contigs, count as unlinked for the between-block r̄d."
+                },
+                "ab_min_depth": {
+                    "type": "integer",
+                    "default": 10,
+                    "minimum": 4,
+                    "description": "Allele-balance QC: only heterozygous calls with at least this many allele reads are used."
+                },
+                "ab_max_excess": {
+                    "type": "number",
+                    "default": 0.05,
+                    "minimum": 0,
+                    "maximum": 1,
+                    "description": "Allele-balance QC: a sample is flagged as mixed/contaminated when its excess of lopsided heterozygotes (minor allele < 30% of reads, beyond the binomial expectation) per callable bp is a robust outlier in the cohort and its lopsided share exceeds the expectation by at least this much."
+                },
+                "skip_genotype_qc": {
+                    "type": "boolean",
+                    "default": false,
+                    "description": "Skip the genotype QC: allele balance (mixed or contaminated samples), reference bias, and diversity per callable bp."
+                },
+                "exclude_mixed": {
+                    "type": "boolean",
+                    "default": false,
+                    "description": "Leave samples flagged as mixed or contaminated (allele-balance check) out of every analysis of this run. Default: report them only."
+                }
+            }
+        },
+        "structure_options": {
+            "title": "Population structure",
+            "type": "object",
+            "properties": {
+                "skip_structure": {
+                    "type": "boolean",
+                    "description": "Skip f-statistics, ADMIXTURE, TreeMix and the introductions analysis.",
+                    "default": false
+                },
+                "admixture_kmax": {
+                    "type": "integer",
+                    "description": "Largest K for ADMIXTURE (runs K=1..kmax).",
+                    "default": 6,
+                    "minimum": 1
+                },
+                "admixture_cv": {
+                    "type": "integer",
+                    "description": "ADMIXTURE cross-validation folds.",
+                    "default": 10,
+                    "minimum": 2
+                },
+                "treemix_max_m": {
+                    "type": "integer",
+                    "description": "TreeMix migration edges tested (0..max).",
+                    "default": 3,
+                    "minimum": 0
+                },
+                "treemix_k": {
+                    "type": "integer",
+                    "description": "SNPs per TreeMix block (accounts for linkage; used for SEs).",
+                    "default": 500,
+                    "minimum": 1
+                },
+                "skip_introductions": {
+                    "type": "boolean",
+                    "default": false,
+                    "description": "Skip the introductions analysis: the sample tree (neighbour joining on allele-sharing distance, rooted on the outgroup, block bootstrap) that counts separate lineages per region, and the per-sample source assignment by outgroup f3 / f4."
+                },
+                "introductions_bootstrap": {
+                    "type": "integer",
+                    "default": 100,
+                    "minimum": 0,
+                    "description": "Block-bootstrap trees for the introductions analysis (clade support and the share of trees splitting each region); 0 = point tree only."
+                },
+                "lineage_dating": {
+                    "type": "boolean",
+                    "default": true,
+                    "description": "When a region holds more than one lineage on the sample tree (moderate or strong evidence), date each lineage (introduction) with a two-population GADMA fit against its source population."
+                },
+                "lineage_min_samples": {
+                    "type": "integer",
+                    "default": 3,
+                    "minimum": 2,
+                    "description": "Smallest lineage (samples) given a GADMA fit to date it; smaller lineages get only their oldest collection year."
+                },
+                "lineage_structure": {
+                    "type": "string",
+                    "default": "1,2",
+                    "pattern": "^\\d+,\\d+$",
+                    "description": "GADMA final structure of the two-population lineage fits (periods before, after the split). 1,2 allows a founding size after the split, so a bottleneck is not read as time."
+                }
+            }
+        },
+        "gadma_run_control": {
+            "title": "GADMA run control",
+            "type": "object",
+            "description": "Checkpointing, retries, stopping rules and cluster submission for long GADMA fits.",
+            "properties": {
+                "gadma_checkpoint_dir": {
+                    "type": "string",
+                    "description": "Directory on a local or shared filesystem for GADMA checkpoints (default <outdir>/gadma_checkpoints; 'none' disables). A killed or timed-out fit resumes from here on retry or with -resume."
+                },
+                "gadma_checkpoint_minutes": {
+                    "type": "integer",
+                    "default": 15,
+                    "minimum": 1,
+                    "description": "Minutes between checkpoint copies."
+                },
+                "gadma_max_retries": {
+                    "type": "integer",
+                    "default": 3,
+                    "minimum": 0,
+                    "description": "Retries of a GADMA task after a kill or time limit; each resumes from its checkpoint."
+                },
+                "gadma_stuck_generations": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "description": "GADMA 'Stuck generation number': a genetic-algorithm stage stops after this many generations without improvement (GADMA default 100). The pilot report suggests a value."
+                },
+                "gadma_global_maxiter": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "description": "GADMA 'Global maxiter': cap on genetic-algorithm generations per structure stage."
+                },
+                "gadma_local_maxiter": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "description": "GADMA 'Local maxiter': cap on local-optimisation iterations."
+                },
+                "slurm_queue": {
+                    "type": "string",
+                    "description": "SLURM partition (-profile slurm)."
+                },
+                "slurm_options": {
+                    "type": "string",
+                    "description": "Extra sbatch options for every job, e.g. '--account=mylab --qos=long' (-profile slurm)."
+                },
+                "slurm_queue_size": {
+                    "type": "integer",
+                    "default": 50,
+                    "description": "Maximum jobs queued at once (-profile slurm)."
+                },
+                "gadma_keep_finished": {
+                    "type": "boolean",
+                    "default": true,
+                    "description": "Keep each finished GADMA fit in the checkpoint directory, keyed by its inputs and GADMA version; a task re-run with identical inputs (e.g. after changing --max_cpus or cleaning the work directory) reuses it instead of fitting again."
+                }
+            }
+        },
+        "variant_calling_options": {
+            "title": "Variant calling (--input)",
+            "type": "object",
+            "fa_icon": "fas fa-dna",
+            "description": "Read trimming, mapping and GATK4 joint genotyping when starting from reads or BAMs. Hard filters are applied afterwards by the VCF QC (--gatk_hard_filters).",
+            "properties": {
+                "cohort_name": {
+                    "type": "string",
+                    "default": "cohort",
+                    "description": "Name of the joint-genotyped VCF."
+                },
+                "min_read_length": {
+                    "type": "integer",
+                    "default": 36,
+                    "minimum": 15,
+                    "description": "fastp: drop reads shorter than this after trimming (modern samples)."
+                },
+                "historical_min_read_length": {
+                    "type": "integer",
+                    "default": 30,
+                    "minimum": 15,
+                    "description": "fastp: minimum read/merged-fragment length for historical samples."
+                },
+                "fastp_extra_args": {
+                    "type": "string",
+                    "description": "Extra fastp options for every sequencing unit."
+                },
+                "damage_mask_bp": {
+                    "anyOf": [
+                        {
+                            "type": "integer",
+                            "minimum": 0
+                        },
+                        {
+                            "type": "string",
+                            "pattern": "^(auto|[0-9]+)$"
+                        }
+                    ],
+                    "default": "auto",
+                    "description": "Read-end bases masked (N, quality 0) before HaplotypeCaller. auto = each sample's own damage tail from its measured C→T/G→A profile (any sample, labelled historical or not); a number = that many bases for historical samples only; 0 = off.",
+                    "errorMessage": "--damage_mask_bp: 'auto' or a number of bases (0 = off)"
+                },
+                "damage_mask_threshold": {
+                    "type": "number",
+                    "default": 0.01,
+                    "minimum": 0,
+                    "description": "auto mask: mask read positions whose excess C→T (5′) / G→A (3′) over the interior rate is at least this."
+                },
+                "damage_mask_max": {
+                    "type": "integer",
+                    "default": 10,
+                    "minimum": 0,
+                    "description": "auto mask: never mask more than this many bases per read end."
+                },
+                "hc_min_base_quality": {
+                    "type": "integer",
+                    "default": 20,
+                    "description": "HaplotypeCaller --min-base-quality-score."
+                },
+                "hc_min_mapq": {
+                    "type": "integer",
+                    "default": 20,
+                    "description": "HaplotypeCaller --minimum-mapping-quality."
+                },
+                "hc_extra_args": {
+                    "type": "string",
+                    "description": "Extra HaplotypeCaller options."
+                },
+                "genotype_extra_args": {
+                    "type": "string",
+                    "description": "Extra GenotypeGVCFs options."
+                },
+                "min_mapping_rate": {
+                    "type": "number",
+                    "default": 0.5,
+                    "minimum": 0,
+                    "maximum": 1,
+                    "description": "Flag samples with a lower fraction of reads mapped."
+                },
+                "min_mean_depth": {
+                    "type": "number",
+                    "default": 5,
+                    "minimum": 0,
+                    "description": "Flag samples below this mean non-duplicate depth."
+                },
+                "save_gvcf": {
+                    "type": "boolean",
+                    "default": true,
+                    "description": "Publish per-sample GVCFs (to add samples later without recalling the others)."
+                },
+                "save_alignments": {
+                    "type": "boolean",
+                    "default": false,
+                    "description": "Publish duplicate-marked BAMs."
+                },
+                "damage_mask_mode": {
+                    "type": "string",
+                    "default": "aware",
+                    "enum": [
+                        "aware",
+                        "symmetric",
+                        "all"
+                    ],
+                    "description": "Within each sample's damage tail: 'aware' gives quality 0 only to bases that could be deamination (T on reference C toward the 5' end, A on G toward the 3' end of merged reads): fewest bases, but in principle a small pull toward the reference at transition hets, which the genotype QC measures; 'symmetric' masks every read at reference C/T (5') and G/A (3') positions, so both alleles lose the same evidence (about half the tail; costs heterozygote recall); 'all' masks every tail base."
+                },
+                "optical_duplicate_distance": {
+                    "type": "integer",
+                    "default": 100,
+                    "minimum": 0,
+                    "description": "MarkDuplicates OPTICAL_DUPLICATE_PIXEL_DISTANCE: 100 for unpatterned flowcells, 2500 for patterned ones (NovaSeq, HiSeq X/4000). It only decides whether a duplicate is counted as optical or PCR in the metrics (and the library-size estimate); every duplicate is flagged either way."
+                }
+            }
+        }
+    },
+    "allOf": [
+        {
+            "$ref": "#/$defs/input_output_options"
+        },
+        {
+            "$ref": "#/$defs/variant_calling_options"
+        },
+        {
+            "$ref": "#/$defs/qc_options"
+        },
+        {
+            "$ref": "#/$defs/polarisation_options"
+        },
+        {
+            "$ref": "#/$defs/filtering_options"
+        },
+        {
+            "$ref": "#/$defs/gadma_options"
+        },
+        {
+            "$ref": "#/$defs/origin_options"
+        },
+        {
+            "$ref": "#/$defs/structure_options"
+        },
+        {
+            "$ref": "#/$defs/skip_options"
+        },
+        {
+            "$ref": "#/$defs/generic_options"
+        },
+        {
+            "$ref": "#/$defs/gadma_run_control"
+        }
+    ]
+}

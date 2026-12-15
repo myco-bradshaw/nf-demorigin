@@ -1,0 +1,14 @@
+rule	value
+per_population_call_rate	0.5
+ploidy_used	2
+expression	INFO/AN_g1>=4 && INFO/AN_g2>=4 && INFO/AN_g3>=4
+group_g1	P0
+group_g2	P1
+group_g3	P2
+sites_before	1854
+sites_after	1536
+snp_subsample	1
+snps_before_transversion_filter	1854
+snps_after_transversion_filter	1854
+snps_before_thinning	1536
+snps_after_thinning	1536

@@ -1,0 +1,44 @@
+{
+ "n_samples": 12,
+ "allele_depths": true,
+ "allele_balance_tested": true,
+ "mixed_samples": [
+  "P2_2"
+ ],
+ "reference_bias_tests": {
+  "ref_fraction_at_hets": {
+   "rho": -0.3090909090909091,
+   "p": 0.373,
+   "n": 10,
+   "label": "reference-allele share at heterozygotes",
+   "expected_sign_under_bias": 1,
+   "bias_signal": false
+  },
+  "missing_frac": {
+   "rho": -0.1393939393939394,
+   "p": 0.72,
+   "n": 10,
+   "label": "missingness",
+   "expected_sign_under_bias": 1,
+   "bias_signal": false
+  }
+ },
+ "reference_bias_signal": false,
+ "closest_population_to_reference": "P1",
+ "old_specimens_excluded_from_bias_tests": 2,
+ "diversity_per_bp": {
+  "P0": 0.004481933497824,
+  "P1": 0.002420147085051244,
+  "P2": 0.00456710375456748
+ },
+ "thresholds": {
+  "ab_min_depth": 10,
+  "skew_fraction": 0.3,
+  "ab_max_excess": 0.05,
+  "min_hets": 30
+ },
+ "warnings": [
+  "1 sample(s) have too many lopsided heterozygotes for one diploid individual (minor allele < 30% of reads in P2_2 36% vs 15% expected; robust outliers of the cohort in excess lopsided hets per bp): consistent with DNA from two individuals (several fruiting bodies in one specimen, or contamination). They add false heterozygotes and shared alleles; rerun with --exclude_mixed (or leave them out of --popmap) unless the mixture is understood."
+ ],
+ "version": "1.11.0"
+}

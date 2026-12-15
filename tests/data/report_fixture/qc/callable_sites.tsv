@@ -1,0 +1,17 @@
+level	name	n_samples	callable_bp	fraction_of_genome
+joint	all_ingroup_populations	12	104009	0.8667
+population	P0	4	114408	0.9534
+population	P1	4	113475	0.9456
+population	P2	4	113718	0.9476
+sample	P0_0	1	92425	0.7702
+sample	P0_1	1	92071	0.7673
+sample	P0_2	1	92464	0.7705
+sample	P0_3	1	91905	0.7659
+sample	P1_0	1	93200	0.7767
+sample	P1_1	1	91466	0.7622
+sample	P1_2	1	92439	0.7703
+sample	P1_3	1	83440	0.6953
+sample	P2_0	1	92113	0.7676
+sample	P2_1	1	91860	0.7655
+sample	P2_2	1	92100	0.7675
+sample	P2_3	1	84434	0.7036

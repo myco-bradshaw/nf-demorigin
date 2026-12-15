@@ -1,0 +1,65 @@
+process REPORT {
+    label 'process_single'
+    label 'demorigin_python'
+
+    conda "${moduleDir}/environment.yml"
+
+    input:
+    path summaries, stageAs: 'gadma/*'
+    path model_pngs
+    path psi_files
+    path div_files
+    path qc_files, stageAs: 'qc/*'
+    path structure_files, stageAs: 'structure/*'
+    path ci_files, stageAs: 'ci/*'
+    path popmap, stageAs: 'popmap_qc.txt'
+    path coords
+    val  full_fits   // number of GADMA fits the full (non-pilot) run would make
+    path lineage_files, stageAs: 'lineage/*'   // LINEAGE_DATING summaries and CIs, or []
+    path map_data, stageAs: 'natural_earth'   // Natural Earth shapefiles (assets/natural_earth)
+
+    output:
+    path "demorigin_report.html", emit: html
+    path "*.tsv"                , emit: tables
+    path "summary_verdicts.txt" , emit: verdicts
+    path "figures/*"            , emit: figures
+    path "versions.yml"         , emit: versions
+
+    script:
+    def summ = summaries ? "--summaries gadma/*.json" : ''
+    def psi  = psi_files ? '--psi-prefix psi' : ''
+    def div  = div_files ? '--div-prefix diversity' : ''
+    def qc   = qc_files ? '--qc-dir qc' : ''
+    def st   = structure_files ? '--structure-dir structure' : ''
+    def ci   = ci_files ? '--ci-dir ci' : ''
+    def lin  = lineage_files ? '--lineage-dir lineage' : ''
+    def pilot = params.pilot ? "--pilot --pilot-full-fits ${full_fits} --max-cpus ${params.max_cpus}" : ''
+    def dating = [params.mutation_rate ? "--mutation-rate ${params.mutation_rate}" : '',
+                  params.mutation_rate_range ? "--mutation-rate-range '${params.mutation_rate_range}'" : '',
+                  params.generation_time ? "--generation-time ${params.generation_time}" : '',
+                  params.generation_time_range ? "--generation-time-range '${params.generation_time_range}'" : '',
+                  params.sampling_year ? "--sampling-year ${params.sampling_year}" : '',
+                  "--threshold-year ${params.dating_threshold_year}"].findAll { it }.join(' ')
+    def label = (params.transversions_only ? 'SNP set: transversions only (damage-robust)' : 'SNP set: all SNPs') +
+                (params.origin_pops ? " | origin search over: ${params.origin_pops}" : '')
+    """
+    export MPLBACKEND=Agg
+    make_report.py ${summ} ${psi} ${div} ${qc} ${st} ${ci} ${lin} --popmap popmap_qc.txt --run-label "${label}" --coords ${coords} --map-data natural_earth ${pilot} ${dating} --outdir .
+    mkdir -p figures
+    touch summary_verdicts.txt
+
+    cat <<-END_VERSIONS > versions.yml
+    "${task.process}":
+        make_report: \$(make_report.py --version)
+    \$(py_versions.py python numpy matplotlib cartopy)
+    END_VERSIONS
+    """
+
+    stub:
+    """
+    mkdir -p figures && touch demorigin_report.html topology_ranking.tsv figures/stub.png summary_verdicts.txt
+    echo "summaries: ${summaries}" > stub_inputs.tsv
+    echo "psi: ${psi_files} div: ${div_files}" >> stub_inputs.tsv
+    echo '"${task.process}": {make_report: stub}' > versions.yml
+    """
+}

@@ -1,0 +1,29 @@
+# Singularity / Apptainer image for GADMA, moments, dadi, msprime (numpy < 2).
+# Built without Docker (same recipe as the matching Dockerfile):
+#   bash containers/build_singularity.sh <output folder>
+Bootstrap: docker
+From: mambaorg/micromamba:1.5.8
+
+%files
+    environment.gadma.yml /opt/environment.gadma.yml
+
+%post
+    export MAMBA_ROOT_PREFIX=/opt/conda
+    export PATH=/opt/conda/bin:/usr/local/bin:/usr/bin:/bin:$PATH
+    # dadi has no Linux wheel on PyPI, so pip compiles it: it needs a C compiler and the C headers.
+    # The sandbox option lets apt run inside an unprivileged (user-namespace / fakeroot) build.
+    apt-get -o APT::Sandbox::User=root update
+    apt-get -o APT::Sandbox::User=root install -y --no-install-recommends gcc libc6-dev procps
+    micromamba install -y -n base -f /opt/environment.gadma.yml
+    micromamba clean -a -y
+    rm -rf /var/lib/apt/lists/*
+    chmod -R a+rX /opt/conda
+
+%environment
+    export MAMBA_ROOT_PREFIX=/opt/conda
+    export PATH=/opt/conda/bin:$PATH
+    export MPLBACKEND=Agg
+
+%labels
+    pipeline demorigin
+    image demorigin-gadma

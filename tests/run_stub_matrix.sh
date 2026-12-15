@@ -1,0 +1,92 @@
+#!/usr/bin/env bash
+# Stub runs (-stub: no real tools, minutes) over the pipeline's main switches, plus inputs that must be
+# rejected with a clear message. Catches wiring, channel-shape, parameter-validation and samplesheet
+# errors that the default test profile alone does not exercise.
+#
+#   tests/run_stub_matrix.sh [workdir]        (needs nextflow on PATH)
+set -uo pipefail
+here=$(cd "$(dirname "$0")/.." && pwd)
+root=${1:-$(mktemp -d)}
+mkdir -p "$root"
+D=$here/tests/data/calling
+fails=0
+n=0
+
+run() {   # run <expect: ok|fail> <expected message (fail)> <profile> [nextflow args...]
+    local expect=$1 msg=$2 profile=$3; shift 3
+    n=$((n + 1))
+    local d="$root/case$n"
+    rm -rf "$d"; mkdir -p "$d"
+    ( cd "$d" && nextflow run "$here" -profile "$profile" -stub --max_memory 4.GB --outdir o -ansi-log false "$@" > run.log 2>&1 )
+    local rc=$?
+    local label="[$profile $*]"
+    if [ "$expect" = ok ]; then
+        if [ $rc -eq 0 ] && grep -q "demorigin finished" "$d/run.log"; then
+            echo "PASS $label ($(grep -c WARN "$d/run.log") warnings)"
+        else
+            echo "FAIL $label (exit $rc) — see $d/run.log"; grep -m5 -E "ERROR|Error|^\s*\*" "$d/run.log" | sed 's/^/     /'
+            fails=$((fails + 1))
+        fi
+    else
+        if [ $rc -ne 0 ] && grep -q -- "$msg" "$d/run.log"; then
+            echo "PASS $label rejected: $msg"
+        else
+            echo "FAIL $label should have been rejected with: $msg (exit $rc) — see $d/run.log"
+            fails=$((fails + 1))
+        fi
+    fi
+}
+
+# samplesheets for the rejection cases (absolute paths to the bundled test reads)
+mk() { awk -F, -v D="$D" 'BEGIN{OFS=","} NR==1{print; next} {$3=D"/"$3; $4=D"/"$4; print}' "$D/samplesheet.csv"; }
+mk > "$root/ok.csv"
+: > "$root/dummy.g.vcf.gz"
+{ mk; echo "P0_0,P0,,,,,2010,,$root/dummy.g.vcf.gz"; } > "$root/gvcf_plus_reads.csv"
+{ mk | sed '3s/,P0,/,P1,/'; } > "$root/two_pops.csv"
+# year / is_historical given on only one of a sample's rows: applies to all of its rows
+mk | awk -F, 'BEGIN{OFS=","} $1=="P1_3"{n++; $6=""; if(n==2) $7=""} {print}' > "$root/year_one_row.csv"
+mk | awk -F, 'BEGIN{OFS=","} $1=="P1_3"{n++; if(n==2) $6="false"} {print}' > "$root/hist_disagree.csv"
+# a TSV samplesheet made by scripts/make_samplesheet.py from the test reads and a metadata table
+awk -F, 'NR==1{print "sample\tpopulation\tyear"; next} !s[$1]++{print $1"\t"$2"\t"$7}' "$D/samplesheet.csv" > "$root/meta.tsv"
+python3 "$here/scripts/make_samplesheet.py" reads --reads "$D/reads" --metadata "$root/meta.tsv" \
+    --out "$root/made.tsv" --library-regex 'lib[A-Za-z0-9]+' 2> "$root/made.log" || { echo "FAIL make_samplesheet.py"; cat "$root/made.log"; }
+
+# per-sample ploidy: two haploid samples in the samplesheet, three in a --sample_ploidy table
+mk | awk -F, 'BEGIN{OFS=","} NR==1{print $0",ploidy"; next} {print $0","(($1=="P0_0"||$1=="P2_0")?"haploid":"")}' > "$root/ploidy.csv"
+# (header named like a metadata column; one misspelt name, which must only be warned about)
+printf 'Sample_name,ploidy\nP0_0,haploid\nP1_12,haploid\nP3_34,1\nP9_99,haploid\n' > "$root/sample_ploidy.csv"
+printf 'sample,ploidy\nP0_0,diploid\n' > "$root/diploid_only.csv"
+# --- must succeed
+run ok "" test
+run ok "" test --skip_qc --thin_window null --ploidy haploid --transversions_only
+run ok "" test --pilot
+run ok "" test --model_structures '1,1,1;1,2,2' --test_migration --mutation_rate 0.00000001 --callable_length 40000000
+run ok "" test_calling
+run ok "" test_calling --damage_mask_bp 3 --mutation_rate 0.0000001 --skip_genotype_qc
+run ok "" test_calling --damage_mask_bp 0 --exclude_mixed --skip_gadma
+run ok "" test_calling --input "$root/ok.csv" --skip_origin
+run ok "" test --mutation_rate 0.00000001 --callable_length 40000000 --generation_time 1 --mutation_rate_range '0.000000005,0.00000002' --generation_time_range '0.5,2' --sampling_year 1990
+run ok "" test_calling --damage_mask_mode all
+run ok "" test --pop_sets auto
+run ok "" test_calling --input "$root/year_one_row.csv"
+# absolute units with collection years: MUSEUM_BIAS wiring, and the calling route's callable length
+run ok "" test --mutation_rate 0.00000001 --callable_length 40000000 --generation_time 1 --sample_years "$here/tests/data/sample_years.csv"
+run ok "" test_calling --mutation_rate 0.00000001 --generation_time_range '0.5,2' --thin_all
+run ok "" test_calling --input "$root/made.tsv"
+run ok "" test_calling --input "$root/ploidy.csv"
+run ok "" test --sample_ploidy "$root/sample_ploidy.csv" --skip_qc
+run ok "" test --sample_ploidy "$root/sample_ploidy.csv" --mutation_rate 0.00000001 --callable_length 40000000 --generation_time 1 --sample_years "$here/tests/data/sample_years.csv"
+# Nextflow's strict syntax (the future default parser): the calling route with lanes and libraries
+NXF_SYNTAX_PARSER=v2 run ok "" test_calling --pop_sets auto
+NXF_SYNTAX_PARSER=v2 run ok "" test --pop_sets auto
+# --- must be rejected with a clear message
+run fail "--damage_mask_bp" test_calling --damage_mask_bp abc
+run fail "either --vcf or --input" test --input "$root/ok.csv" --reference "$D/reference.fa"
+run fail "rows give different populations" test_calling --input "$root/two_pops.csv"
+run fail "a gvcf row must be the sample's only row" test_calling --input "$root/gvcf_plus_reads.csv"
+run fail "rows disagree on is_historical" test_calling --input "$root/hist_disagree.csv"
+run fail "some samples are marked diploid" test --ploidy haploid --sample_ploidy "$root/diploid_only.csv"
+
+echo
+echo "$((n - fails)) of $n cases passed"
+[ $fails -eq 0 ]

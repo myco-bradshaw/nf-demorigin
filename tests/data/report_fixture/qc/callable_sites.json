@@ -1,0 +1,48 @@
+{
+ "genome_length": 120000,
+ "joint_callable_bp": 104009,
+ "joint_callable_fraction": 0.8667416666666666,
+ "removed_by_depth_cap": 0,
+ "depth_median": 117.0,
+ "depth_cap": 234.0,
+ "by_population": {
+  "P0": {
+   "n_samples": 4,
+   "samples_needed": 2,
+   "callable_bp": 114408
+  },
+  "P1": {
+   "n_samples": 4,
+   "samples_needed": 2,
+   "callable_bp": 113475
+  },
+  "P2": {
+   "n_samples": 4,
+   "samples_needed": 2,
+   "callable_bp": 113718
+  }
+ },
+ "by_sample": {
+  "P0_0": 92425,
+  "P0_1": 92071,
+  "P0_2": 92464,
+  "P0_3": 91905,
+  "P1_0": 93200,
+  "P1_1": 91466,
+  "P1_2": 92439,
+  "P1_3": 83440,
+  "P2_0": 92113,
+  "P2_1": 91860,
+  "P2_2": 92100,
+  "P2_3": 84434
+ },
+ "rules": {
+  "min_dp": 3,
+  "min_gq": 20,
+  "pop_call_rate": 0.5,
+  "max_missing": null,
+  "max_depth_factor": 2.0,
+  "outgroup": null
+ },
+ "version": "1.11.0"
+}

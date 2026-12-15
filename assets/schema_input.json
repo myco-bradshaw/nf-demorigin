@@ -1,0 +1,78 @@
+{
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "https://raw.githubusercontent.com/demorigin/assets/schema_input.json",
+    "title": "demorigin samplesheet for variant calling (--input)",
+    "description": "One row per sequencing unit (lane / library / BAM), or one GVCF row per sample. Rows sharing a sample name are merged before duplicate marking; units sharing a library are de-duplicated together. Relative file paths are resolved against the samplesheet's folder. An optional ploidy column (haploid/diploid) sets the ploidy of single samples, e.g. monokaryotic cultures among dikaryotic fruiting bodies.",
+    "type": "array",
+    "items": {
+        "type": "object",
+        "properties": {
+            "sample": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9_.-]+$",
+                "errorMessage": "sample: letters, digits, _ . - only (it becomes the VCF sample name)"
+            },
+            "population": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9_.-]+$",
+                "errorMessage": "population: letters, digits, _ . - only"
+            },
+            "fastq_1": {
+                "type": "string",
+                "pattern": "^\\S+\\.f(ast)?q(\\.gz)?$",
+                "errorMessage": "fastq_1 must be a FASTQ file (.fq/.fastq, optionally .gz) without spaces"
+            },
+            "fastq_2": {
+                "type": "string",
+                "pattern": "^\\S+\\.f(ast)?q(\\.gz)?$",
+                "errorMessage": "fastq_2 must be a FASTQ file (.fq/.fastq, optionally .gz) without spaces"
+            },
+            "bam": {
+                "type": "string",
+                "pattern": "^\\S+\\.(bam|cram)$",
+                "errorMessage": "bam must be a .bam or .cram aligned to --reference"
+            },
+            "is_historical": {
+                "type": "boolean",
+                "errorMessage": "is_historical: true or false (leave blank to decide from year and --old_sample_year)"
+            },
+            "year": {
+                "anyOf": [
+                    {
+                        "type": "integer",
+                        "minimum": 1000,
+                        "maximum": 2100
+                    },
+                    {
+                        "type": "string",
+                        "enum": [
+                            "NA",
+                            "N/A",
+                            "na"
+                        ]
+                    }
+                ],
+                "errorMessage": "year: four-digit collection year, or blank / NA"
+            },
+            "library": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9_.-]*$",
+                "errorMessage": "library: letters, digits, _ . - only (blank = one library per sample)"
+            },
+            "gvcf": {
+                "type": "string",
+                "pattern": "^\\S+\\.g(\\.)?vcf\\.gz$",
+                "errorMessage": "gvcf must be a bgzipped GVCF (.g.vcf.gz or .gvcf.gz) made against --reference"
+            },
+            "ploidy": {
+                "type": "string",
+                "pattern": "^([Hh]aploid|HAPLOID|[Dd]iploid|DIPLOID|1|2)?$",
+                "errorMessage": "ploidy: haploid, diploid, 1 or 2 (blank = --ploidy)"
+            }
+        },
+        "required": [
+            "sample",
+            "population"
+        ]
+    }
+}

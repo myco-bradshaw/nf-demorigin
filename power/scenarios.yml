@@ -1,0 +1,67 @@
+# Power study: can the pipeline, with YOUR sample design, tell the hypotheses apart?
+#
+#   python power/power_study.py simulate --scenarios power/scenarios.yml --replicates 10 --outdir power_runs
+#   bash power_runs/run_all.sh            (or submit the commands in it to your cluster)
+#   python power/power_study.py summarize --outdir power_runs
+#
+# Edit the design (sample sizes, collection years of historical specimens) to match your collection,
+# and the scenario parameters to the ranges you consider plausible. Times are in years before
+# `sampling_year`; they are converted to generations with `generation_time`.
+
+generation_time: 1.0          # years per generation used to SIMULATE (the truth)
+mutation_rate: 1.0e-8         # per site per generation used to SIMULATE
+# what the analysis assumes (passed to the pipeline): deliberately not exactly the truth
+analysis:
+  mutation_rate: "0.00000001"
+  mutation_rate_range: "0.000000005,0.00000002"
+  generation_time: 1
+  generation_time_range: "0.5,2"
+genome: {chromosomes: 10, length: 1000000, recombination_rate: 1.0e-8}
+sampling_year: 2020
+threshold_year: 1492
+
+coords:                        # population centroids (latitude, longitude)
+  ASIA: [15.0, 105.0]
+  NAM:  [25.0, -100.0]
+  SAM:  [-10.0, -60.0]
+  AUS:  [-25.0, 145.0]
+  OUT:  [5.0, 20.0]
+outgroup: OUT
+
+design:                        # per population: modern samples, and collection years of historical ones
+  ASIA: {n: 10, historical: [1910, 1935]}
+  NAM:  {n: 10, historical: [1904, 1921, 1950]}
+  SAM:  {n: 8,  historical: [1930]}
+  AUS:  {n: 8,  historical: []}
+  OUT:  {n: 3,  historical: []}
+missing: {modern: 0.05, historical: 0.30}   # genotype missingness
+damage_error: 0.002            # residual C->T / G->A genotype errors in historical specimens (after masking)
+
+scenarios:
+  asia_origin_human:
+    description: Asian origin; the Americas founded after 1492 and spread north to south; Australia founded recently with a bottleneck
+    sizes: {ASIA: 50000, NAM: 20000, SAM: 15000, AUS: 10000, OUT: 50000}
+    events:                    # pop founded from `from`, `years` before sampling, with `founder` individuals
+      - {pop: OUT, from: ASIA, years: 300000}
+      - {pop: NAM, from: ASIA, years: 400, founder: 500}
+      - {pop: SAM, from: NAM, years: 250, founder: 500}
+      - {pop: AUS, from: ASIA, years: 120, founder: 100}
+    focal_pair: [ASIA, NAM]
+  asia_origin_ancient:
+    description: Asian origin, but the Americas separated long before human transport (natural dispersal)
+    sizes: {ASIA: 50000, NAM: 20000, SAM: 15000, AUS: 10000, OUT: 50000}
+    events:
+      - {pop: OUT, from: ASIA, years: 300000}
+      - {pop: NAM, from: ASIA, years: 20000, founder: 2000}
+      - {pop: SAM, from: NAM, years: 12000, founder: 2000}
+      - {pop: AUS, from: ASIA, years: 120, founder: 100}
+    focal_pair: [ASIA, NAM]
+  americas_origin:
+    description: American origin; Asia colonised from the Americas long ago; Australia from Asia recently
+    sizes: {ASIA: 30000, NAM: 50000, SAM: 20000, AUS: 10000, OUT: 50000}
+    events:
+      - {pop: OUT, from: NAM, years: 300000}
+      - {pop: ASIA, from: NAM, years: 20000, founder: 2000}
+      - {pop: SAM, from: NAM, years: 12000, founder: 2000}
+      - {pop: AUS, from: ASIA, years: 120, founder: 100}
+    focal_pair: [ASIA, NAM]

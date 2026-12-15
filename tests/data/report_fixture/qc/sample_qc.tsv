@@ -1,0 +1,13 @@
+sample	population	year	status	reason	sites_called	missing_frac	het_rate	mean_depth	clone_group	nearest_population
+P0_0	P0	2010	keep		1524	0.1859	0.22047	9.6		P2
+P0_1	P0	2011	keep		1534	0.1806	0.15189	9.7		P0
+P0_2	P0	2012	keep		1506	0.1955	0.25299	9.7		P2
+P0_3	P0	2013	keep		1548	0.1731	0.22997	9.8		P2
+P1_0	P1	2014	keep		1560	0.1667	0.19551	9.7		P1
+P1_1	P1	2015	keep		1535	0.18	0.26515	9.7		P1
+P1_2	P1	2016	keep		1477	0.211	0.08531	9.6		P1
+P1_3	P1	1921	keep		1369	0.2687	0.16947	9.3		P1
+P2_0	P2	2018	keep		1543	0.1757	0.36876	9.6		P2
+P2_1	P2	2019	keep		1515	0.1907	0.35776	9.7		P2
+P2_2	P2	2020	keep		1457	0.2217	0.37886	9.6		P2
+P2_3	P2	1935	keep		1473	0.2131	0.38018	9.4		P2

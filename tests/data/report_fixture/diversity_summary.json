@@ -1,0 +1,59 @@
+{
+  "method": "heterozygosity-distance cline + Tajima's D",
+  "per_pop": {
+    "P0": {
+      "He_snp_mean": 0.27442181299603174,
+      "sites": 1536,
+      "seg_fraction": 0.6673177083333334,
+      "n_samples": 4,
+      "proj_n": 6,
+      "segregating_projected": 852.0714285714286,
+      "pi_per_snp": 0.2733523379231211,
+      "thetaW_per_snp": 0.2810014824679322,
+      "tajimas_D": -0.17731524804731866
+    },
+    "P1": {
+      "He_snp_mean": 0.16740451388888888,
+      "sites": 1536,
+      "seg_fraction": 0.3639322916666667,
+      "n_samples": 3,
+      "proj_n": 4,
+      "segregating_projected": 474.79999999999995,
+      "pi_per_snp": 0.16740451388888888,
+      "thetaW_per_snp": 0.16860795454545452,
+      "tajimas_D": -0.07498079780533459
+    },
+    "P2": {
+      "He_snp_mean": 0.293292720734127,
+      "sites": 1536,
+      "seg_fraction": 0.6080729166666666,
+      "n_samples": 4,
+      "proj_n": 6,
+      "segregating_projected": 765.3214285714284,
+      "pi_per_snp": 0.31726190476190474,
+      "thetaW_per_snp": 0.285987430023453,
+      "tajimas_D": 0.7122515240549571
+    }
+  },
+  "origin_pops": [
+    "P0",
+    "P1",
+    "P2"
+  ],
+  "version": "1.9.0",
+  "tajimas_D_note": "Computed on SNPs ascertained across all populations, projected to proj_n chromosomes. Recent bottleneck -> D > 0; recent expansion -> D < 0. Use for comparison among populations, not against 0 in absolute terms.",
+  "origin": {
+    "latitude": 30.0,
+    "longitude": 123.0,
+    "r": -0.21986849473190706,
+    "r2": 0.048342154975674644,
+    "slope_per_1000km": -0.01131087060332904,
+    "on_grid_edge": true,
+    "units": [
+      "P0",
+      "P1",
+      "P2"
+    ]
+  },
+  "note": "Origin = grid point where distance most strongly predicts declining diversity (most negative Pearson r), over origin_pops only."
+}

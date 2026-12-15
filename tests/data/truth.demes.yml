@@ -1,0 +1,43 @@
+time_units: generations
+generation_time: 1
+demes:
+- name: ANC
+  epochs:
+  - {end_time: 40000, start_size: 10000}
+- name: OUT
+  ancestors: [ANC]
+  epochs:
+  - {end_time: 0, start_size: 10000}
+- name: P0
+  ancestors: [ANC]
+  epochs:
+  - {end_time: 0, start_size: 10000}
+- name: P1
+  start_time: 4000
+  ancestors: [P0]
+  epochs:
+  - {end_time: 0, start_size: 600, end_size: 3500}
+- name: P2
+  start_time: 3300
+  ancestors: [P1]
+  epochs:
+  - {end_time: 0, start_size: 600, end_size: 3000}
+- name: P3
+  start_time: 2600
+  ancestors: [P2]
+  epochs:
+  - {end_time: 0, start_size: 600, end_size: 2500}
+- name: P4
+  start_time: 1900
+  ancestors: [P3]
+  epochs:
+  - {end_time: 0, start_size: 600, end_size: 2000}
+migrations:
+- demes: [P0, P1]
+  rate: 0.0002
+- demes: [P1, P2]
+  rate: 0.0002
+- demes: [P2, P3]
+  rate: 0.0002
+- demes: [P3, P4]
+  rate: 0.0002

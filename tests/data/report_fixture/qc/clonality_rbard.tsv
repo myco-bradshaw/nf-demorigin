@@ -1,0 +1,4 @@
+population	n_samples	n_loci	n_blocks	rbard	rbard_ci95_low	rbard_ci95_high	p_rbard	rbard_unlinked	rbard_unlinked_ci95_low	rbard_unlinked_ci95_high	p_rbard_unlinked	IA	flag	note
+P0	4													fewer than 5 samples
+P1	3													fewer than 5 samples
+P2	4													fewer than 5 samples

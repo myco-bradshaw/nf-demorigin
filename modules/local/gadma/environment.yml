@@ -1,0 +1,20 @@
+# GADMA pins h5py==3.10 (built against numpy 1.x). Newer moments/dadi releases pull numpy 2,
+# which breaks h5py at import ("numpy.dtype size changed"). These pins are tested together.
+channels:
+  - conda-forge
+  - bioconda
+dependencies:
+  - python=3.11
+  - numpy=1.26.4
+  - scipy=1.11.4
+  - matplotlib=3.7.3    # GADMA's model drawing uses matplotlib.cbook API removed in 3.8
+  - pandas=2.1.4
+  - pip
+  - pip:
+      - gadma==2.0.3
+      - moments-popgen==1.3.1
+      - dadi==2.4.4
+      - demes==0.2.3
+      - demesdraw==0.4.1
+      - msprime==1.3.3     # MUSEUM_BIAS: simulations with the real collection times
+      - tskit==0.5.8

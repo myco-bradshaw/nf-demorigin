@@ -1,0 +1,2409 @@
+#!/usr/bin/env python3
+"""
+make_report.py — combine GADMA topology comparisons with psi/TDOA and
+diversity-cline origin estimates into figures and a self-contained HTML report.
+
+Outputs (in --outdir):
+  topology_ranking.tsv           every GADMA run, ranked within each population set
+  origin_estimates.tsv           origin point from each line of evidence
+  figures/*.png|pdf              static figures
+  demorigin_report.html          interactive report (Leaflet map + embedded figures)
+"""
+import argparse
+import base64
+import csv
+import glob
+import html
+import json
+import math
+import os
+import sys
+
+import numpy as np
+
+sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
+from demorigin_tools import lon_arc  # noqa: E402  (shortest longitude arc; shared with the origin grid)
+import structure_io as sio  # noqa: E402
+import summarize_gadma as sg  # noqa: E402  (shared trace drawing)
+import gadma_ci as gci  # noqa: E402  (CI loading incl. refits)
+import trio_consistency as tcons  # noqa: E402
+
+import matplotlib
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt  # noqa: E402
+import matplotlib.ticker  # noqa: E402
+
+from demorigin_version import VERSION  # noqa: E402,F401  (single source of the version)
+INK = "#1f2933"
+MUTED = "#7b8794"
+ACCENT = "#c2410c"
+SEQ = "magma_r"
+
+
+# --------------------------------------------------------------------------- #
+def read_tsv(path):
+    if not path or not os.path.exists(path):
+        return []
+    with open(path) as fh:
+        return list(csv.DictReader(fh, delimiter="\t"))
+
+
+def read_coords(path):
+    out = {}
+    with open(path) as fh:
+        r = csv.DictReader(fh)
+        cols = {c.lower(): c for c in r.fieldnames}
+        for row in r:
+            out[row[cols["population"]].strip()] = (float(row[cols["latitude"]]), float(row[cols["longitude"]]))
+    return out
+
+
+def load_json(path):
+    if path and os.path.exists(path):
+        with open(path) as fh:
+            return json.load(fh)
+    return None
+
+
+def b64(fig_path):
+    with open(fig_path, "rb") as fh:
+        return "data:image/png;base64," + base64.b64encode(fh.read()).decode()
+
+
+def save(fig, outdir, name):
+    os.makedirs(os.path.join(outdir, "figures"), exist_ok=True)
+    png = os.path.join(outdir, "figures", name + ".png")
+    fig.savefig(png, dpi=200, bbox_inches="tight")
+    fig.savefig(os.path.join(outdir, "figures", name + ".pdf"), bbox_inches="tight")
+    plt.close(fig)
+    return png
+
+
+def style(ax):
+    for s in ("top", "right"):
+        ax.spines[s].set_visible(False)
+    ax.tick_params(colors=INK, labelsize=8)
+    ax.xaxis.label.set_color(INK)
+    ax.yaxis.label.set_color(INK)
+
+
+# Maps: populations spanning the antimeridian (Fiji at 178 E with the Americas) are drawn on one continuous
+# frame centred on PLOT_C (0 unless their shortest longitude arc crosses 180). px() gives a longitude in that
+# frame (relative to PLOT_C, in [-180, 180)); with PLOT_C = 0 it changes nothing.
+PLOT_C = 0.0
+
+
+def set_plot_frame(lons):
+    global PLOT_C
+    west, east = lon_arc(lons)
+    PLOT_C = ((west + east) / 2 + 180.0) % 360.0 - 180.0 if east > 180.0 else 0.0
+    return PLOT_C
+
+
+def px(lon):
+    if PLOT_C == 0.0:
+        return lon
+    r = (np.asarray(lon, float) - PLOT_C + 180.0) % 360.0 - 180.0
+    return float(r) if np.ndim(r) == 0 else r
+
+
+def lon_mean(lons):
+    """Circular mean of longitudes (an ancestor of Fiji and Mexico sits in the Pacific, not in Africa)."""
+    r = np.radians(np.asarray(lons, float))
+    return float(math.degrees(math.atan2(np.sin(r).mean(), np.cos(r).mean())))
+
+
+def haversine(lat1, lon1, lat2, lon2):
+    lat1, lon1, lat2, lon2 = map(math.radians, (lat1, lon1, lat2, lon2))
+    h = math.sin((lat2 - lat1) / 2) ** 2 + math.cos(lat1) * math.cos(lat2) * math.sin((lon2 - lon1) / 2) ** 2
+    return 2 * 6371.0088 * math.asin(math.sqrt(min(1, max(0, h))))
+
+
+# --------------------------------------------------------------------------- #
+def rank_topologies(summaries, cis=None):
+    """Rank every fit (topology x model structure x migration) within each population set.
+
+    Criterion, in order of preference:
+      CLAIC from GADMA_CI (Godambe; valid for linked SNPs, penalises extra parameters),
+      GADMA's own AIC/CLAIC score, then log-likelihood (only valid when all fits share a model).
+    Differences are read like AIC: > 10 strong, 4-10 moderate, < 4 not distinguishable."""
+    cis = cis or {}
+    by_set = {}
+    for s_ in summaries:
+        by_set.setdefault(s_["set_id"], []).append(s_)
+    rows, best = [], {}
+    for sid, runs in by_set.items():
+        def ci_of(r):
+            return cis.get(r.get("run_id") or f"{r['set_id']}__{r['order_id']}") or {}
+
+        def loglik(r):
+            v = None if r.get("ancestral_misid") else r.get("loglik_recomputed")
+            if v is None:
+                v = r.get("aic_model_loglik", r.get("logLL_model_loglik"))
+            return v
+        n_models = len({r.get("model_id", "default") for r in runs})
+        # CLAIC only when every fit converged (its penalty is meaningless away from an optimum)
+        if all(ci_of(r).get("claic_valid", ci_of(r).get("claic") is not None and
+                             ci_of(r).get("convergence", {}).get("converged", False)) for r in runs):
+            crit, score = "CLAIC (Godambe)", (lambda r: ci_of(r)["claic"])
+        elif all(r.get("aic_model_score", r.get("claic_model_score")) is not None for r in runs):
+            some_ci = any(ci_of(r) for r in runs)
+            crit = "GADMA AIC/CLAIC" + (" (CLAIC not used: not all fits converged)" if some_ci else "")
+            score = (lambda r: r.get("aic_model_score", r.get("claic_model_score")))
+        elif n_models == 1:
+            crit, score = "logL (uncorrected for linkage)", (lambda r: -(loglik(r) if loglik(r) is not None else -1e300))
+        else:
+            crit, score = "none available", (lambda r: 0.0)
+        runs.sort(key=score)
+        top = score(runs[0])
+        for i, r in enumerate(runs):
+            c = ci_of(r)
+            conv = c.get("convergence", {}).get("converged") if c else None
+            rc = r.get("repeat_convergence")
+            rows.append({
+                "set_id": sid, "rank": i + 1, "run_id": r.get("run_id"), "order_id": r["order_id"],
+                "model_id": r.get("model_id", "default"), "final_structure": r.get("final_structure"),
+                "migration": "no" if r.get("no_migrations") else "yes",
+                "population_order": ">".join(r["population_order"]),
+                "ancestral_lineage": r["ancestral_lineage"],
+                "newick": r.get("newick", "NA"),
+                "criterion": crit,
+                "score": score(r) if crit != "none available" else None,
+                "delta_score": (score(r) - top) if crit != "none available" else None,
+                "claic": c.get("claic") if c else None,
+                "gadma_loglik": r.get("aic_model_loglik", r.get("logLL_model_loglik")),
+                "gadma_score": r.get("aic_model_score", r.get("claic_model_score", r.get("logLL_model_score"))),
+                "n_parameters": c.get("n_parameters") if c else None,
+                "converged": "" if conv is None else ("yes" if conv else "NO"),
+                "repeats_at_best": f"{rc.get('n_at_best', rc.get('n_within_1pct'))}/{rc['n_repeats']}" if rc else "",
+                "error": r.get("error", r.get("loglik_recompute_error", "")),
+            })
+        best[sid] = runs[0]
+    return rows, best
+
+
+def crit_short(c):
+    return "CLAIC" if c.startswith("CLAIC") else "AIC" if c.startswith("GADMA") else "logL" if c.startswith("logL") else ""
+
+
+def support(d):
+    return "strong" if d > 10 else "moderate" if d > 4 else "not distinguishable"
+
+
+FOUNDER_GROWTH = 1.5   # later / founding size needed to call a small founding size a founder event
+
+
+def model_tests(rank_rows, summaries):
+    """Structured comparisons within each set, holding the topology fixed at the best one:
+    each alternative structure / migration setting vs the best fit, plus whether the
+    preferred topology is the same under every model."""
+    out = []
+    by_set = {}
+    for r in rank_rows:
+        by_set.setdefault(r["set_id"], []).append(r)
+    summ = {s_.get("run_id"): s_ for s_ in summaries}
+    for sid, rows in by_set.items():
+        if rows[0]["delta_score"] is None:
+            continue
+        b = rows[0]
+        same_topo = [r for r in rows if r["order_id"] == b["order_id"]]
+        def complexity(r):
+            # fitted parameter count first; structure (epochs, migration on/off) breaks ties
+            st = sum(int(x) for x in str(r.get("final_structure") or "0").split(",") if x.isdigit())
+            return (r["n_parameters"] if r.get("n_parameters") is not None else 0,
+                    st * 3 + (0 if r.get("migration") == "no" else 2))
+        for r in same_topo[1:]:
+            kind = ("size-change test" if r["final_structure"] != b["final_structure"] and r["migration"] == b["migration"]
+                    else "migration test" if r["migration"] != b["migration"] and r["final_structure"] == b["final_structure"]
+                    else "model test")
+            simpler = b if complexity(b) <= complexity(r) else r
+            out.append({"set_id": sid, "test": kind, "topology": b["newick"],
+                        "best_model": b["model_id"], "alternative": r["model_id"],
+                        "delta": r["delta_score"], "support_for_best": support(r["delta_score"]),
+                        "simpler_model": simpler["model_id"]})
+        # topology robustness: best topology under each model
+        for mid in dict.fromkeys(r["model_id"] for r in rows):
+            sub = [r for r in rows if r["model_id"] == mid]
+            if len(sub) > 1:
+                out.append({"set_id": sid, "test": "topology_under_model", "topology": sub[0]["newick"],
+                            "best_model": mid, "alternative": sub[1]["newick"],
+                            "delta": sub[1]["delta_score"] - sub[0]["delta_score"],
+                            "support_for_best": support(sub[1]["delta_score"] - sub[0]["delta_score"])})
+        # founder events in the best fit
+        sb = summ.get(b["run_id"]) or {}
+        for sp in sb.get("splits", []):
+            if sp.get("founder_ratio") is not None and sp["child"] in sb.get("population_order", []) + [
+                    d["name"] for d in sb.get("demes", []) if not d["extant"]]:
+                gr = sp.get("growth_after_founding")
+                out.append({"set_id": sid, "test": "founder", "topology": b["newick"], "best_model": b["model_id"],
+                            "alternative": f"{sp['child']} from " + ",".join(
+                                x if x in sb.get("population_order", []) else f"ancestral deme {x}"
+                                for x in sp["ancestors"]),
+                            "delta": sp["founder_ratio"], "growth_after_founding": gr,
+                            # founding small and growing at least 1.5-fold afterwards (None: older summaries)
+                            "grew": None if gr is None else gr >= FOUNDER_GROWTH,
+                            "support_for_best": ""})
+    return out
+
+
+def place_demes(run, coords, origin):
+    """Assign map coordinates to every deme of a GADMA graph.
+    extant -> sampled coordinates; root -> origin estimate (if any) else
+    centroid of descendants; other ancestors -> centroid of extant descendants."""
+    demes = {d["name"]: d for d in run.get("demes", [])}
+    kids = {n: [] for n in demes}
+    for n, d in demes.items():
+        for a in d["ancestors"]:
+            kids.setdefault(a, []).append(n)
+
+    def leaves(n):
+        if demes[n]["extant"] and n in coords:
+            return [n] + [l for k in kids.get(n, []) for l in leaves(k)]
+        return [l for k in kids.get(n, []) for l in leaves(k)]
+
+    loc = {}
+    for n, d in demes.items():
+        if d["extant"] and n in coords:
+            loc[n] = coords[n]
+        else:
+            ls = leaves(n)
+            if not d["ancestors"] and origin is not None:
+                loc[n] = origin
+            elif ls:
+                loc[n] = (float(np.mean([coords[l][0] for l in ls])), lon_mean([coords[l][1] for l in ls]))
+    return loc
+
+
+# --------------------------------------------------------------------------- #
+def fig_psi_surface(grid, boots, coords, origin, div_origin, outdir):
+    if not grid:
+        return None
+    la = np.array([float(r["latitude"]) for r in grid])
+    lo = np.round(px(np.array([float(r["longitude"]) for r in grid])), 6)
+    z = np.log10(np.array([float(r["rel_ssr"]) for r in grid]))
+    ul, uo = np.unique(la), np.unique(lo)
+    Z = np.full((len(ul), len(uo)), np.nan)
+    Z[np.searchsorted(ul, la), np.searchsorted(uo, lo)] = z
+    fig, ax, transform = map_axes(coords, extra=[(float(r["latitude"]), float(r["longitude"])) for r in boots])
+    kw = {"transform": transform} if transform else {}
+    cf = ax.contourf(uo, ul, Z, levels=14, cmap=SEQ + "", alpha=0.75, **kw)
+    cb = fig.colorbar(cf, ax=ax, shrink=0.75)
+    cb.set_label("log10(SSR / min SSR)  — lower = better fit", fontsize=8)
+    if boots:
+        ax.scatter([px(float(b["longitude"])) for b in boots], [float(b["latitude"]) for b in boots],
+                   s=6, c="white", edgecolors=INK, linewidths=0.3, alpha=0.7, zorder=4,
+                   label="bootstrap origins", **kw)
+    draw_pops(ax, coords, kw)
+    ax.scatter([px(origin[1])], [origin[0]], marker="*", s=260, c=ACCENT, edgecolors="white", zorder=6,
+               label="ψ / TDOA origin", **kw)
+    if div_origin:
+        ax.scatter([px(div_origin[1])], [div_origin[0]], marker="D", s=70, c="#2563eb", edgecolors="white",
+                   zorder=6, label="diversity-cline origin", **kw)
+    ax.legend(loc="lower left", fontsize=7, frameon=True)
+    ax.set_title("Origin of range expansion (ψ, time-difference-of-arrival)", fontsize=10, color=INK)
+    return save(fig, outdir, "origin_psi_tdoa")
+
+
+MAP_DATA = None        # folder of bundled Natural Earth shapefiles (--map-data); cartopy's own cache otherwise
+_WARNED = set()
+
+
+def warn_once(msg):
+    if msg not in _WARNED:
+        _WARNED.add(msg)
+        print(f"WARNING: {msg}", file=sys.stderr)
+
+
+def map_features(ext):
+    """Land, ocean, coastline and borders, loaded now rather than when the figure is saved.
+
+    cartopy fetches Natural Earth files lazily, while drawing, so on a compute node without internet the
+    download failed inside savefig, past any fallback, and stopped the report. The files come with the
+    pipeline (assets/natural_earth, --map-data); reading every geometry here makes a missing file fail
+    inside map_axes, which then draws a plain map instead.
+    """
+    import socket
+    import cartopy
+    import cartopy.feature as cfeature
+    if MAP_DATA:
+        cartopy.config["pre_existing_data_dir"] = os.path.abspath(MAP_DATA)
+    socket.setdefaulttimeout(20)          # a firewall that drops packets must not hang the report
+    # 1:50m for regional maps (small islands such as the Antilles), 1:110m for continental ones
+    scale = "50m" if max(ext[1] - ext[0], ext[3] - ext[2]) < 60 else "110m"
+    spec = [(("physical", "land"), {"facecolor": "#f3f4f6", "edgecolor": "none"}),
+            (("physical", "ocean"), {"facecolor": "#e6eef5", "edgecolor": "none"}),
+            (("physical", "coastline"), {"facecolor": "none", "linewidth": 0.4, "edgecolor": MUTED}),
+            (("cultural", "admin_0_boundary_lines_land"), {"facecolor": "none", "linewidth": 0.3,
+                                                           "edgecolor": "#cbd2d9"})]
+    out = []
+    for (cat, name), kw in spec:
+        f = cfeature.NaturalEarthFeature(cat, name, scale)
+        list(f.geometries())              # read (or fail) now
+        out.append((f, kw))
+    return out
+
+
+def load_introductions(sdir):
+    """Outputs of INTRODUCTIONS (bin/introductions.py), or None."""
+    if not sdir:
+        return None
+    found = glob.glob(os.path.join(sdir, "**", "*introductions_summary.json"), recursive=True)
+    if not found:
+        return None
+    stem = found[0][:-len("_summary.json")]
+    fig = stem + "_tree.png"
+    return {"summary": load_json(found[0]) or {}, "regions": read_tsv(stem + "_regions.tsv"),
+            "clades": read_tsv(stem + "_clades.tsv"), "sources": read_tsv(stem + "_sample_sources.tsv"),
+            "fig": fig if os.path.exists(fig) else None}
+
+
+def introduction_verdicts(intro):
+    """[(text, kind)] per region: separate lineages on the sample tree, and where its samples come from."""
+    if not intro or not intro.get("regions"):
+        return []
+    out = []
+    src = (intro.get("summary") or {}).get("sources_by_region") or {}
+    tv = {r["region"]: r for r in intro["regions"] if r.get("snp_set") == "transversions"}
+    for r in intro["regions"]:
+        if r.get("snp_set") != "all" or r.get("evidence") == "one sample":
+            continue
+        reg, k = r["region"], r.get("clades", "")
+        try:
+            sp = float(r.get("split_support") or "nan")
+        except ValueError:
+            sp = float("nan")
+        where = src.get(reg) or {}
+        srcs = ", ".join(f"{n} closest to {p}" for p, n in sorted(where.items(), key=lambda x: -x[1]))
+        tail = f" Closest other region of its samples (outgroup f3): {srcs}." if len(where) > 1 else ""
+        t = tv.get(reg)
+        if t and t.get("evidence") != r.get("evidence"):
+            tail += f" On transversions only the evidence is {t.get('evidence')} (damage may contribute)."
+        if r.get("evidence", "").startswith(("strong", "moderate")):
+            out.append((f"Introductions: {reg} ({r['n_samples']} samples) holds more than one lineage "
+                        f"({r['evidence'].split(':')[0]}: a clade joining some of its samples with "
+                        f"{'other regions' if r.get('split_clade') else 'others'} has {sp:.0%} bootstrap support; "
+                        f"{k} clades on the sample tree): consistent with separate introductions, or, for the "
+                        f"region of origin, several old lineages.{tail}", "answer"))
+        else:
+            out.append((f"Introductions: {reg} ({r['n_samples']} samples) is consistent with one lineage "
+                        f"(no clade splitting it has ≥ 70% bootstrap support; {k} clade(s) on the point tree)."
+                        + tail, "answer"))
+    cl = (intro.get("summary") or {}).get("closer_to_other_region") or []
+    if cl:
+        out.append((f"Samples closer (outgroup f3, z > 3) to another region than to their own: {', '.join(cl[:12])}"
+                    + (" …" if len(cl) > 12 else "") + ". Each is a candidate separate introduction (or a "
+                    "mislabelled sample); check them against the collection records.", "caveat"))
+    return out
+
+
+def lineage_dates(lin_dir, intro, a, samp_year):
+    """Date each lineage of a region holding several: its two-population GADMA fit (LINEAGE_DATING) dated
+    like the main splits, next to the oldest collection year of its specimens. Returns (rows, verdicts)."""
+    lineages = {L["lineage"]: L for L in ((intro or {}).get("summary") or {}).get("lineages") or []}
+    if not lineages:
+        return [], []
+    sums, cis = [], {}
+    if lin_dir:
+        sums = [s for s in (load_json(f) for f in sorted(glob.glob(os.path.join(lin_dir, "**", "*.summary.json"),
+                                                                   recursive=True))) if s and s.get("set_id")]
+        cis = gci.load_ci_dir(lin_dir)
+    best = rank_topologies(sums, cis)[1] if sums else {}
+    tl = split_timeline(best, cis)[0] if best else []
+    date_splits(tl, a.mutation_rate, parse_range(a.mutation_rate_range), a.generation_time,
+                parse_range(a.generation_time_range), samp_year, a.threshold_year)
+    by_lin = {}
+    for r in tl:
+        for p_ in r["pair"].split("|"):
+            if p_ in lineages:
+                by_lin[p_] = r
+    fmt = lambda y: f"{-y:,} BCE" if y < 0 else f"{y} CE"   # noqa: E731
+    rows, notes = [], []
+    for name, L in lineages.items():
+        r = by_lin.get(name) or {}
+        oldest = L.get("oldest_year")
+        oldest = int(oldest) if str(oldest).lstrip("-").isdigit() else None
+        row = {"lineage": name, "region": L.get("region"), "source": L.get("source", ""),
+               "n_samples": L.get("n_samples"), "samples": L.get("samples"),
+               "fitted": "yes" if r else ("no: " + str(L.get("why_not") or "fit missing") if not L.get("fit")
+                                          else "no: fit missing"),
+               "oldest_year": oldest if oldest is not None else "", "oldest_sample": L.get("oldest_sample", "")}
+        for k in ("split_time", "ci95_low", "ci95_high", "time_units", "units_mode", "fit_issues", "generations_low",
+                  "generations_high", "years_low", "years_median", "years_high", "calendar_from", "calendar_to",
+                  "p_after_threshold", "vs_threshold", "model_id"):
+            if k in r:
+                v = r[k]
+                row[k] = "" if isinstance(v, float) and not np.isfinite(v) else v
+        check = ""
+        if oldest is not None and "calendar_from" in r:
+            if r["calendar_from"] > oldest:
+                check = (f"CONFLICT: the fitted date ({fmt(r['calendar_from'])} to {fmt(r['calendar_to'])}) is after "
+                         f"the oldest specimen ({oldest}); the split is underestimated (museum specimens treated as "
+                         "contemporary, or the fit), or that specimen is misassigned")
+            elif r["calendar_to"] > oldest:
+                check = f"bounded by the oldest specimen: {fmt(r['calendar_from'])} to {oldest}"
+            else:
+                check = "consistent with the oldest specimen"
+        elif oldest is not None:
+            check = f"arrived no later than {oldest} (oldest specimen)"
+        row["check"] = check
+        rows.append(row)
+        src = f" from {L['source']}" if L.get("source") else ""
+        if r and "calendar_from" in r:
+            when = (f"{r['years_low']:,.0f}–{r['years_high']:,.0f} years before sampling ({fmt(r['calendar_from'])} "
+                    f"to {fmt(r['calendar_to'])}); P(after {a.threshold_year}) = {r['p_after_threshold']:.2f}")
+        elif r:
+            when = (f"split time {r['split_time']:.4g} {r.get('time_units') or ''}".rstrip()
+                    + (f" (95% CI {r['ci95_low']:.4g}–{r['ci95_high']:.4g})"
+                       if np.isfinite(r.get("ci95_low", np.nan)) else "")
+                    + ({"relative": "; relative units: give --mutation_rate (and --generation_time) for years",
+                        "fixed": "; one fixed --sequence_length: not dated (absolute units need the callable length: "
+                                 "--callable_length or the --input route)"}.get(r.get("units_mode"), "")
+                       if r.get("units_mode") != "absolute" else ""))
+        else:
+            when = "not fitted (" + (str(L.get("why_not")) if not L.get("fit") else "fit missing") + ")"
+        txt = f"Introduction dating: {name} ({L.get('n_samples')} samples{src}): {when}"
+        if check:
+            txt += f"; {check}"
+        elif oldest is not None:
+            txt += f"; oldest specimen {oldest}"
+        if r.get("fit_issues"):
+            txt += f". WARNING: {r['fit_issues']}"
+        notes.append((txt + ".", "caveat" if check.startswith("CONFLICT") or r.get("fit_issues") else "answer"))
+    if rows and any(r_.get("fitted") == "yes" for r_ in rows):
+        notes.append(("Introduction dates are split times from the lineage's sampled source; if its true source was "
+                      "an unsampled population, the introduction is younger than the split. They are not corrected "
+                      "for museum collection times; the oldest-specimen bound is.", "note"))
+    return rows, notes
+
+
+def map_axes(coords, extra=()):
+    pts = list(coords.values()) + list(extra)
+    lats = [p[0] for p in pts]
+    lons = [px(p[1]) for p in pts]
+    pad = max(2.0, 0.15 * max(max(lats) - min(lats), max(lons) - min(lons)))
+    ext = [min(lons) - pad, max(lons) + pad, min(lats) - pad, max(lats) + pad]
+    fig = None
+    try:
+        import cartopy.crs as ccrs
+        feats = map_features(ext)
+        fig = plt.figure(figsize=(8, 6))
+        proj = ccrs.PlateCarree(central_longitude=PLOT_C)    # data are given as px() longitudes in this frame
+        ax = plt.axes(projection=proj)
+        ax.set_extent(ext, crs=proj)
+        for f, kw in feats:
+            ax.add_feature(f, **kw)
+        gl = ax.gridlines(draw_labels=True, linewidth=0.2, color="#cbd2d9")
+        gl.top_labels = gl.right_labels = False
+        return fig, ax, proj
+    except Exception as e:
+        if fig is not None:
+            plt.close(fig)
+        warn_once(f"maps drawn without coastlines ({type(e).__name__}: {e})")
+        fig, ax = plt.subplots(figsize=(8, 6))
+        ax.set_xlim(ext[0], ext[1])
+        ax.set_ylim(ext[2], ext[3])
+        ax.set_xlabel("Longitude")
+        if PLOT_C:
+            from matplotlib.ticker import FuncFormatter
+            ax.xaxis.set_major_formatter(FuncFormatter(lambda x, _: f"{(x + PLOT_C + 180) % 360 - 180:.0f}"))
+        ax.set_ylabel("Latitude")
+        ax.set_aspect(1 / max(0.2, math.cos(math.radians(np.mean(lats)))))
+        style(ax)
+        return fig, ax, None
+
+
+def draw_pops(ax, coords, kw, sizes=None):
+    for p, (la, lo) in coords.items():
+        s = 60 if sizes is None else sizes.get(p, 60)
+        ax.scatter([px(lo)], [la], s=s, c=INK, edgecolors="white", linewidths=0.8, zorder=5, **kw)
+        ax.annotate(p, (px(lo), la), xytext=(5, 5), textcoords="offset points", fontsize=8, color=INK,
+                    zorder=7, **({"xycoords": kw["transform"]._as_mpl_transform(ax)} if kw else {}))
+
+
+def fig_spread(best_runs, coords, origin, outdir, div_rows, origin_units=None):
+    figs = {}
+    sizes = None
+    if div_rows:
+        h = {r["population"]: float(r["He_snp_mean"]) for r in div_rows if r["He_snp_mean"] not in ("nan", "")}
+        if h:
+            hmin, hmax = min(h.values()), max(h.values())
+            sizes = {p: 40 + 260 * ((v - hmin) / (hmax - hmin) if hmax > hmin else 0.5) for p, v in h.items()}
+    for sid, run in best_runs.items():
+        if "demes" not in run:
+            continue
+        use_o = origin if (origin_units is None or all(p in origin_units for p in run["population_order"])) else None
+        loc = place_demes(run, coords, use_o)
+        sub = {p: coords[p] for p in run["population_order"] if p in coords} or coords
+        fig, ax, transform = map_axes(sub, extra=[v for v in loc.values()])
+        loc = {k: (v[0], px(v[1])) for k, v in loc.items()}
+        kw = {"transform": transform} if transform else {}
+        times = [s["time"] for s in run["splits"]] or [1]
+        tmax = max(times)
+        cmap = plt.get_cmap("viridis")
+        for s in run["splits"]:
+            c = s["child"]
+            for a in s["ancestors"]:
+                if a in loc and c in loc and loc[a] != loc[c]:
+                    col = cmap(1 - s["time"] / tmax if tmax else 0.5)
+                    ax.annotate("", xy=(loc[c][1], loc[c][0]), xytext=(loc[a][1], loc[a][0]),
+                                arrowprops=dict(arrowstyle="-|>", color=col, lw=2.2,
+                                                connectionstyle="arc3,rad=0.18", shrinkA=6, shrinkB=8),
+                                zorder=3, **({"xycoords": transform._as_mpl_transform(ax),
+                                              "textcoords": transform._as_mpl_transform(ax)} if transform else {}))
+                    mx, my = (loc[a][1] + loc[c][1]) / 2, (loc[a][0] + loc[c][0]) / 2
+                    ax.text(mx, my, f"{s['time']:.3g}", fontsize=7, color=col, zorder=6, **kw,
+                            bbox=dict(boxstyle="round,pad=0.15", fc="white", ec="none", alpha=0.8))
+        # recent migration (epoch touching present)
+        mig = [m for m in run["migrations"] if m.get("rate") and m.get("end_time", 1) == 0]
+        if mig:
+            rmax = max(m["rate"] for m in mig)
+            for m in mig:
+                if m["source"] in loc and m["dest"] in loc:
+                    a, c = loc[m["source"]], loc[m["dest"]]
+                    ax.annotate("", xy=(c[1], c[0]), xytext=(a[1], a[0]),
+                                arrowprops=dict(arrowstyle="->", color=MUTED, lw=0.5 + 2.5 * m["rate"] / rmax,
+                                                linestyle="--", connectionstyle="arc3,rad=-0.25",
+                                                shrinkA=8, shrinkB=8, alpha=0.8),
+                                zorder=2, **({"xycoords": transform._as_mpl_transform(ax),
+                                              "textcoords": transform._as_mpl_transform(ax)} if transform else {}))
+        root = [d["name"] for d in run["demes"] if not d["ancestors"]]
+        for r in root:
+            if r in loc:
+                ax.scatter([loc[r][1]], [loc[r][0]], marker="*", s=280, c=ACCENT, edgecolors="white",
+                           zorder=6, **kw)
+                ax.annotate("ancestral\n(" + r + ")", (loc[r][1], loc[r][0]), xytext=(6, -16),
+                            textcoords="offset points", fontsize=7, color=ACCENT,
+                            **({"xycoords": transform._as_mpl_transform(ax)} if transform else {}))
+        draw_pops(ax, coords=sub, kw=kw, sizes=sizes)
+        unit = run.get("time_units", "")
+        ax.set_title(f"{sid}: inferred spread (best topology {run.get('newick', '')})\n"
+                     f"solid = splits (label: time, {unit}); dashed = present-day migration; "
+                     f"point size = diversity", fontsize=9, color=INK)
+        figs[sid] = save(fig, outdir, f"spread_map_{sid}")
+    return figs
+
+
+def fig_specimen_surface(grid, boots, pts, org, outdir):
+    sc = {r["sample"]: (float(r["latitude"]), float(r["longitude"])) for r in pts}
+    la = np.array([float(r["latitude"]) for r in grid])
+    lo = np.round(px(np.array([float(r["longitude"]) for r in grid])), 6)
+    z = np.log10(np.array([float(r["rel_ssr"]) for r in grid]))
+    ul, uo = np.unique(la), np.unique(lo)
+    Z = np.full((len(ul), len(uo)), np.nan)
+    Z[np.searchsorted(ul, la), np.searchsorted(uo, lo)] = z
+    fig, ax, tr = map_axes(sc, extra=[(float(b["latitude"]), float(b["longitude"])) for b in boots])
+    kw = {"transform": tr} if tr else {}
+    cf = ax.contourf(uo, ul, Z, levels=14, cmap=SEQ, alpha=0.7, **kw)
+    fig.colorbar(cf, ax=ax, shrink=0.75).set_label("log10(SSR / min SSR)", fontsize=8)
+    if boots:
+        ax.scatter([px(float(b["longitude"])) for b in boots], [float(b["latitude"]) for b in boots], s=6, c="white",
+                   edgecolors=INK, linewidths=0.3, alpha=0.7, zorder=4, **kw)
+    pops = sorted({r["population"] for r in pts})
+    cmap = plt.get_cmap("tab10")
+    psi = np.array([float(r["mean_signed_psi"]) for r in pts])
+    size = 25 + 90 * (psi.max() - psi) / (np.ptp(psi) or 1)  # bigger = closer to origin
+    for k, p in enumerate(pops):
+        idx = [i for i, r in enumerate(pts) if r["population"] == p]
+        ax.scatter([px(float(pts[i]["longitude"])) for i in idx], [float(pts[i]["latitude"]) for i in idx],
+                   s=size[idx], color=cmap(k % 10), edgecolors="white", linewidths=0.6, zorder=5, label=p, **kw)
+    ax.scatter([px(org["longitude"])], [org["latitude"]], marker="*", s=260, c=ACCENT, edgecolors="white", zorder=6,
+               label="origin", **kw)
+    ax.legend(fontsize=7, loc="lower left", frameon=True)
+    ax.set_title("Per-specimen ψ / TDOA (point size: closer to origin by mean ψ)", fontsize=10, color=INK)
+    return save(fig, outdir, "origin_psi_per_specimen")
+
+
+def fig_div_stats(rows, outdir):
+    rows = [r for r in rows if r.get("He_snp_mean") not in ("", "nan")]
+    if not rows:
+        return None
+    rows.sort(key=lambda r: -float(r["He_snp_mean"]))
+    names = [r["population"] for r in rows]
+    he = [float(r["He_snp_mean"]) for r in rows]
+    td = [float(r["tajimas_D"]) if r.get("tajimas_D") not in ("", "nan", None) else np.nan for r in rows]
+    fig, axes = plt.subplots(1, 2, figsize=(9, 3.2))
+    axes[0].barh(names, he, color=MUTED)
+    axes[0].invert_yaxis()
+    axes[0].set_xlabel("Expected heterozygosity at SNPs")
+    axes[1].barh(names, td, color=[ACCENT if v > 0 else "#2563eb" for v in td])
+    axes[1].invert_yaxis()
+    axes[1].axvline(0, color=INK, lw=0.6)
+    axes[1].set_xlabel("Tajima's D (projected)")
+    for ax in axes:
+        style(ax)
+    fig.tight_layout()
+    return save(fig, outdir, "diversity_tajimasD")
+
+
+def fig_damage(rows, outdir, threshold):
+    pts = [r for r in rows if r.get("year") not in (None, "", "None") and r.get("ct_ga_fraction") not in ("", "nan")]
+    if not pts:
+        return None
+    fig, ax = plt.subplots(figsize=(6, 3.6))
+    pops = sorted({r["population"] for r in pts})
+    cmap = plt.get_cmap("tab10")
+    for k, p in enumerate(pops):
+        rr = [r for r in pts if r["population"] == p]
+        ax.scatter([int(r["year"]) for r in rr], [float(r["ct_ga_fraction"]) for r in rr], s=30,
+                   color=cmap(k % 10), label=p, edgecolors="white", linewidths=0.5)
+    ax.axvline(threshold, color=ACCENT, ls="--", lw=1)
+    ax.set_xlabel("Collection year")
+    ax.set_ylabel("C>T / G>A fraction of private singletons")
+    ax.set_title("DNA-damage proxy by specimen age (dashed: old-specimen cutoff)", fontsize=9)
+    ax.legend(fontsize=7, frameon=False, bbox_to_anchor=(1.01, 1), loc="upper left")
+    style(ax)
+    return save(fig, outdir, "damage_by_year")
+
+
+def fig_admixture(adm, popmap, outdir):
+    Ks = sorted(k for k in adm["Q"] if k >= 2)[:6]
+    if not Ks:
+        return None
+    samples = adm["samples"]
+    pops = [popmap.get(s_, "?") for s_ in samples]
+    pop_order = list(dict.fromkeys(sorted(pops)))
+    Qb = adm["Q"][adm["best_K"]] if adm["best_K"] in adm["Q"] else adm["Q"][Ks[-1]]
+    order = sorted(range(len(samples)), key=lambda i: (pop_order.index(pops[i]), -Qb[i].max(), int(np.argmax(Qb[i]))))
+    cmap = plt.get_cmap("tab10")
+    fig, axes = plt.subplots(len(Ks), 1, figsize=(max(7, 0.13 * len(samples) + 2), 1.1 * len(Ks) + 0.9), sharex=True)
+    axes = np.atleast_1d(axes)
+    for ax, K in zip(axes, Ks):
+        Q = adm["Q"][K][order]
+        bottom = np.zeros(len(order))
+        for k in range(K):
+            ax.bar(range(len(order)), Q[:, k], bottom=bottom, width=1.0, color=cmap(k % 10), linewidth=0)
+            bottom += Q[:, k]
+        ax.set_ylim(0, 1)
+        ax.set_yticks([])
+        ax.set_ylabel(f"K={K}" + (" *" if K == adm["best_K"] else ""), rotation=0, ha="right", va="center", fontsize=8)
+        for sp in ("top", "right", "left"):
+            ax.spines[sp].set_visible(False)
+        pos = 0
+        for p in pop_order:
+            n = sum(1 for i in order if pops[i] == p)
+            ax.axvline(pos - 0.5, color="white", lw=1.2)
+            pos += n
+    pos, ticks, labs = 0, [], []
+    for p in pop_order:
+        n = sum(1 for i in order if pops[i] == p)
+        ticks.append(pos + n / 2 - 0.5)
+        labs.append(p)
+        pos += n
+    axes[-1].set_xticks(ticks, labs, fontsize=8, rotation=30, ha="right")
+    axes[-1].set_xlim(-0.5, len(order) - 0.5)
+    axes[0].set_title("ADMIXTURE ancestry proportions (* = lowest cross-validation error)", fontsize=10)
+    return save(fig, outdir, "admixture")
+
+
+def fig_admixture_cv(adm, outdir):
+    if not adm["cv"]:
+        return None
+    fig, ax = plt.subplots(figsize=(4, 2.8))
+    ks = [r["K"] for r in adm["cv"]]
+    cv = [r["cv_error"] for r in adm["cv"]]
+    ax.plot(ks, cv, "-o", color=INK, ms=4)
+    ax.scatter([adm["best_K"]], [min(cv)], s=80, color=ACCENT, zorder=3)
+    ax.set_xlabel("K")
+    ax.set_ylabel("cross-validation error")
+    style(ax)
+    return save(fig, outdir, "admixture_cv")
+
+
+def fig_outgroup_f3(rows, outdir):
+    if not rows:
+        return None
+    pops = sorted({r["pop_1"] for r in rows} | {r["pop_2"] for r in rows})
+    k = len(pops)
+    M = np.full((k, k), np.nan)
+    for r in rows:
+        i, j = pops.index(r["pop_1"]), pops.index(r["pop_2"])
+        M[i, j] = M[j, i] = float(r["f3"])
+    order = np.argsort(-np.nanmean(M, axis=1))
+    M = M[np.ix_(order, order)]
+    labs = [pops[i] for i in order]
+    fig, ax = plt.subplots(figsize=(1.2 + 0.55 * k, 1.0 + 0.5 * k))
+    im = ax.imshow(M, cmap="viridis")
+    ax.set_xticks(range(k), labs, rotation=90, fontsize=8)
+    ax.set_yticks(range(k), labs, fontsize=8)
+    for i in range(k):
+        for j in range(k):
+            if np.isfinite(M[i, j]):
+                ax.text(j, i, f"{M[i, j]:.3f}", ha="center", va="center", fontsize=6,
+                        color="white" if M[i, j] < np.nanmean(M) else "black")
+    fig.colorbar(im, ax=ax, shrink=0.8).set_label(f"outgroup f3 ({rows[0]['outgroup']})", fontsize=8)
+    ax.set_title("Shared drift (outgroup f3; higher = more shared history)", fontsize=9)
+    return save(fig, outdir, "outgroup_f3")
+
+
+def fig_treemix(model, outdir):
+    lay = sio.treemix_layout(model["stem"]) if model else None
+    if not lay:
+        return None
+    fig, ax = plt.subplots(figsize=(6.5, 0.45 * len(lay["labels"]) + 1.5))
+    for x0, y0, x1, y1 in lay["segments"]:
+        ax.plot([x0, x0], [y0, y1], color=INK, lw=1.2)
+        ax.plot([x0, x1], [y1, y1], color=INK, lw=1.2)
+    for x, y, name in lay["labels"]:
+        ax.text(x, y, " " + name, va="center", fontsize=9, color=INK)
+    cmap = plt.get_cmap("YlOrRd")
+    for (x0, y0, x1, y1, w), mg in zip(lay["arrows"], model["migrations"] + [{}] * len(lay["arrows"])):
+        ax.annotate("", xy=(x1, y1), xytext=(x0, y0),
+                    arrowprops=dict(arrowstyle="-|>", color=cmap(0.35 + 0.65 * min(w / 0.5, 1)), lw=2,
+                                    connectionstyle="arc3,rad=0.25"))
+        ax.text((x0 + x1) / 2, (y0 + y1) / 2, f"{w:.2f}", fontsize=7, color=ACCENT)
+    xs = [s_[2] for s_ in lay["segments"]] + [l[0] for l in lay["labels"]]
+    ax.set_xlim(-0.02 * max(xs), max(xs) * 1.25)
+    ax.set_yticks([])
+    ax.set_xlabel("drift parameter")
+    for sp in ("top", "right", "left"):
+        ax.spines[sp].set_visible(False)
+    ve = model.get("variance_explained")
+    ax.set_title(f"TreeMix, m = {model['m']} migration edge(s)"
+                 + (f", {ve * 100:.2f}% of variance explained" if ve is not None else "")
+                 + "\n(arrows: migration, labelled with weight)", fontsize=9)
+    return save(fig, outdir, f"treemix_m{model['m']}")
+
+
+def fig_ci(ci, title, outdir, name):
+    rows = [r for r in ci.get("parameters", []) if r.get("kind") in ("time", "size", "migration", "pulse")
+            and np.isfinite(r.get("value", np.nan))]
+    if not rows:
+        return None
+    kinds = [k for k in ("time", "size", "migration", "pulse") if any(r["kind"] == k for r in rows)]
+    fig, axes = plt.subplots(len(kinds), 1, figsize=(7.5, 0.6 + sum(0.32 * sum(r["kind"] == k for r in rows) + 0.5 for k in kinds)),
+                             squeeze=False)
+    for ax, k in zip(axes[:, 0], kinds):
+        rr = [r for r in rows if r["kind"] == k]
+        y = np.arange(len(rr))
+        v = np.array([r["value"] for r in rr])
+        lo = np.array([r["ci95_low"] for r in rr])
+        hi = np.array([r["ci95_high"] for r in rr])
+        ax.hlines(y, lo, hi, color=MUTED, lw=3)
+        ax.scatter(v, y, color=ACCENT, zorder=3, s=22)
+        ax.set_yticks(y, [r["description"][:55] for r in rr], fontsize=7)
+        ax.set_xscale("log")
+        ax.xaxis.set_minor_formatter(matplotlib.ticker.NullFormatter())
+        ax.invert_yaxis()
+        ax.set_xlabel({"time": f"time ({ci.get('time_units', '')})", "size": "population size",
+                       "migration": "migration rate", "pulse": "pulse proportion"}[k], fontsize=8)
+        style(ax)
+    axes[0, 0].set_title(title, fontsize=9)
+    fig.tight_layout()
+    return save(fig, outdir, name)
+
+
+def fig_psi_heatmap(pairs, outdir):
+    if not pairs:
+        return None
+    pops = list(dict.fromkeys([r["pop_i"] for r in pairs] + [r["pop_j"] for r in pairs]))
+    k = len(pops)
+    M = np.full((k, k), np.nan)
+    Zs = np.full((k, k), np.nan)
+    for r in pairs:
+        i, j = pops.index(r["pop_i"]), pops.index(r["pop_j"])
+        v = float(r["psi"])
+        M[i, j], M[j, i] = v, -v
+        try:
+            z = float(r["z"])
+            Zs[i, j], Zs[j, i] = z, -z
+        except ValueError:
+            pass
+    order = np.argsort(np.nanmean(M, axis=1))
+    M, Zs = M[np.ix_(order, order)], Zs[np.ix_(order, order)]
+    labs = [pops[i] for i in order]
+    lim = np.nanmax(np.abs(M)) or 1
+    fig, ax = plt.subplots(figsize=(1.2 + 0.55 * k, 1.0 + 0.5 * k))
+    im = ax.imshow(M, cmap="RdBu_r", vmin=-lim, vmax=lim)
+    ax.set_xticks(range(k), labs, rotation=90, fontsize=8)
+    ax.set_yticks(range(k), labs, fontsize=8)
+    for i in range(k):
+        for j in range(k):
+            if np.isfinite(Zs[i, j]) and abs(Zs[i, j]) >= 3:
+                ax.text(j, i, "•", ha="center", va="center", fontsize=8, color="white")
+    cb = fig.colorbar(im, ax=ax, shrink=0.8)
+    cb.set_label("ψ(row, column)", fontsize=8)
+    ax.set_title("Directionality index ψ\n(red: row farther from origin; • |z| ≥ 3)", fontsize=9)
+    return save(fig, outdir, "psi_matrix")
+
+
+CLINE_LABEL = {"He_snp_mean": "Expected heterozygosity at SNPs", "pi_per_callable_bp": "π per callable bp"}
+
+
+def fig_cline(div_rows, coords, origin, outdir, label, stat="He_snp_mean"):
+    rows = [r for r in div_rows if r["population"] in coords and r.get(stat) not in (None, "nan", "")]
+    if len(rows) < 3 or origin is None:
+        return None
+    d = np.array([haversine(origin[0], origin[1], *coords[r["population"]]) for r in rows])
+    h = np.array([float(r[stat]) for r in rows])
+    b, a = np.polyfit(d, h, 1)
+    r = np.corrcoef(d, h)[0, 1]
+    fig, ax = plt.subplots(figsize=(5.5, 4))
+    ax.scatter(d, h, s=40, c=INK, zorder=3)
+    for di, hi, rr in zip(d, h, rows):
+        ax.annotate(rr["population"], (di, hi), xytext=(4, 3), textcoords="offset points", fontsize=7)
+    xs = np.linspace(0, d.max() * 1.05, 50)
+    ax.plot(xs, a + b * xs, color=ACCENT, lw=1.5)
+    ax.set_xlabel(f"Distance from {label} origin (km)")
+    ax.set_ylabel(CLINE_LABEL.get(stat, stat))
+    ax.set_title(f"Serial-founder cline  r = {r:.2f}, R² = {r*r:.2f}", fontsize=10)
+    style(ax)
+    return save(fig, outdir, "diversity_cline")
+
+
+def fig_topologies(rows, outdir):
+    if not rows:
+        return None
+    sets = list(dict.fromkeys(r["set_id"] for r in rows))
+    fig, axes = plt.subplots(1, len(sets), figsize=(4.2 * len(sets), 3.2), squeeze=False)
+    for ax, sid in zip(axes[0], sets):
+        rr = [r for r in rows if r["set_id"] == sid and r.get("delta_score") is not None]
+        use_c = True
+        labels = [r["newick"].rstrip(";") + ("" if r["model_id"] == "default" else f"  [{r['model_id']}]") for r in rr]
+        vals = [r["delta_score"] for r in rr]
+        cols = [ACCENT if v == 0 else MUTED for v in vals]
+        ax.barh(range(len(rr)), vals, color=cols)
+        ax.set_yticks(range(len(rr)), labels, fontsize=7)
+        ax.invert_yaxis()
+        ax.set_xlabel(f"Δ{crit_short(rr[0]['criterion']) if rr else ''} from best (0 = best; < 4 not distinguishable)",
+                      fontsize=8)
+        ax.axvline(4 if use_c else 2, color=INK, lw=0.6, ls=":")
+        ax.set_title(sid, fontsize=9)
+        style(ax)
+    fig.suptitle("GADMA: support for alternative topologies", fontsize=9)
+    fig.tight_layout()
+    return save(fig, outdir, "topology_support")
+
+
+# --------------------------------------------------------------------------- #
+def pair_split_times(run):
+    return sg.pair_split_times(run.get("demes", []), run.get("population_order", []))
+
+
+# ---- verdict grouping: answers to the study questions, caveats that change how to read them, data notes
+_ANSWER = [r"best fit is topology", r"places the origin", r"orders them from nearest", r"^Diversity declines",
+           r"origin estimates are", r"founder event", r"closest to the geographic origin", r"split/epoch times",
+           r"years before sampling", r"^Cross-set consistency", r"^Per-specimen", r"^Divergence .* fitted in sets"]
+_CAVEAT = [r"^WARNING", r"WARNING:", r"poorly", r"INCONSISTENT", r"DISAGREE", r"does NOT agree", r"not converge",
+           r"not reproduced", r"provisional", r"^Too few bootstrap", r"lopsided", r"reference bias", r"may be partly",
+           r"removed by the sample QC", r"too narrow", r"not on one scale", r"single mutation rate",
+           r"^Excluded before analysis", r"change when old specimens are excluded", r"more singletons than",
+           r"Godambe CIs were not available", r"orders the populations differently", r"shows multilocus LD",
+           r"^Flagged as mixed", r"cannot decide"]
+
+
+def classify_verdict(text):
+    """(kind, flagged): kind in answer / caveat / note; flagged = an answer that carries its own warning."""
+    import re
+    hit = lambda pats: any(re.search(p, text) for p in pats)   # noqa: E731
+    if hit(_ANSWER):
+        return "answer", hit(_CAVEAT)
+    return ("caveat", False) if hit(_CAVEAT) else ("note", False)
+
+
+VERDICT_SECTIONS = [("answer", "Answers"), ("caveat", "Caveats that change interpretation"), ("note", "Data notes")]
+
+
+class Verdicts(list):
+    """Verdict lines with their kind, set where each line is written (append/extend with kind=).
+    Lines added without a kind are classified from their wording (classify_verdict)."""
+
+    def __init__(self, *a):
+        super().__init__(*a)
+        self.kinds = {}
+
+    def append(self, text, kind=None):
+        super().append(text)
+        if kind:
+            self.kinds[len(self) - 1] = kind
+
+    def extend(self, items, kind=None):
+        for t in items:
+            self.append(t, kind)
+
+
+def classify_all(verdicts):
+    """(kind, flagged) per line: the kind given where the line was written, else classify_verdict;
+    continuation lines ('  · …') stay with the line they belong to; an answer whose text carries a
+    warning is flagged."""
+    import re
+    kinds = getattr(verdicts, "kinds", {})
+    out, last = [], ("note", False)
+    for i, v in enumerate(verdicts):
+        if v.lstrip().startswith("·"):
+            last = (last[0], False)
+        elif i in kinds:
+            k = kinds[i]
+            last = (k, k == "answer" and any(re.search(p_, v) for p_ in _CAVEAT))
+        else:
+            last = classify_verdict(v)
+        out.append(last)
+    return out
+
+
+def verdict_html(verdicts):
+    esc = html.escape
+    grouped = {k: [] for k, _ in VERDICT_SECTIONS}
+    for v, (k, flagged) in zip(verdicts, classify_all(verdicts)):
+        grouped[k].append(("⚠ " if flagged else "") + v)
+    out = ""
+    for k, title in VERDICT_SECTIONS:
+        if not grouped[k]:
+            continue
+        items = "".join("<li>" + esc(v) + "</li>" for v in grouped[k])
+        if k == "note":
+            out += ('<details class="card"><summary><b>' + title + "</b> (" + str(len(grouped[k]))
+                    + ")</summary><ul>" + items + "</ul></details>")
+        else:
+            out += ('<div class="card' + (" caveats" if k == "caveat" else "") + '"><b>' + title + "</b><ul>"
+                    + items + "</ul></div>")
+    return out
+
+
+def parse_range(text):
+    """'lo,hi' -> (lo, hi) floats, or None."""
+    if text in (None, "", "null"):
+        return None
+    lo, hi = (float(x) for x in str(text).split(","))
+    return (min(lo, hi), max(lo, hi))
+
+
+def date_splits(tl_rows, mu=None, mu_range=None, g=None, g_range=None, sampling_year=None, threshold_year=1492,
+                sampling_note="", n_draws=20000, seed=42, museum=None):
+    """Date absolute-unit split times with the uncertainty of the rates, by Monte Carlo.
+
+    Each draw takes the split time from its fitted 95% CI (log-normal, so the CI is its central 95%; the
+    point estimate when there is no CI), a mutation rate and a generation time log-uniformly from their
+    ranges (fixed values without ranges). Times in generations scale as 1/rate; years = generations x
+    generation time. Reports the central 95% of the dates, their median, and P(after threshold_year).
+    Fit problems (fit_issues) are stated with every date. Returns verdict lines; edits rows in place."""
+    notes = []
+    if not tl_rows or not mu:
+        return notes
+    rng = np.random.default_rng(seed)
+    loguni = lambda lo, hi: np.exp(rng.uniform(np.log(lo), np.log(hi), n_draws)) if hi > lo else np.full(n_draws, lo)  # noqa: E731
+    mus = loguni(*mu_range) if mu_range else np.full(n_draws, mu)
+    gl, gh = g_range or ((g, g) if g else (None, None))
+    gs = loguni(gl, gh) if gl is not None else None
+    for r in tl_rows:
+        if r.get("units_mode") != "absolute":
+            continue
+        in_years = str(r.get("time_units", "")).lower().startswith("year")
+        if in_years and not g:
+            continue        # cannot go back to generations without the generation time GADMA used
+        conv = (1.0 / g) if in_years else 1.0
+        has_ci = bool(np.isfinite(r.get("ci95_low", np.nan)) and np.isfinite(r.get("ci95_high", np.nan))
+                      and r["ci95_low"] > 0 and r["ci95_high"] > 0)
+        if has_ci:
+            m_log = (np.log(r["ci95_low"]) + np.log(r["ci95_high"])) / 2
+            sd = max((np.log(r["ci95_high"]) - np.log(r["ci95_low"])) / (2 * 1.96), 1e-9)
+            t = np.exp(rng.normal(m_log, sd, n_draws)) * conv
+        else:
+            t = np.full(n_draws, r["split_time"] * conv)
+        gens = t * mu / mus
+        r["generations_low"], r["generations_high"] = (float(x) for x in np.percentile(gens, [2.5, 97.5]))
+        r["dating_includes_ci"] = has_ci
+        if gs is None:
+            continue
+        years = gens * gs
+        r["years_low"], r["years_median"], r["years_high"] = (float(x) for x in np.percentile(years, [2.5, 50, 97.5]))
+        if sampling_year:
+            cal = sampling_year - years
+            r["calendar_from"], r["calendar_to"] = (int(round(x)) for x in np.percentile(cal, [2.5, 97.5]))
+            p = float(np.mean(cal >= threshold_year))
+            r["p_after_threshold"] = p
+            r["vs_threshold"] = "after" if p >= 0.95 else ("before" if p <= 0.05 else "uncertain")
+        # corrected for museum sampling times (MUSEUM_BIAS): divide by a draw of the replicate bias; the
+        # simulation counts time back from the most recent collection, so the dates do too
+        mb = (museum or {}).get((r["set_id"], r["pair"]))
+        if mb and mb.get("draws"):
+            b = rng.choice(np.asarray(mb["draws"], float), n_draws)
+            yc = years / b
+            r["museum_bias"] = float(mb["bias"])
+            r["years_low_corrected"], r["years_median_corrected"], r["years_high_corrected"] = (
+                float(x) for x in np.percentile(yc, [2.5, 50, 97.5]))
+            ref = mb.get("latest_year") or sampling_year
+            if ref:
+                calc = ref - yc
+                r["calendar_from_corrected"], r["calendar_to_corrected"] = (
+                    int(round(x)) for x in np.percentile(calc, [2.5, 97.5]))
+                pc = float(np.mean(calc >= threshold_year))
+                r["p_after_threshold_corrected"] = pc
+                r["vs_threshold_corrected"] = "after" if pc >= 0.95 else ("before" if pc <= 0.05 else "uncertain")
+    dated = [r for r in tl_rows if "p_after_threshold" in r]
+    if not dated:
+        if any(r.get("units_mode") == "absolute" for r in tl_rows) and gl is None:
+            notes.append("Split times are in generations; give --generation_time (or --generation_time_range) "
+                         "to date them in years.")
+        return notes
+    rng_txt = (f"mutation rate {mus.min():.3g}–{mus.max():.3g}" if mu_range else f"mutation rate {mu:.3g} (fixed)") + \
+              (f", generation time {gl:g}–{gh:g} y" if g_range else f", generation time {gl:g} y (fixed)")
+    fmt = lambda y: f"{-y:,} BCE" if y < 0 else f"{y} CE"   # noqa: E731
+    for r in dated:
+        p = r["p_after_threshold"]
+        what = {"after": f"consistent with a separation after {threshold_year} (human-mediated window)",
+                "before": f"older than {threshold_year}: not a post-{threshold_year} human-mediated separation",
+                "uncertain": f"the data do not decide whether this separation is after {threshold_year}"}[r["vs_threshold"]]
+        issues = r.get("fit_issues", "")
+        if issues:   # do not state a conclusion the fit cannot carry
+            what = f"would read as: {what} — but only if the fit were reliable"
+        notes.append(f"{r['set_id']}: split {r['pair'].replace('|', '–')} dated {r['years_low']:,.0f}–"
+                     f"{r['years_high']:,.0f} years before sampling (median {r['years_median']:,.0f}; "
+                     f"{fmt(r['calendar_from'])} to {fmt(r['calendar_to'])}); P(after {threshold_year}) = {p:.2f} — "
+                     f"{what}. [{rng_txt}"
+                     + ("" if r["dating_includes_ci"] else "; no fitted CI, point estimate only") + "]"
+                     + (f" WARNING: {issues}, so this date is less certain than its range." if issues else ""))
+        if "p_after_threshold_corrected" in r:
+            b = r["museum_bias"]
+            how = ("look older than it is" if b > 1.02 else "look younger than it is" if b < 0.98 else "barely move")
+            notes.append(f"{r['set_id']}: split {r['pair'].replace('|', '–')} corrected for collection times: treating the "
+                         f"museum specimens as contemporary makes this split {how} (bias ×{b:.2f}, parametric "
+                         f"bootstrap with the real collection years). Corrected: {r['years_low_corrected']:,.0f}–"
+                         f"{r['years_high_corrected']:,.0f} years before the latest collection "
+                         f"({fmt(r['calendar_from_corrected'])} to {fmt(r['calendar_to_corrected'])}); "
+                         f"P(after {threshold_year}) = {r['p_after_threshold_corrected']:.2f} (uncorrected {p:.2f}).")
+    if not (mu_range and g_range):
+        notes.append("Dates use a single mutation rate and/or generation time, so their ranges hold sampling noise "
+                     "only. Give --mutation_rate_range and --generation_time_range: rate uncertainty usually "
+                     "dominates.")
+    if sampling_note:
+        notes.append(sampling_note)
+    return notes
+
+
+def load_museum_bias(ci_dir):
+    """{(set_id, pair): {bias, draws, latest_year}} from MUSEUM_BIAS, and notes for sets it skipped."""
+    out, notes = {}, []
+    if not ci_dir:
+        return out, notes
+    for f in sorted(glob.glob(os.path.join(ci_dir, "**", "*.museum_bias.json"), recursive=True)):
+        try:
+            d = load_json(f)
+        except Exception:
+            continue
+        if d.get("status") == "done":
+            for pair, v in (d.get("pairs") or {}).items():
+                out[(d["set_id"], pair)] = {"bias": v["museum_bias"], "draws": v.get("bias_draws") or [],
+                                            "latest_year": d.get("latest_collection_year"),
+                                            "n": v.get("n_reps")}
+            if d.get("samples_older_than_their_population"):
+                notes.append((f"{d['set_id']}: {d['samples_older_than_their_population']} specimen(s) were collected "
+                              "before their population exists in the best model (the model's split is younger than "
+                              "the specimen): the fitted split time conflicts with the collection dates.", "caveat"))
+        elif d.get("status") in ("skipped", "failed") and d.get("reason") and d.get("reason") != "stub":
+            notes.append((f"{d.get('set_id')}: museum-sample bias of the split times not estimated ({d['reason']}).", "note"))
+    return out, notes
+
+
+def fit_issues(run, c, m, lo):
+    """Why a split time (and any date from it) is less trustworthy than its interval suggests."""
+    out = []
+    rf = (c or {}).get("refit") or {}
+    method = str(rf.get("method", ""))
+    if not (m and np.isfinite(lo)):
+        out.append("no confidence interval")
+    conv = ((c or {}).get("convergence") or {}).get("converged")
+    if conv is False and not method.startswith("Godambe"):
+        out.append("best model not at a likelihood optimum")
+    if method.startswith("bootstrap") and rf.get("n_refits") and \
+            (rf.get("refits_converged") or 0) < 0.8 * rf["n_refits"]:
+        out.append("interval from bootstrap refits that did not converge (probably too narrow)")
+    rc = run.get("repeat_convergence") or {}
+    if rc.get("n_repeats") and (rc.get("n_at_best") or 0) < max(2, rc["n_repeats"] / 3):
+        out.append("optimum not reproduced by the GADMA repeats")
+    return out
+
+
+def split_timeline(best, cis):
+    """Pairwise divergence times (with Godambe CIs where a CI parameter matches) from the best fit of
+    every population set, so the same pair can be compared across sets."""
+    rows = []
+    for sid, run in best.items():
+        c = cis.get(run.get("run_id") or f"{run['set_id']}__{run['order_id']}") or {}
+        tpar = [r for r in c.get("parameters", []) if r.get("kind") == "time"]
+        for (a, b), t in pair_split_times(run).items():
+            m = next((r for r in tpar if abs(float(r["value"]) - t) <= 1e-6 * max(1.0, abs(t))), None)
+            lo = float(m["ci95_low"]) if m and np.isfinite(float(m.get("ci95_low", np.nan))) else np.nan
+            hi = float(m["ci95_high"]) if m and np.isfinite(float(m.get("ci95_high", np.nan))) else np.nan
+            # a refit CI is centred on the re-optimised value: report that point with it
+            t_re = float(m.get("value_reoptimised", np.nan)) if m and m.get("value_reoptimised") not in (None, "") else np.nan
+            point = t_re if np.isfinite(t_re) else t
+            rows.append({"pair": f"{a}|{b}", "set_id": sid, "model_id": run.get("model_id", ""),
+                         "fit_issues": "; ".join(fit_issues(run, c, m, lo)),
+                         "topology": run.get("newick", ""), "split_time": point, "ci95_low": lo, "ci95_high": hi,
+                         "split_time_gadma": t,
+                         "ci_method": (m.get("ci_method") or "Godambe") if m and np.isfinite(lo) else "none",
+                         "at_refit_bound": (m.get("at_refit_bound") or "") if m else "",
+                         "units_mode": run.get("units_mode", "relative" if run.get("scaled_units") else "fixed"),
+                         "comparable": run.get("times_comparable_across_sets", run.get("scaled_units", False)),
+                         "time_units": run.get("time_units", "")})
+    rows.sort(key=lambda r: (r["pair"], r["set_id"]))
+    # cross-set agreement for pairs fitted in more than one set
+    by = {}
+    for r in rows:
+        by.setdefault(r["pair"], []).append(r)
+    checks = []
+    for pair, rs in by.items():
+        if len(rs) < 2:
+            continue
+        if not all(r["comparable"] for r in rs) or len({r["units_mode"] for r in rs}) > 1:
+            checks.append({"pair": pair, "sets": ",".join(r["set_id"] for r in rs), "verdict": "not comparable "
+                           "(a fixed --sequence_length was used, or units differ between sets)"})
+            continue
+        ts = [r["split_time"] for r in rs]
+        have_ci = all(np.isfinite(r["ci95_low"]) and np.isfinite(r["ci95_high"]) for r in rs)
+        if have_ci:
+            lo, hi = max(r["ci95_low"] for r in rs), min(r["ci95_high"] for r in rs)
+            v = "consistent (CIs overlap)" if lo <= hi else "INCONSISTENT (CIs do not overlap)"
+        else:
+            v = ("similar (within 2-fold; no CIs)" if max(ts) / max(min(ts), 1e-12) <= 2
+                 else "differs > 2-fold (no CIs to judge)")
+        if topologies_disagree([r["topology"] for r in rs]):
+            v += "; note the best topologies resolve their shared populations differently"
+        checks.append({"pair": pair, "sets": ",".join(r["set_id"] for r in rs),
+                       "fold_range": max(ts) / max(min(ts), 1e-12), "verdict": v})
+    return rows, checks
+
+
+def fig_timeline(rows, outdir):
+    rows = [r for r in rows if np.isfinite(r["split_time"])]
+    if not rows:
+        return None
+    pairs = sorted({r["pair"] for r in rows})
+    sets = sorted({r["set_id"] for r in rows})
+    cols = plt.cm.tab10.colors
+    fig, ax = plt.subplots(figsize=(7, 0.45 * len(pairs) * max(1, len(sets)) ** 0.5 + 1.6))
+    for r in rows:
+        y = pairs.index(r["pair"]) + (sets.index(r["set_id"]) - (len(sets) - 1) / 2) * (0.6 / max(len(sets), 1))
+        k = sets.index(r["set_id"])
+        if np.isfinite(r["ci95_low"]):
+            ax.plot([r["ci95_low"], r["ci95_high"]], [y, y], color=cols[k % 10], lw=2, alpha=0.7)
+        ax.plot(r["split_time"], y, "o", color=cols[k % 10], ms=5,
+                label=r["set_id"] if r["set_id"] not in ax.get_legend_handles_labels()[1] else None)
+    ax.set_yticks(range(len(pairs)))
+    ax.set_yticklabels(pairs, fontsize=8)
+    ax.set_xscale("log")
+    ax.invert_xaxis()
+    u = rows[0]["units_mode"]
+    ax.set_xlabel("divergence time (" + ("generations" if u == "absolute" else "relative units, shared across sets"
+                                         if u == "relative" else "per-set units — not comparable") + "; past ←)")
+    ax.legend(fontsize=7, frameon=False, loc="best")
+    style(ax)
+    return save(fig, outdir, "split_timeline")
+
+
+def pilot_summary(summaries, cis, full_fits, max_cpus):
+    """Runtime and convergence of the pilot fit(s), and what they imply for the full run."""
+    rows, notes = [], []
+    for sm in summaries:
+        rid = sm.get("run_id") or f"{sm['set_id']}__{sm['order_id']}"
+        rc = sm.get("repeat_convergence") or {}
+        c = cis.get(rid) or {}
+        conv = c.get("convergence", {}).get("converged") if c else None
+        sec = sm.get("gadma_runtime_seconds")
+        rows.append({"run_id": rid, "model_id": sm.get("model_id"), "runtime_hours": sec / 3600 if sec else None,
+                     "cpus": sm.get("gadma_cpus"), "repeats": rc.get("n_repeats"),
+                     "repeats_at_best": rc.get("n_at_best"), "tolerance_logL": rc.get("tolerance_logL"),
+                     "gap_best_to_second_logL": rc.get("gap_to_second"),
+                     "best_loglik": rc.get("best_loglik"), "hit_bounds": sm.get("hit_bounds"),
+                     "godambe_converged": "" if conv is None else ("yes" if conv else "NO"),
+                     "bootstrap_sufficient": c.get("bootstrap_sufficient") if c else None,
+                     "resumes": sm.get("gadma_resumes"),
+                     "_traces": sm.get("repeat_traces") or []})
+    for r in rows:
+        tr = r.pop("_traces")
+        if tr:
+            late = [t["repeat"] for t in tr if (t.get("fraction_of_time_to_best") or 0) > 0.9]
+            fr = [t["fraction_of_time_to_best"] for t in tr if t.get("fraction_of_time_to_best") is not None]
+            r["median_fraction_of_time_to_best"] = float(np.median(fr)) if fr else None
+            if late:
+                notes.append(f"{r['run_id']}: repeat(s) {', '.join(map(str, late))} found their best value in the last "
+                             "10% of the run — they were still improving when GADMA stopped, so the search is not "
+                             "finished. Raise --gadma_stuck_generations (or leave it at GADMA's default 100) and "
+                             "check the convergence plot.")
+            gaps = [t["longest_productive_gap"] for t in tr if t.get("longest_productive_gap") is not None]
+            if gaps and not late:
+                g = max(gaps)
+                r["longest_productive_gap_generations"] = g
+                sug = int(min(100, max(20, math.ceil(1.25 * g))))
+                if sug < 100:
+                    notes.append(f"{r['run_id']}: no repeat improved after a pause longer than {g} generations, so "
+                                 f"--gadma_stuck_generations {sug} would have stopped no repeat before an improvement "
+                                 "it went on to find, and shortens every stage that has stalled (GADMA default 100).")
+                else:
+                    notes.append(f"{r['run_id']}: repeats still improved after pauses of up to {g} generations — keep "
+                                 "GADMA's default stopping rule (100).")
+        n, k = r["repeats"] or 0, r["repeats_at_best"] or 0
+        if n and k >= max(2, -(-n // 3)):
+            notes.append(f"{r['run_id']}: {k} of {n} repeats reach the best log-likelihood "
+                         f"(within {r['tolerance_logL']:.1f} logL) — "
+                         f"the optimum is reproducible with {n} repeats.")
+        elif n:
+            notes.append(f"{r['run_id']}: only {k} of {n} repeats reach the best log-likelihood (gap to the next: "
+                         f"{(r['gap_best_to_second_logL'] or float('nan')):.1f} logL). Increase --gadma_repeats "
+                         f"(e.g. {max(2 * n, 10)}) or GADMA iterations before the full run.")
+        if r["godambe_converged"] == "NO":
+            notes.append(f"{r['run_id']}: Godambe check says the best model is not at an optimum (gradient / "
+                         "curvature) — CIs and CLAIC will be unavailable; longer optimisation is needed.")
+        if r["hit_bounds"]:
+            notes.append(f"{r['run_id']}: some parameters hit their bounds (often a migration rate at 0 or a time "
+                         "at its limit) — consider the no-migration variant or a simpler structure.")
+        if r["bootstrap_sufficient"] is False:
+            notes.append(f"{r['run_id']}: too few bootstrap spectra for this model's parameters — raise --n_bootstrap.")
+        if r["runtime_hours"] and full_fits:
+            cpus = r["cpus"] or 1
+            par = max(1, (max_cpus or cpus) // cpus)
+            if r["repeats"] and cpus < r["repeats"]:
+                notes.append(f"{r['run_id']}: {r['repeats']} repeats ran on {cpus} CPUs, i.e. in "
+                             f"{-(-r['repeats'] // cpus)} batches; give GADMA >= {r['repeats']} CPUs to run them at once.")
+            notes.append(f"Projected full run: {full_fits} fits × {r['runtime_hours']:.2f} h ≈ "
+                         f"{full_fits * r['runtime_hours'] * cpus:.0f} CPU-hours; ≈ "
+                         f"{full_fits * r['runtime_hours'] / par:.1f} h wall time with {par} fit(s) at a time "
+                         f"({max_cpus or cpus} CPUs). Other models (1,1,1, no-migration) are usually faster; "
+                         "other population sets differ with sample size. With -profile slurm every fit is its own "
+                         f"job, so wall time approaches that of the slowest fit (≈ {r['runtime_hours']:.1f} h here).")
+    return rows, notes
+
+
+def fig_traces(run, outdir):
+    tr = run["repeat_traces"]
+    fig, ax = plt.subplots(figsize=(6.5, 3.6))
+    sg.draw_traces(ax, tr)
+    ax.set_xlabel("hours (optimisation stages concatenated)")
+    ax.set_ylabel("best log-likelihood so far")
+    ax.legend(fontsize=7, frameon=False, ncol=2)
+    style(ax)
+    rid = (run.get("run_id") or run["set_id"]).replace("/", "_")
+    return save(fig, outdir, f"convergence_{rid}")
+
+
+def fit_quality(best):
+    """Goodness of fit of the best model of each set, from the Anscombe residuals."""
+    rows, notes = [], []
+    for sid, run in best.items():
+        g = run.get("goodness_of_fit")
+        if not g:
+            continue
+        f3 = g.get("fraction_abs_gt3")
+        lvl = ("good" if f3 is not None and f3 <= 0.01 else "moderate" if f3 is not None and f3 <= 0.05
+               else "poor" if f3 is not None else "")
+        row = {"set_id": sid, "topology": run.get("newick", ""), "model_id": run.get("model_id", ""),
+               "cells": g.get("n_cells"), "rms_residual": g.get("rms_residual"),
+               "max_abs_residual": g.get("max_abs_residual"), "fraction_abs_residual_gt3": f3, "fit": lvl}
+        for p, m in (g.get("marginal") or {}).items():
+            row[f"{p}_singletons_obs_over_exp"] = m.get("singleton_obs_over_exp")
+        rows.append(row)
+        if lvl == "poor":
+            notes.append(f"{sid}: the best model fits the SFS poorly ({f3 * 100:.0f}% of cells have |residual| > 3; "
+                         "expected < 1% for a good fit, a few % with linked SNPs). Every candidate is then wrong in "
+                         "some way — inspect the residual plots for the populations and frequencies it misses before "
+                         "interpreting parameters.")
+        elif lvl == "moderate":
+            notes.append(f"{sid}: the best model fits the SFS moderately ({f3 * 100:.1f}% of cells with |residual| > 3).")
+        hi = [(p, m["singleton_obs_over_exp"]) for p, m in (g.get("marginal") or {}).items()
+              if m.get("singleton_obs_over_exp") and m["singleton_obs_over_exp"] > 1.25]
+        if hi:
+            notes.append(f"{sid}: more singletons than the model predicts in "
+                         + ", ".join(f"{p} ({v:.2f}×)" for p, v in hi)
+                         + " — consistent with genotyping error or DNA damage in old specimens, or a recent "
+                           "expansion the model lacks.")
+    return rows, notes
+
+
+def topologies_disagree(newicks):
+    """True when trees resolve the populations they share differently (different population sets
+    always give different newick strings, which alone is no disagreement)."""
+    trees = []
+    for n in set(newicks):
+        try:
+            trees.append(tcons.parse_newick(n))
+        except Exception:
+            return False
+    if len(trees) < 2:
+        return False
+    shared = set.intersection(*[set(tcons.leaves(t)) for t in trees])
+    if len(shared) < 3:
+        return False
+    sets = [{tr for tr in tcons.triplets_of(t) if set((*tr[0], tr[1])) <= shared} for t in trees]
+    return any(a != sets[0] for a in sets[1:])
+
+
+def repeat_agreement(best):
+    """Do repeats at the best likelihood agree on the reported values? (summary 'repeat_parameters')"""
+    rows, notes = [], []
+    for sid, run in best.items():
+        rp = run.get("repeat_parameters") or {}
+        st = rp.get("status")
+        if not st:
+            continue
+        for q in rp.get("quantities", []):
+            rows.append({"set_id": sid, "run_id": run.get("run_id"), "status": st, "quantity": q["quantity"],
+                         "kind": q["kind"], "fold_range": q.get("fold_range"),
+                         "agree": "" if q.get("agree") is None else ("yes" if q["agree"] else "NO"),
+                         "values_by_repeat": "; ".join(f"{k}: {v:.4g}" for k, v in q["values"].items()),
+                         "note": ""})
+        if not rp.get("quantities"):   # untestable / unavailable: say why rather than leave the set out
+            rows.append({"set_id": sid, "run_id": run.get("run_id"), "status": st, "quantity": "", "kind": "",
+                         "fold_range": "", "agree": "", "values_by_repeat": "", "note": rp.get("note", "")})
+        n = len(rp.get("repeats_at_best", []))
+        if st == "disagree":
+            bad = rp.get("disagreeing", [])
+            worst = max((q["fold_range"] for q in rp.get("quantities", []) if q["quantity"] in bad), default=None)
+            notes.append(f"{sid}: the {n} repeats that reach the best likelihood DISAGREE on "
+                         + ", ".join(bad[:4]) + ("…" if len(bad) > 4 else "")
+                         + (f" (up to {worst:.2f}-fold apart)" if worst else "")
+                         + ": the likelihood is flat along a ridge, so the data constrain a combination of these "
+                           "values rather than each one. Report them as the range across repeats, not as a point.")
+        elif st == "agree" and rp.get("max_fold_range"):
+            notes.append(f"{sid}: the {n} repeats at the best likelihood agree on divergence times and population "
+                         f"sizes (largest difference {100 * (rp['max_fold_range'] - 1):.0f}%).")
+    return rows, notes
+
+
+def ci_method_notes(best, cis):
+    """How the CIs of each set's best model were obtained, when not by Godambe at GADMA's optimum."""
+    notes = []
+    for sid, run in best.items():
+        rf = (cis.get(run.get("run_id") or "") or {}).get("refit")
+        if not rf or rf.get("status") == "not_needed":
+            continue
+        if rf.get("status") == "done":
+            imp = rf.get("loglik_improvement")
+            msg = (f"{sid}: Godambe CIs were not available at GADMA's optimum ({rf.get('reason')}); the CIs come "
+                   f"from {rf.get('method')}")
+            if imp is not None and imp > 0.01:
+                msg += (f". Local re-optimisation raised the log-likelihood by {imp:.1f}, so GADMA had stopped short "
+                        "of the optimum: point estimates in the split timeline are the re-optimised ones")
+            notes.append(msg + "." + (" " + rf["warning"] if rf.get("warning") else ""))
+        else:
+            notes.append(f"{sid}: no CIs for the best model — Godambe failed ({rf.get('reason')}) and so did the "
+                         "fallback. Run GADMA longer (more repeats, default stopping rules) and rerun.")
+    return notes
+
+
+def load_genotype_qc(qc_dir):
+    """genotype_qc.py (mixtures, reference bias, diversity per bp) and callable_sites.py outputs."""
+    if not qc_dir:
+        return None
+
+    def find(name):
+        hits = glob.glob(os.path.join(qc_dir, "**", name), recursive=True)
+        return hits[0] if hits else None
+    js = find("genotype_qc_summary.json")
+    if not js:
+        return None
+    return {"summary": load_json(js) or {}, "samples": read_tsv(find("genotype_qc_samples.tsv")),
+            "populations": read_tsv(find("genotype_qc_populations.tsv")), "fig": find("genotype_qc.png"),
+            "callable": load_json(find("callable_sites.json")) if find("callable_sites.json") else None}
+
+
+def spearman_rho(x, y):
+    """Spearman rank correlation (no ties handling beyond average ranks); None below 3 points."""
+    if len(x) < 3:
+        return None
+    rx = np.argsort(np.argsort(x)).astype(float)
+    ry = np.argsort(np.argsort(y)).astype(float)
+    if rx.std() == 0 or ry.std() == 0:
+        return None
+    return float(np.corrcoef(rx, ry)[0, 1])
+
+
+def genotype_qc_notes(gq, div_rows, origin_nearest, cline_stat="He_snp_mean"):
+    """Verdict lines: mixtures, reference bias (and whether it touches the origin), per-bp vs per-SNP diversity."""
+    if not gq:
+        return []
+    s = gq["summary"]
+    notes = list(s.get("warnings", []))
+    closest = s.get("closest_population_to_reference")
+    if s.get("reference_bias_signal") and closest:
+        hit = sorted({f"{k} ({v})" for k, v in origin_nearest.items() if v == closest})
+        if hit:
+            notes.append(f"The origin estimate(s) {', '.join(hit)} point at {closest}, the population closest to the "
+                         "reference genome, while the reference-bias check is positive: this agreement may be partly "
+                         "an artefact. Check with a reference from another lineage, or with stricter mapping "
+                         "(--hc_min_mapq 30) and per-bp diversity.")
+    pb = s.get("diversity_per_bp") or {}
+    he = {r["population"]: float(r["He_snp_mean"]) for r in div_rows
+          if r.get("He_snp_mean") not in (None, "", "nan") and r["population"] in pb}
+    common = sorted(he)
+    if len(common) >= 3:
+        rho = spearman_rho([he[p] for p in common], [pb[p] for p in common])
+        if rho is not None and rho < 0.5:
+            if cline_stat == "pi_per_callable_bp":
+                notes.append(f"Per-SNP heterozygosity would order the populations differently from diversity per "
+                             f"callable bp (Spearman ρ = {rho:+.2f}): coverage differs between populations, which "
+                             "is why the cline uses the per-bp measure.")
+            else:
+                notes.append(f"Diversity per callable bp orders the populations differently from the per-SNP "
+                             f"heterozygosity used by the diversity cline (Spearman ρ = {rho:+.2f}): differences in "
+                             "callable coverage between populations shape the cline. Per-bp values are in the "
+                             "population table.")
+    return notes
+
+
+def load_clonality(qc_dir):
+    if not qc_dir:
+        return None
+    hits = glob.glob(os.path.join(qc_dir, "**", "clonality_summary.json"), recursive=True)
+    return load_json(hits[0]) if hits else None
+
+
+def relatedness_notes(qs, mtests):
+    """Related samples kept in the analysis, linked to founder events inferred for their population."""
+    groups = (qs or {}).get("related_groups") or []
+    if not groups:
+        return []
+    founders = {}
+    for t in mtests:
+        if t.get("test") == "founder" and t.get("delta") is not None and t["delta"] < 0.5 and t.get("grew") is not False:
+            founders.setdefault(str(t["alternative"]).split(" from ")[0], []).append((t["set_id"], t["delta"]))
+    notes = []
+    removed = qs.get("relatives_removed")
+    for grp in groups:
+        g, p = grp["samples"], grp.get("population")
+        msg = (f"Related samples in {p}: {', '.join(g)} (relatedness up to {grp.get('max_relatedness', 0):.2f}; "
+               "about 0.5 for siblings or sister spores of one fruiting body, 1 for clones). "
+               + ("One of them was kept (--remove_relatives)." if removed else
+                  "All were kept: relatives share alleles beyond what drift explains, which inflates drift in "
+                  "their population's SFS, as a smaller population would."))
+        if p in founders and not removed:
+            sid, fr = founders[p][0]
+            msg += (f" {p} is also inferred to be founded by a bottleneck ({sid}: {fr * 100:.0f}% of the source); "
+                    "check that it holds with one of the related samples (--remove_relatives).")
+        notes.append(msg)
+    return notes
+
+
+def clonality_notes(clon, mtests):
+    """Flagged populations, and the ones that are also inferred to be bottlenecked."""
+    if not clon or not clon.get("populations"):
+        return []
+    notes = []
+    founders = {}
+    for t in mtests:
+        if t.get("test") == "founder" and t.get("delta") is not None and t["delta"] < 0.5:
+            child = str(t["alternative"]).split(" from ")[0]
+            founders.setdefault(child, []).append((t["set_id"], t["delta"]))
+    rows = {r["population"]: r for r in clon["populations"]}
+    flagged = clon.get("flagged", [])
+    for p in flagged:
+        r = rows[p]
+        msg = (f"Clonality / inbreeding: {p} shows multilocus LD between unlinked loci (different contigs or > {clon.get('block_bp', 100000) // 1000} kb apart) "
+               f"(r̄d = {r['rbard_unlinked']:.3f}, p = {r['p_rbard_unlinked']:.3g}) — clonal propagation, selfing or "
+               "pooled subpopulations; the SFS models assume random mating.")
+        if p in founders:
+            sid, fr = founders[p][0]
+            msg += (f" {p} is also inferred to be founded by a bottleneck ({sid}: {fr * 100:.0f}% of the source). "
+                    "Clonal or inbred reproduction distorts the SFS in the same direction, so this bottleneck is not "
+                    "established until it holds with the clonal structure removed (e.g. one sample per clonal "
+                    "lineage) or is supported by independent evidence.")
+        notes.append(msg)
+    if not flagged:
+        tested = [r for r in clon["populations"] if r.get("rbard_unlinked") is not None]
+        if tested:
+            notes.append("Clonality / inbreeding: no population shows strong multilocus LD between unlinked loci "
+                         f"(r̄d ≤ 0.05 or not significant in all {len(tested)} tested) — consistent with the random "
+                         "mating the SFS models assume.")
+    return notes
+
+
+def fig_clonality(clon, outdir):
+    rows = [r for r in clon.get("populations", []) if r.get("rbard_unlinked") is not None or r.get("rbard") is not None]
+    if not rows:
+        return None
+    fig, ax = plt.subplots(figsize=(6.5, 0.45 * len(rows) + 1.2))
+    for y, r in enumerate(rows):
+        v = r.get("rbard_unlinked") if r.get("rbard_unlinked") is not None else r.get("rbard")
+        lo = r.get("rbard_unlinked_ci95_low") if r.get("rbard_unlinked") is not None else r.get("rbard_ci95_low")
+        hi = r.get("rbard_unlinked_ci95_high") if r.get("rbard_unlinked") is not None else r.get("rbard_ci95_high")
+        col = ACCENT if r.get("flag") else INK
+        if lo is not None and hi is not None:
+            ax.plot([lo, hi], [y, y], color=col, lw=2, alpha=0.6)
+        ax.plot(v, y, "o", color=col, ms=6)
+    ax.axvline(0, color=MUTED, lw=0.8)
+    ax.axvline(0.05, color=ACCENT, lw=0.8, ls=":")
+    ax.set_yticks(range(len(rows)))
+    ax.set_yticklabels([r["population"] for r in rows], fontsize=8)
+    ax.invert_yaxis()
+    ax.set_xlabel("r̄d between unlinked loci (95% jackknife CI); dotted: flag threshold")
+    style(ax)
+    return save(fig, outdir, "clonality_rbard")
+
+
+def find_run_png(run, suffix):
+    """The summary figure of exactly this run (a plain glob on the run id would also match e.g. its
+    _nomig variant)."""
+    rid = run.get("run_id") or f"{run['set_id']}__{run['order_id']}"
+    return sorted(set(glob.glob(f"{rid}.summary{suffix}") + glob.glob(f"**/{rid}.summary{suffix}", recursive=True)))
+
+
+def _point(r):
+    """Point estimate of a CI row: the re-optimised value when the refit produced one, else GADMA's."""
+    v = r.get("value_reoptimised")
+    try:
+        v = float(v)
+    except (TypeError, ValueError):
+        return r["value"]
+    return v if np.isfinite(v) else r["value"]
+
+
+def write_tsv(path, rows):
+    if not rows:
+        open(path, "w").close()
+        return
+    with open(path, "w", newline="") as fh:
+        cols = list(dict.fromkeys(k for r in rows for k in r))   # rows may carry different columns
+        w = csv.DictWriter(fh, fieldnames=cols, delimiter="\t", restval="")
+        w.writeheader()
+        w.writerows(rows)
+
+
+def nearest_pop(pt, coords):
+    return min(coords, key=lambda p: haversine(pt[0], pt[1], *coords[p]))
+
+
+def load_qc(qc_dir):
+    """Collect QC outputs (files may be flat or under figures/)."""
+    if not qc_dir or not os.path.isdir(qc_dir):
+        return None
+
+    def find(name):
+        hits = glob.glob(os.path.join(qc_dir, "**", name), recursive=True)
+        return hits[0] if hits else None
+    summ = load_json(find("qc_summary.json")) or {}
+    sites = read_tsv(find("*site_filter_summary.tsv"))
+    samples = read_tsv(find("sample_qc.tsv"))
+    figs = [(t, find(f)) for t, f in (
+        ("Per-sample missingness and heterozygosity", "sample_qc.png"),
+        ("Pairwise genetic distance (clone detection)", "pairwise_distance.png"),
+        ("PCA of retained samples — check that populations separate as expected", "pca.png"))]
+    mapping = None
+    mj = find("mapping_summary.json")
+    if mj:   # variant-calling route (--input)
+        mfigs = [(t, find(f)) for t, f in (
+            ("C→T at 5' and G→A at 3' read ends by position (red: historical, grey: modern). Old DNA shows a "
+             "peak at the first bases that fades within ~10 bp", "mapping_damage.png"),
+            ("Mean non-duplicate depth per sample (dashed: --min_mean_depth)", "mapping_depth.png"))]
+        mapping = {"summary": load_json(mj) or {}, "rows": read_tsv(find("read_mapping_qc.tsv")),
+                   "figs": [f for f in mfigs if f[1]]}
+    return {"summary": summ, "sites": sites, "samples": samples, "figs": [f for f in figs if f[1]],
+            "mapping": mapping, "genotype": load_genotype_qc(qc_dir)}
+
+
+MAPPING_COLS = [("sample", "sample"), ("population", "population"), ("historical", "historical"), ("year", "year"),
+                ("mapping_rate", "mapped"), ("duplicate_rate", "duplicates"), ("mean_depth", "depth"),
+                ("fragment_length_median", "fragment (median)"), ("ct1", "C→T pos 1"),
+                ("ct_interior", "C→T interior"), ("mask_bp", "masked bp"), ("mismatch_interior", "mismatch vs ref"),
+                ("flags", "flags")]
+
+
+def mapping_html(m):
+    if not m:
+        return ""
+    esc = html.escape
+    s = m["summary"]
+    warn = "".join(f"<li>{esc(w)}</li>" for w in s.get("warnings", [])) or "<li>No mapping warnings.</li>"
+    head = "".join(f"<th>{esc(t)}</th>" for _, t in MAPPING_COLS)
+    body = "".join("<tr>" + "".join(f"<td>{esc(str(r.get(k, '')))}</td>" for k, _ in MAPPING_COLS) + "</tr>"
+                   for r in m["rows"])
+    figs = "".join(f'<figure><img src="{b64(p)}" alt="{esc(t)}"><figcaption>{esc(t)}</figcaption></figure>'
+                   for t, p in m["figs"])
+    md = s.get("median_depth")
+    masks = s.get("mask_bp_by_sample") or {}
+    mode = str(s.get("damage_mask_bp", ""))
+    mask_txt = ("Read ends masked before calling " + ("(from each sample's measured damage)" if mode == "auto" else f"({mode} bp, historical samples)")
+                + ": " + (", ".join(f"{k} {v} bp" for k, v in sorted(masks.items())) if masks else "none") + ".")
+    return f"""<h3>Read mapping and variant calling</h3>
+<div class="card"><p>{s.get('n_samples', '?')} samples called with GATK HaplotypeCaller + joint genotyping
+({s.get('n_historical', 0)} historical: overlapping pairs merged){f"; median depth {md:.1f}x" if md is not None else ""}.
+{esc(mask_txt)}</p><ul>{warn}</ul></div>
+<div class="card scroll"><table><thead><tr>{head}</tr></thead><tbody>{body}</tbody></table></div>
+{figs}"""
+
+
+def genotype_qc_html(gq):
+    if not gq:
+        return ""
+    esc = html.escape
+    s = gq["summary"]
+    warn = "".join(f"<li>{esc(w)}</li>" for w in s.get("warnings", [])) or "<li>No mixed samples and no reference-bias trend.</li>"
+    tests = "; ".join(f"{esc(t['label'])} vs divergence ρ = {t['rho']:+.2f} (p = {t['p']:.3f})"
+                      for t in (s.get("reference_bias_tests") or {}).values())
+    pcols = [("population", "population"), ("n_samples", "samples"), ("divergence_from_reference", "divergence from ref"),
+             ("ref_fraction_at_hets", "ref share at hets"), ("missing_frac", "missing"), ("mapping_rate", "mapped"),
+             ("callable_bp", "callable bp"), ("pi_per_callable_bp", "π / callable bp")]
+    head = "".join(f"<th>{esc(t)}</th>" for _, t in pcols)
+    body = "".join("<tr>" + "".join(f"<td>{esc(str(r.get(k, '')))}</td>" for k, _ in pcols) + "</tr>"
+                   for r in gq["populations"])
+    cal = gq.get("callable")
+    cal_txt = (f"<p>Callable genome (GVCFs, same depth/GQ/call-rate rules as the SNPs): "
+               f"{cal['joint_callable_bp']:,} of {cal['genome_length']:,} bp "
+               f"({cal['joint_callable_fraction']:.1%}) jointly callable.</p>" if cal and cal.get("genome_length") else "")
+    fig = (f'<figure><img src="{b64(gq["fig"])}" alt="genotype QC"><figcaption>Left: lopsided heterozygotes beyond '
+           f'the binomial expectation (dashed: flag threshold) — mixtures/contamination. Right: reference-allele share '
+           f'at heterozygotes against divergence from the reference (a rising trend = reference bias).</figcaption></figure>'
+           if gq.get("fig") else "")
+    return f"""<h3>Genotype QC: mixtures, reference bias, callable sites</h3>
+<div class="card">{cal_txt}<ul>{warn}</ul><p class="small">{tests}</p></div>
+<div class="card scroll"><table><thead><tr>{head}</tr></thead><tbody>{body}</tbody></table></div>
+{fig}"""
+
+
+def qc_html(qc):
+    if not qc:
+        return ""
+    if not qc["summary"] and not qc["sites"]:   # --skip_qc: only the mapping part (if any)
+        extra = mapping_html(qc.get("mapping")) + genotype_qc_html(qc.get("genotype"))
+        return f"<h2>Data QC</h2>{extra}" if extra else ""
+    esc = html.escape
+    s = qc["summary"]
+    warn = "".join(f"<li>{esc(w)}</li>" for w in s.get("warnings", [])) or "<li>No QC warnings.</li>"
+    site_rows = "".join(f"<tr><td>{esc(r['step'])}</td><td>{esc(r['sites_remaining'])}</td>"
+                        f"<td>{esc(r['description'])}</td></tr>" for r in qc["sites"])
+    per_pop = "".join(f"<tr><td>{esc(p)}</td><td>{n}</td></tr>"
+                      for p, n in s.get("samples_per_population_kept", {}).items())
+    removed = [r for r in qc["samples"] if r.get("status") == "removed"]
+    rem_rows = "".join(f"<tr><td>{esc(r['sample'])}</td><td>{esc(r['population'])}</td>"
+                       f"<td>{esc(r['reason'])}</td></tr>" for r in removed[:200])
+    figs = "".join(f'<figure><img src="{b64(p)}" alt="{esc(t)}"><figcaption>{esc(t)}</figcaption></figure>'
+                   for t, p in qc["figs"])
+    return f"""<h2>Data QC</h2>
+<div class="card"><p><b>{s.get('samples_kept', '?')}</b> of {s.get('samples_in_vcf', '?')} samples retained
+({s.get('removed_missingness', 0)} for missingness, {s.get('removed_clones', 0)} clones in
+{s.get('clone_groups', 0)} clone groups, {s.get('removed_not_in_popmap', 0)} not in popmap).</p>
+<ul>{warn}</ul></div>
+<div class="grid2"><div class="card scroll"><table><thead><tr><th>site filter step</th><th>sites</th><th>rule</th></tr></thead><tbody>{site_rows}</tbody></table></div>
+<div class="card scroll"><table><thead><tr><th>population</th><th>samples kept</th></tr></thead><tbody>{per_pop}</tbody></table></div></div>
+{f'<div class="card scroll" style="margin-top:12px"><table><thead><tr><th>removed sample</th><th>population</th><th>reason</th></tr></thead><tbody>{rem_rows}</tbody></table></div>' if removed else ''}
+{figs}
+{mapping_html(qc.get("mapping"))}
+{genotype_qc_html(qc.get("genotype"))}"""
+
+
+def build_html(ctx, outdir):
+    esc = html.escape
+    fig_html = "".join(
+        f'<figure><img src="{b64(p)}" alt="{esc(t)}"><figcaption>{esc(t)}</figcaption></figure>'
+        for t, p in ctx["figs"] if p)
+    rank_rows = "".join(
+        "<tr>" + "".join(f"<td>{esc(str(r[k]) if r[k] is not None else 'NA')}</td>" for k in
+                         ("set_id", "rank", "newick", "model_id", "ancestral_lineage", "criterion", "delta_score",
+                          "gadma_loglik", "converged", "repeats_at_best")) + "</tr>" for r in ctx["rank_rows"])
+    orig_rows = "".join(
+        "<tr>" + "".join(f"<td>{esc(str(v))}</td>" for v in r.values()) + "</tr>" for r in ctx["origin_rows"])
+    verdict = verdict_html(ctx["verdict"])
+    mapdata = json.dumps(ctx["mapdata"])
+    page = f"""<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Demographic Origin Report</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<style>
+:root{{--ink:#1f2933;--muted:#616e7c;--line:#e4e7eb;--bg:#fbfaf8;--card:#fff;--accent:#c2410c}}
+@media (prefers-color-scheme:dark){{:root:not([data-theme=light]){{--ink:#e4e7eb;--muted:#9aa5b1;--line:#323f4b;--bg:#14171a;--card:#1c2025}}}}
+body{{margin:0;background:var(--bg);color:var(--ink);font:15px/1.55 ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif}}
+main{{max-width:1080px;margin:0 auto;padding:28px 16px 60px}}
+h1{{font-size:1.7rem;margin:.2rem 0}} h2{{font-size:1.15rem;margin:2.2rem 0 .6rem;border-bottom:1px solid var(--line);padding-bottom:.3rem}}
+.caveats{{border-left:4px solid var(--accent)}} details.card summary{{cursor:pointer}} div.card+div.card,div.card+details.card{{margin-top:10px}}
+.sub{{color:var(--muted)}} .card{{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px 18px}}
+#map{{height:520px;border-radius:10px;border:1px solid var(--line)}}
+table{{border-collapse:collapse;width:100%;font-size:.86rem;font-variant-numeric:tabular-nums}}
+th,td{{text-align:left;padding:6px 8px;border-bottom:1px solid var(--line)}} th{{color:var(--muted);font-weight:600}}
+.scroll{{overflow-x:auto}} figure{{margin:0 0 22px}} figure img{{max-width:100%;background:#fff;border-radius:8px;border:1px solid var(--line)}}
+figcaption{{color:var(--muted);font-size:.85rem}} code{{font-size:.85em}}
+.grid2{{display:grid;grid-template-columns:2fr 1fr;gap:12px;margin-top:12px}} @media (max-width:700px){{.grid2{{grid-template-columns:1fr}}}}
+.legend{{background:#fff;color:#1f2933;padding:6px 9px;border-radius:6px;font-size:12px;line-height:1.5}}
+</style></head><body><main>
+<h1>Demographic origin &amp; spread</h1>
+<div class="sub">demorigin v{VERSION} · GADMA topology comparison + ψ/TDOA + diversity cline{(' · ' + esc(ctx.get('run_label', ''))) if ctx.get('run_label') else ''}</div>
+<h2>Summary</h2>{verdict}
+{ctx.get("qc_html", "")}
+<h2>Interactive map</h2>
+<div id="map"></div>
+<p class="sub">Shaded cells: ψ/TDOA fit (darker = better). ★ ψ origin, ◆ diversity-cline origin, small dots: bootstrap origins.
+Arrows: splits of the best GADMA topology per population set (ancestral demes placed at the origin estimate or the centroid of their descendants — a visual aid, not an inferred location).</p>
+<h2>Origin estimates</h2><div class="card scroll"><table><thead><tr>{''.join(f'<th>{esc(k)}</th>' for k in (ctx['origin_rows'][0].keys() if ctx['origin_rows'] else []))}</tr></thead><tbody>{orig_rows}</tbody></table></div>
+{ctx.get("div_html", "")}
+<h2>GADMA fits ranked (topology × model)</h2>
+<div class="card scroll"><table><thead><tr><th>set</th><th>rank</th><th>topology</th><th>model</th><th>first label (ancestral lineage)</th><th>criterion</th><th>Δ</th><th>logL (GADMA)</th><th>converged</th><th>repeats at best</th></tr></thead><tbody>{rank_rows}</tbody></table></div>
+{ctx.get("ci_html", "")}
+{ctx.get("struct_html", "")}
+{ctx.get("sens_html", "")}
+<h2>Figures</h2>{fig_html}
+<h2>Caveats</h2><div class="card"><ul>
+<li>GADMA infers a population tree, sizes, times and migration rates; it does not place ancestors in space. Geographic origin comes from ψ/TDOA and the diversity cline, and the GADMA topology is used as an independent consistency check.</li>
+<li>SFS methods assume randomly mating populations. Strong clonality or selfing (common in fungi) inflates linkage and distorts the SFS — identical genotypes are collapsed by clone correction, and the r̄d test flags populations where the remaining genotypes still show clonal/inbred structure.</li>
+<li>ψ requires correctly polarised alleles; a reference genome from an ingroup isolate (<code>--ancestral ref</code>) biases ψ toward that isolate's population.</li>
+<li>TDOA assumes a single expansion from a point; admixture between expansions, long-distance dispersal or human-mediated movement violate this.</li>
+</ul></div>
+</main>
+<script>
+const D={mapdata};
+try{{
+const map=L.map('map');
+L.tileLayer('https://{{s}}.basemaps.cartocdn.com/light_all/{{z}}/{{x}}/{{y}}{{r}}.png',{{attribution:'© OpenStreetMap, © CARTO',maxZoom:12}}).addTo(map);
+const b=[];
+if(D.grid.length){{const step=D.grid_step;const mx=Math.max(...D.grid.map(g=>g[2]));
+D.grid.forEach(g=>{{const a=1-(g[2]/mx);if(a<0.05)return;L.rectangle([[g[0]-step/2,g[1]-step/2],[g[0]+step/2,g[1]+step/2]],{{stroke:false,fillColor:'#c2410c',fillOpacity:0.55*a*a}}).addTo(map);}});}}
+D.boots.forEach(p=>L.circleMarker(p,{{radius:2,color:'#1f2933',weight:0.5,fillColor:'#fff',fillOpacity:0.9}}).addTo(map));
+D.arrows.forEach(a=>{{L.polyline([a.from,a.to],{{color:a.color,weight:3,opacity:0.85}}).bindTooltip(a.label).addTo(map);
+ L.circleMarker(a.to,{{radius:3,color:a.color,fillOpacity:1}}).addTo(map);}});
+D.pops.forEach(p=>{{b.push([p.lat,p.lon]);L.circleMarker([p.lat,p.lon],{{radius:p.r,color:'#fff',weight:1.5,fillColor:'#1f2933',fillOpacity:0.95}})
+ .bindTooltip(`<b>${{p.name}}</b><br>He = ${{p.he}}`,{{permanent:false}}).addTo(map);}});
+if(D.psi_origin){{b.push(D.psi_origin);L.marker(D.psi_origin,{{icon:L.divIcon({{html:'<div style="font-size:26px;color:#c2410c;text-shadow:0 0 3px #fff">★</div>',className:'',iconSize:[26,26],iconAnchor:[13,15]}})}}).bindTooltip('ψ / TDOA origin').addTo(map);}}
+if(D.div_origin){{b.push(D.div_origin);L.marker(D.div_origin,{{icon:L.divIcon({{html:'<div style="font-size:18px;color:#2563eb;text-shadow:0 0 3px #fff">◆</div>',className:'',iconSize:[18,18],iconAnchor:[9,10]}})}}).bindTooltip('diversity-cline origin').addTo(map);}}
+map.fitBounds(L.latLngBounds(b).pad(0.25));
+}}catch(e){{document.getElementById('map').innerHTML='<p style="padding:12px">Interactive map needs an internet connection (Leaflet + tiles). Static maps are below.</p>';}}
+</script></body></html>"""
+    with open(os.path.join(outdir, "demorigin_report.html"), "w") as fh:
+        fh.write(page)
+
+
+# --------------------------------------------------------------------------- #
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--summaries", nargs="*", default=[], help="GADMA summary JSONs")
+    ap.add_argument("--psi-prefix", default=None)
+    ap.add_argument("--div-prefix", default=None)
+    ap.add_argument("--qc-dir", default=None, help="directory with VCF QC outputs")
+    ap.add_argument("--structure-dir", default=None, help="f-stats / ADMIXTURE / TreeMix outputs")
+    ap.add_argument("--ci-dir", default=None, help="GADMA_CI *.ci.json files")
+    ap.add_argument("--lineage-dir", default=None, help="LINEAGE_DATING summaries (*.summary.json) and CIs (*.ci.json)")
+    ap.add_argument("--popmap", default=None, help="(QC-cleaned) popmap, for labelling ADMIXTURE plots")
+    ap.add_argument("--run-label", default="", help="free text shown under the report title")
+    ap.add_argument("--coords", required=True)
+    ap.add_argument("--pilot", action="store_true", help="add the pilot-run summary")
+    ap.add_argument("--pilot-full-fits", type=int, default=0, help="GADMA fits in the full run")
+    ap.add_argument("--max-cpus", type=int, default=0, help="CPUs available to the full run")
+    ap.add_argument("--mutation-rate", type=float, default=None)
+    ap.add_argument("--mutation-rate-range", default=None, help="lo,hi per site per generation")
+    ap.add_argument("--generation-time", type=float, default=None, help="years (the value GADMA used)")
+    ap.add_argument("--generation-time-range", default=None, help="lo,hi years")
+    ap.add_argument("--sampling-year", type=int, default=None, help="calendar year the dates count back from")
+    ap.add_argument("--threshold-year", type=int, default=1492, help="split dates are compared with this year")
+    ap.add_argument("--map-data", default=None, help="folder of Natural Earth shapefiles in cartopy's layout "
+                    "(assets/natural_earth); maps then need no internet")
+    ap.add_argument("--outdir", default=".")
+    ap.add_argument("--version", action="version", version=VERSION)
+    a = ap.parse_args()
+    global MAP_DATA
+    MAP_DATA = a.map_data
+    os.makedirs(a.outdir, exist_ok=True)
+    coords = read_coords(a.coords)
+    set_plot_frame([c[1] for c in coords.values()])
+
+    summaries = [s for s in (load_json(p) for p in a.summaries) if s]
+
+    popmap = {}
+    if a.popmap and os.path.exists(a.popmap):
+        for line in open(a.popmap):
+            f = line.split()
+            if len(f) >= 2 and not line.startswith("#"):
+                popmap[f[0]] = f[1]
+    adm = sio.read_admixture(a.structure_dir) if a.structure_dir else None
+    tmx = sio.treemix_models(a.structure_dir) if a.structure_dir else []
+    tbest = sio.best_treemix(tmx)
+    sdir = a.structure_dir
+    f3a = read_tsv((glob.glob(os.path.join(sdir, "**", "*_f3_admixture.tsv"), recursive=True) or [None])[0]) if sdir else []
+    f3o = read_tsv((glob.glob(os.path.join(sdir, "**", "*_f3_outgroup.tsv"), recursive=True) or [None])[0]) if sdir else []
+    f4 = read_tsv((glob.glob(os.path.join(sdir, "**", "*_f4.tsv"), recursive=True) or [None])[0]) if sdir else []
+    intro = load_introductions(sdir)
+    cis = {}
+    if a.ci_dir:
+        cis = gci.load_ci_dir(a.ci_dir)
+    rank_rows, best = rank_topologies(summaries, cis) if summaries else ([], {})
+    write_tsv(os.path.join(a.outdir, "topology_ranking.tsv"), rank_rows)
+    mtests = model_tests(rank_rows, summaries)
+    write_tsv(os.path.join(a.outdir, "model_tests.tsv"), mtests)
+    psi_sum = load_json(a.psi_prefix + "_summary.json") if a.psi_prefix else None
+    psi_grid = read_tsv(a.psi_prefix + "_grid.tsv") if a.psi_prefix else []
+    psi_boot = read_tsv(a.psi_prefix + "_bootstrap.tsv") if a.psi_prefix else []
+    psi_pairs = read_tsv(a.psi_prefix + "_pairs.tsv") if a.psi_prefix else []
+    div_sum = load_json(a.div_prefix + "_summary.json") if a.div_prefix else None
+    div_rows = read_tsv(a.div_prefix + "_by_pop.tsv") if a.div_prefix else []
+
+    psi_o = ((psi_sum["origin"]["latitude"], psi_sum["origin"]["longitude"])
+             if psi_sum and psi_sum.get("origin") else None)
+    o_units = (psi_sum or {}).get("origin", {}).get("units") or (div_sum or {}).get("origin", {}).get("units") or list(coords)
+    coords_o = {p: coords[p] for p in o_units if p in coords}
+    spec_grid = read_tsv(a.psi_prefix + "_specimen_grid.tsv") if a.psi_prefix else []
+    spec_boot = read_tsv(a.psi_prefix + "_specimen_bootstrap.tsv") if a.psi_prefix else []
+    spec_pts = read_tsv(a.psi_prefix + "_specimen_points.tsv") if a.psi_prefix else []
+    div_o = (div_sum["origin"]["latitude"], div_sum["origin"]["longitude"]) if div_sum and "origin" in div_sum else None
+    origin = psi_o or div_o
+
+    figs = []
+    if psi_o:
+        figs.append((f"ψ/TDOA origin surface over {', '.join(coords_o)} with bootstrap replicates",
+                     fig_psi_surface(psi_grid, psi_boot, coords_o, psi_o, div_o, a.outdir)))
+    if psi_pairs:
+        figs.append(("Pairwise ψ matrix — all populations (direction of spread; independent of geography)",
+                     fig_psi_heatmap(psi_pairs, a.outdir)))
+    if psi_sum and psi_sum.get("specimen") and spec_grid:
+        figs.append(("Per-specimen ψ/TDOA origin surface (each specimen at its own coordinates)",
+                     fig_specimen_surface(spec_grid, spec_boot, spec_pts, psi_sum["specimen"]["origin"], a.outdir)))
+    if div_rows:
+        figs.append(("Diversity and Tajima's D by population", fig_div_stats(div_rows, a.outdir)))
+    if div_rows and origin:
+        figs.append(("Diversity versus distance from the inferred origin",
+                     fig_cline([r for r in div_rows if r["population"] in coords_o], coords, origin, a.outdir,
+                               "ψ" if psi_o else "diversity-cline",
+                               (div_sum or {}).get("cline_statistic", "He_snp_mean"))))
+    if rank_rows:
+        figs.append(("GADMA topology support", fig_topologies(rank_rows, a.outdir)))
+    for sid, run in best.items():
+        c = cis.get(run.get("run_id") or f"{run['set_id']}__{run['order_id']}")
+        if c and c.get("parameters"):
+            figs.append((f"{sid}: 95% confidence intervals for the best model (Godambe)",
+                         fig_ci(c, f"{sid} best model {run.get('newick', '').rstrip(';')}: 95% CIs", a.outdir, f"ci_{sid}")))
+    if adm and adm["Q"]:
+        figs.append(("ADMIXTURE ancestry proportions", fig_admixture(adm, popmap, a.outdir)))
+        figs.append(("ADMIXTURE cross-validation error", fig_admixture_cv(adm, a.outdir)))
+    if f3o:
+        figs.append(("Outgroup f3 (shared drift)", fig_outgroup_f3(f3o, a.outdir)))
+    if tbest:
+        figs.append((f"TreeMix graph (m = {tbest['m']})", fig_treemix(tbest, a.outdir)))
+    if intro and intro.get("fig"):
+        figs.append(("Sample tree for counting introductions (neighbour joining on allele-sharing distance, rooted "
+                     "on the outgroup; node labels: % of block-bootstrap trees)", intro["fig"]))
+    for sid, p in fig_spread(best, coords, origin, a.outdir, div_rows, set(coords_o)).items():
+        figs.append((f"Inferred spread — {sid}", p))
+    for sid, run in best.items():
+        for suffix, title in ((".marginal_fit.png", "observed vs model SFS per population"),
+                              (".residuals.png", "joint SFS: data, model and Anscombe residuals")):
+            cand = find_run_png(run, suffix)
+            if cand:
+                figs.append((f"{sid} best model — {title}", cand[0]))
+        if run.get("repeat_traces"):
+            figs.append((f"{sid} best fit — GADMA repeats: best log-likelihood so far over time (do the repeats "
+                         "reach the same plateau?)", fig_traces(run, a.outdir)))
+        for suffix, title in ((".tubes.png", "demes diagram"), (".gadma_model.png", "GADMA model plot")):
+            cand = find_run_png(run, suffix)
+            if cand:
+                figs.append((f"{sid} best model — {title}", cand[0]))
+
+    sens = None
+    if a.qc_dir:
+        sj = glob.glob(os.path.join(a.qc_dir, "**", "sensitivity_summary.json"), recursive=True)
+        if sj:
+            sens = {"summary": load_json(sj[0]),
+                    "pops": read_tsv(sj[0].replace("_summary.json", "_populations.tsv")),
+                    "psi": read_tsv(sj[0].replace("_summary.json", "_psi.tsv")),
+                    "samples": read_tsv(sj[0].replace("_summary.json", "_samples.tsv")),
+                    "specimens": read_tsv(sj[0].replace("_summary.json", "_specimens.tsv"))}
+            if sens["samples"]:
+                figs.insert(0, ("DNA-damage proxy by collection year",
+                                fig_damage(sens["samples"], a.outdir, sens["summary"].get("threshold_year", 1950))))
+
+    # origin table + verdict
+    origin_rows, verdict = [], Verdicts()
+    qc = load_qc(a.qc_dir)
+    if qc and qc["summary"]:
+        qs = qc["summary"]
+        verdict.append(f"QC: {qs.get('samples_kept')} of {qs.get('samples_in_vcf')} samples and "
+                       f"{qs.get('sites_after_site_filters')} sites passed site/sample filters"
+                       + (f"; {len(qs.get('warnings', []))} QC warning(s) — see Data QC." if qs.get('warnings') else "."), kind="note")
+        if qs.get("old_removed"):
+            verdict.append(f"{len(qs['old_removed'])} of {qs.get('old_specimens')} specimen(s) collected before "
+                           f"{qs.get('old_year', 1950)} were removed by the sample QC: "
+                           + ", ".join(f"{o['sample']} ({o['year']}, {o['reason']})" for o in qs["old_removed"][:6])
+                           + ". The temporal signal rests on the old specimens that remain.", kind="caveat")
+    if qc and qc.get("mapping"):
+        ms = qc["mapping"]["summary"]
+        md = ms.get("median_depth")
+        verdict.append(f"Variant calling: {ms.get('n_samples')} samples ({ms.get('n_historical', 0)} historical) mapped "
+                       f"and joint-genotyped with GATK4" + (f"; median depth {md:.1f}x" if md is not None else "")
+                       + ".", kind="note")
+        verdict.extend(ms.get("warnings", []), kind="caveat")
+    if psi_sum:
+        mp = psi_sum["mean_signed_psi"]
+        verdict.append("ψ across all populations (direction only; does not assume spread over land) orders them "
+                       f"from nearest to farthest from the source: {', '.join(mp.keys())}.", kind="answer")
+        sp = psi_sum.get("specimen")
+        if sp:
+            so = sp["origin"]
+            verdict.append(f"Per-specimen ψ/TDOA ({sp['n_specimens']} specimens) places the origin at "
+                           f"{so['latitude']:.2f}, {so['longitude']:.2f}; specimens nearest it: "
+                           f"{', '.join(sp['closest_to_origin'])}."
+                           + (" (optimum on the grid edge — a direction, not a location.)" if so.get("on_grid_edge") else ""), kind="answer")
+            origin_rows.append({"evidence": "ψ / TDOA per specimen", "latitude": round(so["latitude"], 3),
+                                "longitude": round(so["longitude"], 3),
+                                "nearest_population": nearest_pop((so["latitude"], so["longitude"]), coords_o),
+                                "95% CI lat": (sp.get("bootstrap_origin_95ci") or {}).get("lat"),
+                                "95% CI lon": (sp.get("bootstrap_origin_95ci") or {}).get("lon"),
+                                "fit": f"SSR={so['ssr']:.3g}"})
+    if psi_o:
+        ci = psi_sum.get("bootstrap_origin_95ci") or {}
+        origin_rows.append({"evidence": "ψ / TDOA", "latitude": round(psi_o[0], 3), "longitude": round(psi_o[1], 3),
+                            "nearest_population": nearest_pop(psi_o, coords_o),
+                            "95% CI lat": ci.get("lat"), "95% CI lon": ci.get("lon"),
+                            "fit": f"SSR={psi_sum['origin']['ssr']:.3g}"})
+        if psi_sum["origin"].get("on_grid_edge"):
+            verdict.append("WARNING: the ψ/TDOA optimum lies on the edge of the search grid. The origin is only "
+                           "constrained to one side (typical when populations are sampled along a line, or the "
+                           "origin is outside the sampled range). Increase --grid_margin and treat the point "
+                           "as a direction, not a location.", kind="caveat")
+        verdict.append(f"ψ/TDOA over {', '.join(coords_o)} places the origin of spread at "
+                       f"{psi_o[0]:.2f}, {psi_o[1]:.2f} (nearest: {nearest_pop(psi_o, coords_o)}).", kind="answer")
+    if div_o:
+        o = div_sum["origin"]
+        if o.get("on_grid_edge"):
+            verdict.append("WARNING: the diversity-cline optimum lies on the edge of the search grid, so it constrains only the direction of the origin (common with linear sampling); increase --grid_margin.", kind="caveat")
+        origin_rows.append({"evidence": "diversity cline", "latitude": round(div_o[0], 3), "longitude": round(div_o[1], 3),
+                            "nearest_population": nearest_pop(div_o, coords_o), "95% CI lat": "", "95% CI lon": "",
+                            "fit": f"r={o['r']:.2f}, R²={o['r2']:.2f}"})
+        stat_txt = (" (diversity measured as π per callable bp, which counts invariant sites)"
+                    if div_sum.get("cline_statistic") == "pi_per_callable_bp" else "")
+        verdict.append(f"Diversity declines with distance from {div_o[0]:.2f}, {div_o[1]:.2f} "
+                       f"(r = {o['r']:.2f}){stat_txt}; {'consistent with' if o['r'] < -0.5 else 'only weak support for'} "
+                       f"a serial-founder expansion.", kind="answer")
+        cu = (div_sum or {}).get("origin_uncertainty") or {}
+        if cu:
+            parts = []
+            if cu.get("permutation_p") is not None:
+                parts.append(f"permutation test p = {cu['permutation_p']:.3g} over {cu['permutations']} "
+                             f"{'(all) ' if cu.get('permutation_exhaustive') else 'random '}orderings of the populations' "
+                             f"diversity (smallest possible {cu['permutation_min_p']:.2g})")
+            if cu.get("bootstrap_replicates"):
+                parts.append(f"block bootstrap: origin within {cu['bootstrap_distance_km_95']:,.0f} km of the estimate "
+                             f"in 95% of {cu['bootstrap_replicates']} replicates, nearest to the same population in "
+                             f"{cu['bootstrap_support_nearest']:.0%}")
+            loo = cu.get("leave_one_out") or []
+            if loo:
+                worst = max(loo, key=lambda x: x["shift_km"])
+                parts.append(f"leaving one population out moves it by up to {worst['shift_km']:,.0f} km "
+                             f"(without {worst['left_out']}; then nearest {worst['nearest_population']})")
+            weak = (cu.get("permutation_p") or 0) > 0.05 or (cu.get("bootstrap_support_nearest", 1) < 0.7) or \
+                any(x["shift_km"] > 2000 for x in loo)
+            verdict.append("Diversity-cline origin: " + "; ".join(parts) + "."
+                           + (" The cline does not place the origin robustly: with few populations a strong r is easy "
+                              "to find somewhere on the grid, so treat this origin as weak evidence." if weak else ""),
+                           kind="caveat" if weak else "answer")
+        if psi_o:
+            verdict.append(f"The two origin estimates are {haversine(*psi_o, *div_o):.0f} km apart.", kind="answer")
+    origin_nearest = {}
+    if psi_o:
+        origin_nearest["ψ/TDOA"] = nearest_pop(psi_o, coords_o)
+    if div_o:
+        origin_nearest["diversity cline"] = nearest_pop(div_o, coords_o)
+    gq = qc.get("genotype") if qc else None
+    mixq = load_json(glob.glob(os.path.join(a.qc_dir, "**", "mixture_qc_summary.json"), recursive=True)[0]) \
+        if a.qc_dir and glob.glob(os.path.join(a.qc_dir, "**", "mixture_qc_summary.json"), recursive=True) else None
+    if mixq and mixq.get("excluded"):
+        verdict.append(f"Excluded before analysis as mixed/contaminated (--exclude_mixed): {', '.join(mixq['excluded'])}. "
+                       "They are absent from the SFS, ψ, the cline and GADMA of this run.", kind="caveat")
+    elif mixq and mixq.get("mixed_samples") and not (gq and gq["summary"].get("mixed_samples")):
+        verdict.append(f"Flagged as mixed/contaminated in the sample QC: {', '.join(mixq['mixed_samples'])} "
+                       "(kept; rerun with --exclude_mixed to leave them out).", kind="caveat")
+    verdict.extend(genotype_qc_notes(gq, div_rows, origin_nearest, (div_sum or {}).get("cline_statistic", "He_snp_mean")), kind="caveat")
+    if gq:   # diversity per callable bp alongside the per-SNP statistics
+        pb = gq["summary"].get("diversity_per_bp") or {}
+        for r_ in div_rows:
+            v = pb.get(r_["population"])
+            r_["pi_per_callable_bp"] = f"{v:.4g}" if v is not None else ""
+    for sid, run in best.items():
+        rr = [r for r in rank_rows if r["set_id"] == sid]
+        sup = ""
+        unconverged = any(r.get("converged") == "NO" for r in rr)
+        if len(rr) > 1 and rr[1].get("delta_score") is not None:
+            d = rr[1]["delta_score"]
+            alt = rr[1]["newick"] + ("" if rr[1]["model_id"] == rr[0]["model_id"] else f" [{rr[1]['model_id']}]")
+            lvl = support(d) + (" support" if d > 4 else "")
+            sup = (f" (Δ{crit_short(rr[0]['criterion'])} to next fit, {alt}, = {d:.1f}: "
+                   + (f"provisional — {lvl} if the fits converge" if unconverged else lvl) + ")")
+        extra = []
+        rc = run.get("repeat_convergence")
+        n_best = rc.get("n_at_best", rc.get("n_within_1pct", 0)) if rc else 0
+        if rc and rc["n_repeats"] > 1 and n_best < 2:
+            extra.append(f"Only {n_best} of {rc['n_repeats']} GADMA repeats reached the best likelihood "
+                         f"(next best is {rc['gap_to_second']:.1f} logL lower): the optimum is not reproduced — "
+                         "increase --gadma_repeats or run longer before trusting this model.")
+        if unconverged:
+            extra.append("WARNING: " + ", ".join(r["run_id"] or r["order_id"] for r in rr if r.get("converged") == "NO")
+                         + " did not converge (not at a likelihood optimum).")
+        verdict.append(f"{sid}: best fit is topology {run.get('newick', 'NA').rstrip(';')} under model "
+                       f"{run.get('model_id', 'default')} (structure {run.get('final_structure')}, migration "
+                       f"{'off' if run.get('no_migrations') else 'on'}), with {run['ancestral_lineage']} "
+                       f"as the first-diverging lineage{sup}. (First-diverging is not the same as the origin: an origin in either "
+                       f"lineage can give this topology. The origin comes from ψ, the cline and where the founder "
+                       f"bottlenecks are.)" + "".join(" " + e for e in extra), kind="answer")
+        for t in [t for t in mtests if t["set_id"] == sid]:
+            if t["test"] in ("model test", "size-change test", "migration test"):
+                what = {"size-change test": "extra size-change epochs (bottleneck / growth)",
+                        "migration test": "migration", "model test": "the more complex model"}[t["test"]]
+                if t["delta"] > 4:
+                    msg = f"{t['support_for_best']} support for {t['best_model']}"
+                    if unconverged:
+                        msg = "provisional — " + msg + " once the fits converge"
+                else:
+                    msg = (f"not distinguishable — prefer the simpler model, {t['simpler_model']}; "
+                           f"the data do not justify {what}")
+                verdict.append(f"{sid}: {t['test']} — {t['best_model']} vs {t['alternative']} on the best topology: "
+                               f"Δ = {t['delta']:.1f} ({msg}).", kind="answer")
+            elif t["test"] == "topology_under_model" and t["delta"] is not None:
+                pass
+            elif t["test"] == "founder" and t["delta"] is not None and t["delta"] < 1:
+                if t.get("grew") is False:
+                    verdict.append(f"{sid}: {t['alternative']} is smaller than its source ({t['delta'] * 100:.1f}% of its size) "
+                                   "but does not grow after it splits off in this model, so this is a small population, "
+                                   "not evidence of a founding bottleneck. A founder event needs a model in which its "
+                                   "size can change after the split (e.g. --model_structures 1,2,2) and a size-change "
+                                   "test that supports it.", kind="note")
+                else:
+                    verdict.append(f"{sid}: founder event {t['alternative']}: founding size {t['delta'] * 100:.1f}% of the "
+                                   "source population"
+                                   + (f", growing {t['growth_after_founding']:.1f}-fold since" if t.get("growth_after_founding") else "")
+                                   + " (a bottleneck if well below 100% and supported by the model test).", kind="answer")
+        topo_by_model = {}
+        for r in rr:
+            topo_by_model.setdefault(r["model_id"], r["newick"])
+        if len(set(topo_by_model.values())) > 1:
+            verdict.append(f"{sid}: the preferred topology changes with the model ("
+                           + "; ".join(f"{m}: {t}" for m, t in topo_by_model.items())
+                           + ") — topology conclusions depend on model choice.", kind="caveat")
+        elif len(topo_by_model) > 1:
+            verdict.append(f"{sid}: the same topology is preferred under every model fitted — robust to model choice.", kind="answer")
+        if origin is not None and all(p in coords_o for p in run["population_order"]):
+            near = nearest_pop(origin, {p: coords[p] for p in run["population_order"] if p in coords})
+            agree = near == run["ancestral_lineage"]
+            verdict.append(f"{sid}: of the modelled populations, the one closest to the geographic origin is {near} — "
+                           + ("the same as GADMA's first-diverging lineage." if agree else
+                              "not GADMA's first-diverging lineage. This is not a contradiction: a population can be "
+                              "the source while another lineage split off first. Weigh ψ, the cline and the founder "
+                              "bottlenecks for the origin."), kind="answer")
+    insufficient = sorted({k for k, c in cis.items() if c and c.get("bootstrap_sufficient") is False})
+    if insufficient:
+        verdict.append(f"Too few bootstrap spectra for the number of model parameters in {len(insufficient)} fit(s) "
+                       "(need >= 3x the parameters): CIs there are unstable — rerun with a larger --n_bootstrap "
+                       "(200 recommended for 1,2,2 models).", kind="caveat")
+    for sid, run in best.items():
+        c = cis.get(run.get("run_id") or f"{run['set_id']}__{run['order_id']}")
+        if c and c.get("parameters"):
+            pr = [r for r in c["parameters"] if np.isfinite(r.get("ci_fold_width", np.nan))]
+            poor = [r["description"] for r in pr if r["ci_fold_width"] > 10]
+            ts = [r for r in pr if r["kind"] == "time"]
+            if ts:
+                verdict.append(f"{sid}: split/epoch times with 95% CI — " + "; ".join(
+                    f"{r['description'].split(';')[0]}: {_point(r):.3g} "
+                    f"[{r['ci95_low']:.3g}–{r['ci95_high']:.3g}]"
+                    for r in ts[:3]) + f" ({c.get('time_units', '')}).", kind="answer")
+            if poor:
+                verdict.append(f"{sid}: {len(poor)} of {len(pr)} parameters are poorly constrained (CI > 10-fold): "
+                               + ", ".join(poor[:4]) + ("…" if len(poor) > 4 else "") + ".", kind="caveat")
+    pilot_rows, pilot_notes = ([], [])
+    if a.pilot:
+        pilot_rows, pilot_notes = pilot_summary(summaries, cis, a.pilot_full_fits, a.max_cpus)
+        write_tsv(os.path.join(a.outdir, "pilot_summary.tsv"), pilot_rows)
+        merged = Verdicts()
+        merged.extend(["PILOT RUN — " + n for n in pilot_notes], kind="answer")   # the pilot's findings lead
+        for i, v in enumerate(verdict):
+            merged.append(v, verdict.kinds.get(i))
+        verdict = merged
+    fit_rows, fit_notes = fit_quality(best) if best else ([], [])
+    write_tsv(os.path.join(a.outdir, "goodness_of_fit.tsv"), fit_rows)
+    verdict.extend(fit_notes)
+    rpa_rows, rpa_notes = repeat_agreement(best) if best else ([], [])
+    write_tsv(os.path.join(a.outdir, "repeat_parameters.tsv"), rpa_rows)
+    verdict.extend(rpa_notes)
+    verdict.extend(ci_method_notes(best, cis) if best else [], kind="caveat")
+    clon = load_clonality(a.qc_dir)
+    verdict.extend(clonality_notes(clon, mtests))
+    if qc and qc["summary"]:
+        verdict.extend(relatedness_notes(qc["summary"], mtests), kind="caveat")
+    if clon and clon.get("populations"):
+        write_tsv(os.path.join(a.outdir, "clonality_rbard.tsv"),
+                  [{k: v for k, v in r.items()} for r in clon["populations"]])
+        cf = fig_clonality(clon, a.outdir)
+        if cf:
+            figs.append(("Multilocus LD per population (r̄d between unlinked loci): clonality, selfing or substructure "
+                         "above ~0.05", cf))
+    tl_rows, tl_checks = split_timeline(best, cis) if best else ([], [])
+    import datetime as _dt
+    samp_year, samp_note = a.sampling_year, ""
+    if not samp_year:
+        yrs = sorted(int(r["year"]) for r in ((qc or {}).get("samples") or [])
+                     if str(r.get("year", "")).isdigit() and r.get("status") == "keep")
+        if yrs:
+            samp_year = yrs[len(yrs) // 2]
+            samp_note = (f"Dates count back from {samp_year}, the median collection year of the analysed specimens "
+                         f"({yrs[0]}–{yrs[-1]}); set --sampling_year to change it.")
+        else:
+            samp_year = _dt.date.today().year
+            samp_note = (f"Dates count back from {samp_year} (no collection years available); set --sampling_year "
+                         "to your specimens' median collection year.")
+    museum, museum_notes = load_museum_bias(a.ci_dir)
+    dating_notes = date_splits(tl_rows, a.mutation_rate, parse_range(a.mutation_rate_range), a.generation_time,
+                               parse_range(a.generation_time_range), samp_year, a.threshold_year, samp_note,
+                               museum=museum)
+    for n_, k_ in museum_notes:
+        verdict.append(n_, kind=k_)
+    verdict.extend(dating_notes)
+    write_tsv(os.path.join(a.outdir, "split_timeline.tsv"), tl_rows)
+    lin_rows, lin_notes = lineage_dates(a.lineage_dir, intro, a, samp_year)
+    for n_, k_ in lin_notes:
+        verdict.append(n_, kind=k_)
+    write_tsv(os.path.join(a.outdir, "lineage_dates.tsv"), lin_rows)
+    write_tsv(os.path.join(a.outdir, "split_timeline_checks.tsv"), tl_checks)
+    # do the sets' best topologies fit into one rooted tree (and their times into its nesting)?
+    trio_rows, trio_sum, trio_order = [], {}, []
+    if len(best) > 1:
+        sets_in = []
+        for sid, run in best.items():
+            rr = sorted([r for r in rank_rows if r["set_id"] == sid], key=lambda r: r["rank"])
+            alt = next((r for r in rr if r["newick"] != run.get("newick") and r.get("delta_score") is not None), None)
+            sets_in.append({"set_id": sid, "newick": run.get("newick", ""),
+                            "support": float(alt["delta_score"]) if alt else None})
+        trio_rows, trio_sum, trio_order = tcons.check(sets_in, tl_rows)
+        if trio_sum.get("n_triplets"):
+            verdict.append("Cross-set consistency: " + trio_sum["verdict"], kind="answer")
+    write_tsv(os.path.join(a.outdir, "trio_consistency.tsv"), trio_rows)
+    write_tsv(os.path.join(a.outdir, "trio_time_order.tsv"), trio_order)
+    if len({r["set_id"] for r in tl_rows}) > 1:
+        figs.append(("Divergence times of population pairs in the best fit of each set (bars: 95% CI)",
+                     fig_timeline(tl_rows, a.outdir)))
+    for c_ in tl_checks:
+        verdict.append(f"Divergence {c_['pair'].replace('|', '–')} fitted in sets {c_['sets']}: {c_['verdict']}.", kind="answer")
+    abs_runs = [r for r in best.values() if r.get("units_mode") == "absolute" and r.get("genome_callable_length")]
+    if abs_runs:
+        r0 = abs_runs[0]
+        sub = r0.get("sfs_snp_subsample", 1.0) or 1.0
+        qs = r0.get("site_quality_snp_survival")
+        if qs and r0.get("site_quality_scaling_applied"):
+            sub = sub / qs     # the thinning / transversions-only part
+        verdict.append(f"Absolute units: genome-wide callable length {r0['genome_callable_length']:,} bp"
+                       + (" (from the GVCFs)" if r0.get("callable_length_source") == "gvcf" else " (--callable_length)")
+                       + ", scaled for each fit by its spectrum's site fraction"
+                       + (f" and by {sub:.3g}, the share of SNPs kept by thinning/transversions-only (they drop SNPs, "
+                          "not invariant sites)" if sub < 0.999 else "") + ".", kind="note")
+        if qs and qs < 0.999:
+            lost = 1 - qs
+            if r0.get("site_quality_scaling_applied"):
+                verdict.append(f"The site-quality filters (QUAL / GATK hard filters) removed {lost:.1%} of SNPs and no invariant "
+                               f"sites; the callable length was scaled by {qs:.3f} to match (--scale_length_by_site_filters). "
+                               "If many removed SNPs were false, sizes and split times are now slightly too large.", kind="note")
+            else:
+                verdict.append(f"The site-quality filters (QUAL / GATK hard filters) removed {lost:.1%} of SNPs but no invariant "
+                               f"sites. If those SNPs were real, population sizes and split times are up to {lost:.1%} too small "
+                               "(dates too recent, i.e. biased toward a recent, human-mediated split); "
+                               "--scale_length_by_site_filters corrects for it.",
+                               kind="caveat" if lost >= 0.05 else "note")
+    if tl_rows and not all(r["comparable"] for r in tl_rows):
+        verdict.append("Times are not on one scale across population sets (a single --sequence_length was given); "
+                       "use --callable_length (or no mutation rate) to make them comparable.", kind="caveat")
+    if adm and adm.get("best_K"):
+        verdict.append(f"ADMIXTURE: lowest cross-validation error at K = {adm['best_K']}.", kind="answer")
+    sig3 = [r for r in f3a if r.get("z") not in ("", "nan") and float(r["z"]) < -3]
+    if f3a:
+        verdict.append("Admixture f3: " + ("; ".join(f"{r['target']} = mix of {r['source_1']} & {r['source_2']} (z = {float(r['z']):.1f})"
+                                                    for r in sig3[:4]) if sig3 else "no population shows significant admixture (all z > -3)") + ".", kind="answer")
+    for v_, k_ in introduction_verdicts(intro):
+        verdict.append(v_, kind=k_)
+    if tbest:
+        ve = tbest.get("variance_explained")
+        mig = "; ".join(f"{m_['from']} → {m_['to']} (w = {m_['weight']:.2f}"
+                        + (f", p = {m_['p_value']:.2g})" if m_.get("p_value") is not None else ")")
+                        for m_ in tbest["migrations"])
+        verdict.append(f"TreeMix: m = {tbest['m']} migration edge(s) chosen"
+                       + (f" ({ve * 100:.2f}% variance explained)" if ve is not None else "")
+                       + (f": {mig}." if mig else "; a tree alone fits."), kind="answer")
+    tdv = [(r["population"], float(r["tajimas_D"])) for r in div_rows
+           if r.get("tajimas_D") not in (None, "", "nan")]
+    if len(tdv) >= 2:
+        tdv.sort(key=lambda x: -x[1])
+        verdict.append("Tajima's D (higher = loss of rare variants, as after a recent bottleneck): "
+                       + ", ".join(f"{p} {d:+.2f}" for p, d in tdv)
+                       + ". Compare populations relative to each other; damage, pooling and small samples all shift D.", kind="note")
+    if sens and sens["summary"]:
+        ss = sens["summary"]
+        verdict.append(f"Old-specimen sensitivity (collected before {ss.get('threshold_year')}; {ss.get('n_old')} specimens): "
+                       + ss.get("conclusion", ""))
+        for f in ss.get("flags", [])[:6]:
+            verdict.append("  · " + f)
+    if not verdict:
+        verdict.append("No results to summarise — check upstream process logs.", kind="caveat")
+    write_tsv(os.path.join(a.outdir, "origin_estimates.tsv"), origin_rows)
+
+    # map payload
+    he = {r["population"]: r["He_snp_mean"] for r in div_rows}
+    hv = [float(v) for v in he.values() if v not in ("nan", "")]
+    def rad(p):
+        try:
+            v = float(he[p])
+            return 5 + 9 * ((v - min(hv)) / (max(hv) - min(hv)) if max(hv) > min(hv) else 0.5)
+        except (KeyError, ValueError):
+            return 7
+    arrows = []
+    palette = ["#0f766e", "#7c3aed", "#b45309", "#be185d"]
+    for k, (sid, run) in enumerate(best.items()):
+        use_o = origin if all(p in coords_o for p in run["population_order"]) else None
+        loc = place_demes(run, coords, use_o)
+        for s in run.get("splits", []):
+            for an in s["ancestors"]:
+                if an in loc and s["child"] in loc:
+                    arrows.append({"from": loc[an], "to": loc[s["child"]], "color": palette[k % 4],
+                                   "label": f"{sid}: {an} → {s['child']} at {s['time']:.3g} {run.get('time_units', '')}"})
+    # grid spacing from the latitudes (longitudes may wrap at 180 between neighbouring rows)
+    ulat = np.unique([float(r["latitude"]) for r in psi_grid]) if psi_grid else np.array([])
+    step = float(np.min(np.diff(ulat))) if ulat.size > 1 else 0.25
+    grid = [[float(r["latitude"]), float(r["longitude"]), math.log10(max(float(r["rel_ssr"]), 1.0))] for r in psi_grid]
+    if grid:
+        cut = np.percentile([g[2] for g in grid], 35)
+        grid = [g for g in grid if g[2] <= cut]
+    # Leaflet takes longitudes beyond 180: the continuous frame keeps a Pacific-spanning set in one piece
+    lc = lambda x: float(PLOT_C + px(x))                    # noqa: E731
+    pt = lambda q: [q[0], lc(q[1])] if q else None          # noqa: E731
+    for ar in arrows:
+        ar["from"], ar["to"] = pt(ar["from"]), pt(ar["to"])
+    grid = [[g[0], lc(g[1]), g[2]] for g in grid]
+    mapdata = {"pops": [{"name": p, "lat": c[0], "lon": lc(c[1]), "he": he.get(p, "NA"), "r": rad(p)} for p, c in coords.items()],
+               "psi_origin": pt(psi_o), "div_origin": pt(div_o),
+               "boots": [[float(b["latitude"]), lc(float(b["longitude"]))] for b in psi_boot],
+               "grid": grid, "grid_step": step, "arrows": arrows}
+    dcols = [("population", "population"), ("n_samples", "samples"), ("proj_n", "chromosomes (projected)"),
+             ("He_snp_mean", "He"), ("pi_per_snp", "π / SNP"), ("thetaW_per_snp", "θW / SNP"),
+             ("pi_per_callable_bp", "π / callable bp"),
+             ("tajimas_D", "Tajima's D"), ("in_cline", "in origin search")]
+    div_html = ""
+    if div_rows:
+        def fmt(v):
+            try:
+                return f"{float(v):.4g}"
+            except ValueError:
+                return v
+        body = "".join("<tr>" + "".join(f"<td>{html.escape(fmt(r.get(k, '')))}</td>" for k, _ in dcols) + "</tr>"
+                       for r in div_rows)
+        div_html = ("<h2>Diversity and bottleneck statistics</h2><div class=\"card scroll\"><table><thead><tr>"
+                    + "".join(f"<th>{h}</th>" for _, h in dcols) + f"</tr></thead><tbody>{body}</tbody></table></div>")
+    def table(title, rows, cols, limit=25):
+        if not rows:
+            return ""
+        def fmt(v):
+            if v is None:
+                return ""
+            try:
+                return f"{float(v):.4g}"
+            except (TypeError, ValueError):
+                return str(v)
+        body = "".join("<tr>" + "".join(f"<td>{html.escape(fmt(r.get(c, '')))}</td>" for c in cols) + "</tr>"
+                       for r in rows[:limit])
+        more = f"<p class=\"sub\">Showing {min(limit, len(rows))} of {len(rows)} rows; all rows are in the Excel workbook.</p>" if len(rows) > limit else ""
+        return (f"<h3>{html.escape(title)}</h3><div class=\"card scroll\"><table><thead><tr>"
+                + "".join(f"<th>{c}</th>" for c in cols) + f"</tr></thead><tbody>{body}</tbody></table></div>{more}")
+    struct_html = ""
+    if f3a or f4 or tmx:
+        struct_html = "<h2>Population structure and admixture</h2>"
+        struct_html += table("Admixture f3 (most negative first; z < -3 = admixed target)", f3a,
+                             ["target", "source_1", "source_2", "f3", "se", "z"], 15)
+        f4o = [r for r in f4 if r.get("reading")]
+        struct_html += table("f4 / D tests rooted on the outgroup (largest |z| first)", f4o or f4,
+                             ["W", "X", "Y", "Z", "f4", "z", "D", "D_z", "reading"], 15)
+        struct_html += table("TreeMix models", [{"m": m_["m"], "loglik": m_["loglik"],
+                                                 "variance_explained": m_["variance_explained"]} for m_ in tmx],
+                             ["m", "loglik", "variance_explained"])
+    if intro and intro.get("regions"):
+        struct_html += ("<h2>Separate introductions: lineages per region</h2><p class=\"sub\">"
+                        + html.escape(intro["summary"].get("rule", "")) + ". <i>clades</i> = maximal clades of the "
+                        "sample tree holding only that region's samples: one fits a single introduction; k need at least "
+                        "k introductions if lineages never moved back out. For the region of origin, several clades "
+                        "mean several old lineages, not introductions. Samples of one region whose closest other "
+                        "region differs point to introductions from different sources.</p>")
+        struct_html += table("Lineages per region", intro["regions"],
+                             ["region", "snp_set", "n_samples", "clades", "p_clades_ge2", "split_support", "evidence",
+                              "split_clade"], 40)
+        struct_html += table("Clades of each region on the sample tree", intro["clades"],
+                             ["region", "n", "support", "samples"], 60)
+        src_cols = ["sample", "region", "closest_other_region", "next_other_region", "z_vs_next", "z_other_vs_own",
+                    "closer_to_other_region"]
+        if lin_rows:
+            struct_html += table("Dating each lineage: two-population GADMA fit against its source (split = the "
+                                 "introduction, or earlier if the true source was not sampled), and the oldest "
+                                 "collection year of its specimens (it cannot have arrived later)", lin_rows,
+                                 ["lineage", "source", "n_samples", "fitted", "split_time", "ci95_low", "ci95_high",
+                                  "time_units", "years_median", "calendar_from", "calendar_to", "p_after_threshold",
+                                  "oldest_year", "oldest_sample", "check", "fit_issues"], 40)
+        struct_html += table("Closest region for each sample (outgroup f3; z by block jackknife; z_other_vs_own > 3 = "
+                             "closer to another region than to its own)", intro["sources"], src_cols, 80)
+    sens_html = ""
+    if sens:
+        sens_html = "<h2>Old-specimen sensitivity</h2>"
+        sens_html += table("Populations: all specimens vs modern only (same projected sample size)", sens["pops"],
+                           ["population", "n_all", "n_old", "n_modern", "proj_n", "pi_rel_change", "pi_change_z",
+                            "tajimas_D_all", "tajimas_D_modern", "tajimas_D_change", "tajimas_D_change_se",
+                            "tajimas_D_change_z"], 40)
+        if sens.get("specimens"):
+            sens_html += table("Per-specimen ψ on all SNPs vs transversions (|z| > 3 for an old specimen = damage signal)",
+                               sorted(sens["specimens"], key=lambda r: r.get("damage_flag") != "True"),
+                               ["sample", "population", "year", "old", "mean_psi_all_snps", "mean_psi_transversions",
+                                "transition_shift", "shift_z_vs_modern", "damage_flag"], 40)
+        sens_html += table("ψ with and without old specimens (pairs whose direction or significance changes are flagged)",
+                           sorted(sens["psi"], key=lambda r: r.get("change", "") == ""), 
+                           ["pop_i", "pop_j", "psi_all", "z_all", "psi_modern", "z_modern", "change"], 30)
+    if clon and clon.get("populations"):
+        div_html += "<h3>Mating system: multilocus linkage disequilibrium (r̄d)</h3>"
+        div_html += ("<p class=\"sub\">r̄d between unlinked loci (different contigs or linkage blocks) is barely affected by physical linkage; values above ~0.05 with "
+                     "p ≤ 0.01 point to clonal reproduction, selfing or pooled subpopulations, which the SFS models "
+                     "do not include. " + html.escape(clon.get("flag_rule", "")) + "</p>")
+        div_html += table("r̄d per population", clon["populations"],
+                          ["population", "n_samples", "n_loci", "n_blocks", "rbard_unlinked", "rbard_unlinked_ci95_low",
+                           "rbard_unlinked_ci95_high", "p_rbard_unlinked", "rbard", "p_rbard", "flag", "note"], 60)
+    model_html = ""
+    if mtests:
+        mt = [{**t, "delta": (f"{t['delta'] * 100:.1f}% of source" if t["test"] == "founder" else t["delta"])}
+              for t in mtests]
+        model_html = table("Model tests on the best topology (Δ = score of alternative − best; founder = "
+                           "founding size as % of source)", mt,
+                           ["set_id", "test", "best_model", "alternative", "delta", "support_for_best"], 60)
+    ci_html = model_html
+    if trio_rows:
+        ci_html += ("<h3>Do the population sets agree?</h3><div class=\"card\"><p>"
+                    + html.escape(trio_sum.get("verdict", "")) + "</p></div>")
+        ci_html += table("Rooted triplets from each set's best topology (support = Δ score to the best alternative "
+                         "topology in that set)", trio_rows, list(trio_rows[0].keys()), 60)
+        ci_html += table("Divergence-time order across sets vs the combined tree", trio_order,
+                         list(trio_order[0].keys()) if trio_order else [], 40)
+    if rpa_rows:
+        ci_html += table("Do repeats at the best likelihood agree on the reported values? (fold range = max/min "
+                         "across those repeats; > 1.25 = disagree)", rpa_rows,
+                         ["set_id", "quantity", "kind", "fold_range", "agree", "values_by_repeat"], 60)
+    if fit_rows:
+        ci_html += table("Goodness of fit of each set's best model (Anscombe residuals of the SFS; "
+                         "good ≤ 1% of cells beyond ±3, poor > 5%)", fit_rows, list(dict.fromkeys(k for r in fit_rows for k in r)), 30)
+    if tl_rows:
+        ci_html += table("Divergence times per pair of populations, best fit of each set "
+                         f"({tl_rows[0]['units_mode']} units"
+                         + ("; directly comparable across sets" if all(r['comparable'] for r in tl_rows) else
+                            "; NOT comparable across sets") + ")", tl_rows,
+                         ["pair", "set_id", "model_id", "split_time", "ci95_low", "ci95_high", "units_mode"], 60)
+        ci_html += table("Same pair across sets", tl_checks, ["pair", "sets", "fold_range", "verdict"], 30)
+    for sid, run in best.items():
+        c = cis.get(run.get("run_id") or f"{run['set_id']}__{run['order_id']}")
+        if c and c.get("parameters"):
+            ci_html += table(f"{sid} — best model {run.get('newick', '')}: parameter 95% CIs "
+                             f"({c.get('n_bootstrap')} bootstraps; ancestral size fixed as reference)",
+                             c["parameters"], ["description", "value", "ci95_low", "ci95_high", "ci_fold_width"], 60)
+    if ci_html:
+        ci_html = "<h2>Model tests and parameter uncertainty</h2>" + ci_html
+    if pilot_rows:
+        ci_html = ("<h2>Pilot run</h2>" + table("Runtime and convergence at real settings", pilot_rows,
+                   list(dict.fromkeys(k for r in pilot_rows for k in r)))
+                   + "<div class=\"card\"><ul>" + "".join(f"<li>{html.escape(n)}</li>" for n in pilot_notes)
+                   + "</ul></div>" + ci_html)
+    build_html({"figs": figs, "rank_rows": rank_rows, "origin_rows": origin_rows, "verdict": verdict,
+                "struct_html": struct_html, "ci_html": ci_html, "sens_html": sens_html,
+                "run_label": a.run_label, "div_html": div_html,
+                "qc_html": qc_html(qc),
+                "mapdata": mapdata}, a.outdir)
+    kinds = classify_all(verdict)
+    order = [k for k, _ in VERDICT_SECTIONS]
+    with open(os.path.join(a.outdir, "summary_verdicts.txt"), "w") as fh:
+        for k, title in VERDICT_SECTIONS:
+            vs = [("⚠ " if f else "") + v for v, (kk, f) in zip(verdict, kinds) if kk == k]
+            if vs:
+                fh.write(f"## {title}\n" + "\n".join(vs) + "\n\n")
+    write_tsv(os.path.join(a.outdir, "summary_verdicts.tsv"),
+              [{"section": dict(VERDICT_SECTIONS)[k], "answer_has_caveat": "yes" if f else "", "finding": v}
+               for v, (k, f) in sorted(zip(verdict, kinds), key=lambda x: order.index(x[1][0]))])   # stable sort
+    print("\n".join(verdict))
+
+
+if __name__ == "__main__":
+    main()

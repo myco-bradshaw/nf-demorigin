@@ -1,0 +1,4 @@
+population	latitude	longitude	He_snp_mean	segregating_fraction	sites	n_samples	proj_n	pi_per_snp	thetaW_per_snp	tajimas_D	in_cline
+P0	10.0	100.0	0.274422	0.667318	1536	4	6	0.273352	0.281001	-0.1773	yes
+P1	15.0	110.0	0.167405	0.363932	1536	3	4	0.167405	0.168608	-0.07498	yes
+P2	25.0	120.0	0.293293	0.608073	1536	4	6	0.317262	0.285987	0.7123	yes

@@ -1,0 +1,4 @@
+population	n_samples	outgroup	divergence_from_reference	ref_fraction_at_hets	missing_frac	mapping_rate	callable_bp	pi_sum	pi_per_callable_bp
+P0	4	False	0.00427577	0.504352	0.183761	1	114408	512.769	0.00448193
+P1	4	False	0.00421351	0.528725	0.206597	0.9903	113475	274.626	0.00242015
+P2	4	False	0.00449596	0.518791	0.200321	0.991	113718	519.362	0.0045671

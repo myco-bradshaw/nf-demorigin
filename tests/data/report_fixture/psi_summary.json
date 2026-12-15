@@ -1,0 +1,52 @@
+{
+  "method": "psi + TDOA (Peter & Slatkin 2013)",
+  "ancestral": "ref",
+  "downsample_n": 2,
+  "bootstrap": 10,
+  "origin_pops": [
+    "P0",
+    "P1",
+    "P2"
+  ],
+  "interpretation": "psi_ij > 0 => derived alleles at higher frequency in i => i farther from the source. psi is computed for all populations (direction does not need geography); the TDOA location search uses only origin_pops.",
+  "version": "1.9.0",
+  "mean_signed_psi": {
+    "P2": -0.09081949181648534,
+    "P0": -0.07044611164307464,
+    "P1": 0.16126560345955998
+  },
+  "snps_used": 1536,
+  "blocks": 4,
+  "populations": [
+    "P0",
+    "P1",
+    "P2"
+  ],
+  "parse_stats": {
+    "sites": 1536,
+    "used": 1536
+  },
+  "origin": {
+    "latitude": 30.0,
+    "longitude": 123.0,
+    "ssr": 0.05104583375429444,
+    "v": 1.0924672581055356e-05,
+    "on_grid_edge": true,
+    "units": [
+      "P0",
+      "P1",
+      "P2"
+    ],
+    "pairs_used": 3
+  },
+  "bootstrap_origin_95ci": {
+    "lat": [
+      9.0,
+      30.0
+    ],
+    "lon": [
+      95.0,
+      123.0
+    ]
+  }
+}

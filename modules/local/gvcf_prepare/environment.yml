@@ -1,0 +1,13 @@
+# Read processing, mapping and GATK4 variant calling (--input route).
+channels:
+  - conda-forge
+  - bioconda
+dependencies:
+  - bioconda::gatk4=4.6.1.0
+  - bioconda::bwa-mem2=2.2.1
+  - bioconda::fastp=0.23.4
+  - bioconda::samtools=1.20
+  - bioconda::bcftools=1.20
+  - bioconda::pysam=0.22.1
+  - conda-forge::python=3.11
+  - conda-forge::numpy=1.26.4

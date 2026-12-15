@@ -1,0 +1,25 @@
+# Singularity / Apptainer image for plink, ADMIXTURE, TreeMix, minimap2, samtools, bcftools.
+# Built without Docker (same recipe as the matching Dockerfile):
+#   bash containers/build_singularity.sh <output folder>
+Bootstrap: docker
+From: mambaorg/micromamba:1.5.8
+
+%files
+    environment.tools.yml /opt/environment.tools.yml
+
+%post
+    export MAMBA_ROOT_PREFIX=/opt/conda
+    export PATH=/opt/conda/bin:/usr/local/bin:/usr/bin:/bin:$PATH
+    micromamba install -y -n base -f /opt/environment.tools.yml
+    micromamba clean -a -y
+    apt-get update && apt-get install -y --no-install-recommends procps && rm -rf /var/lib/apt/lists/*
+    chmod -R a+rX /opt/conda
+
+%environment
+    export MAMBA_ROOT_PREFIX=/opt/conda
+    export PATH=/opt/conda/bin:$PATH
+    export MPLBACKEND=Agg
+
+%labels
+    pipeline demorigin
+    image demorigin-tools

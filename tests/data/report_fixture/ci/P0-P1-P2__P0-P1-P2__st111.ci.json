@@ -1,0 +1,162 @@
+{
+  "version": "1.9.0",
+  "n_bootstrap": 20,
+  "method": "Godambe (Coffman et al. 2016)",
+  "time_units": "generations",
+  "fixed_reference": "ancestral (root) size",
+  "folded_for_ci": true,
+  "demes_source": "best_aic_model_demes_code.py.yml",
+  "dropped": [
+    "end of ancestral epoch 1; start of P0 (split); start of P1_P2 (split)",
+    "end of P0 epoch 1; end of P1_P2 epoch 1; start of P1 (split); start of P2 (split); migration start"
+  ],
+  "convergence": {
+    "converged": false,
+    "hessian_min_eigenvalue": -0.19825206519830338,
+    "max_gradient_in_se_units": 1.2479372656514442e+150,
+    "note": "NOT CONVERGED: the reported best model is not a local optimum (non-zero gradient or indefinite Hessian). Increase --gadma_repeats / run longer; CIs for affected parameters are reported as NaN."
+  },
+  "claic": 836.834949319676,
+  "claic_penalty": 13.384886868775949,
+  "claic_valid": false,
+  "bootstrap_sufficient": false,
+  "warning": "Only 20 bootstrap spectra for 9 parameters (need >= 27); increase --n_bootstrap (200 recommended for 1,2,2 models).",
+  "condition_number": 273309491180357.0,
+  "loglik": -405.03258779106204,
+  "n_parameters": 9,
+  "parameters": [
+    {
+      "parameter": "size_1",
+      "kind": "size",
+      "description": "P0 size, epoch 1 (start)",
+      "value": 5921.165622846248,
+      "se_log": NaN,
+      "ci95_low": NaN,
+      "ci95_high": NaN,
+      "ci_fold_width": NaN,
+      "gradient_se_units": 0.0017731747745056655,
+      "ci_method": "none"
+    },
+    {
+      "parameter": "size_2",
+      "kind": "size",
+      "description": "P0 size, epoch 1 (end, linear)",
+      "value": 16457.656637615033,
+      "se_log": NaN,
+      "ci95_low": NaN,
+      "ci95_high": NaN,
+      "ci_fold_width": NaN,
+      "gradient_se_units": 0.06263578622405382,
+      "ci_method": "none"
+    },
+    {
+      "parameter": "size_3",
+      "kind": "size",
+      "description": "P0 size, epoch 2 (end, linear)",
+      "value": 5383.935728301142,
+      "se_log": NaN,
+      "ci95_low": NaN,
+      "ci95_high": NaN,
+      "ci_fold_width": NaN,
+      "gradient_se_units": 0.246212738923354,
+      "ci_method": "none"
+    },
+    {
+      "parameter": "size_4",
+      "kind": "size",
+      "description": "P1_P2 size, epoch 1 (start)",
+      "value": 4342.061216219422,
+      "se_log": NaN,
+      "ci95_low": NaN,
+      "ci95_high": NaN,
+      "ci_fold_width": NaN,
+      "gradient_se_units": 0.0030216097922296935,
+      "ci_method": "none"
+    },
+    {
+      "parameter": "size_5",
+      "kind": "size",
+      "description": "P1_P2 size, epoch 1 (end, linear)",
+      "value": 8782.326475449314,
+      "se_log": NaN,
+      "ci95_low": NaN,
+      "ci95_high": NaN,
+      "ci_fold_width": NaN,
+      "gradient_se_units": 0.0026833460115610196,
+      "ci_method": "none"
+    },
+    {
+      "parameter": "size_6",
+      "kind": "size",
+      "description": "P1 size, epoch 1",
+      "value": 1258.4905960978465,
+      "se_log": NaN,
+      "ci95_low": NaN,
+      "ci95_high": NaN,
+      "ci_fold_width": NaN,
+      "gradient_se_units": 0.3051923774849096,
+      "ci_method": "none"
+    },
+    {
+      "parameter": "size_7",
+      "kind": "size",
+      "description": "P2 size, epoch 1",
+      "value": 48058.93135235093,
+      "se_log": NaN,
+      "ci95_low": NaN,
+      "ci95_high": NaN,
+      "ci_fold_width": NaN,
+      "gradient_se_units": 1.2479372656514442e+150,
+      "ci_method": "none"
+    },
+    {
+      "parameter": "migration_8",
+      "kind": "migration",
+      "description": "migration P0 -> P1",
+      "value": 4.6461017403509977e-05,
+      "se_log": NaN,
+      "ci95_low": NaN,
+      "ci95_high": NaN,
+      "ci_fold_width": NaN,
+      "gradient_se_units": 0.3230803925390687,
+      "ci_method": "none"
+    },
+    {
+      "parameter": "migration_9",
+      "kind": "migration",
+      "description": "migration P0 -> P2",
+      "value": 4.438188121102168e-08,
+      "se_log": NaN,
+      "ci95_low": NaN,
+      "ci95_high": NaN,
+      "ci_fold_width": NaN,
+      "gradient_se_units": 1.2923222016070213e+147,
+      "ci_method": "none"
+    },
+    {
+      "parameter": "-",
+      "kind": "-",
+      "description": "end of ancestral epoch 1; start of P0 (split); start of P1_P2 (split) (not estimable: at a constraint)",
+      "value": NaN,
+      "se_log": NaN,
+      "ci95_low": NaN,
+      "ci95_high": NaN,
+      "ci_fold_width": NaN,
+      "gradient_se_units": NaN,
+      "ci_method": "none"
+    },
+    {
+      "parameter": "-",
+      "kind": "-",
+      "description": "end of P0 epoch 1; end of P1_P2 epoch 1; start of P1 (split); start of P2 (split); migration start (not estimable: at a constraint)",
+      "value": NaN,
+      "se_log": NaN,
+      "ci95_low": NaN,
+      "ci95_high": NaN,
+      "ci_fold_width": NaN,
+      "gradient_se_units": NaN,
+      "ci_method": "none"
+    }
+  ],
+  "note": "ci_fold_width > ~10 means the parameter is poorly constrained by the data."
+}

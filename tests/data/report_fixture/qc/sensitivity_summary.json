@@ -1,0 +1,16 @@
+{
+  "version": "1.9.0",
+  "threshold_year": 1950,
+  "n_old": 1,
+  "n_unknown_year": 0,
+  "old_samples": [
+    "P2_3"
+  ],
+  "flags": [],
+  "modern_singleton_ct_ga_median": 0.13529411764705884,
+  "per_specimen": {
+    "n_specimens": 11,
+    "damage_flagged": []
+  },
+  "conclusion": "Statistics are robust to excluding old specimens."
+}

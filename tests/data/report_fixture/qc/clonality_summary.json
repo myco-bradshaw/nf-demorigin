@@ -1,0 +1,27 @@
+{
+  "version": "1.9.0",
+  "method": "standardised index of association r\u0304d (Agapow & Burt 2001)",
+  "flag_rule": "r\u0304d between loci in different linkage blocks (different contigs or > 100000 bp apart) > 0.05 and permutation p <= 0.01",
+  "block_bp": 100000,
+  "permutations": 199,
+  "max_missing": 0.2,
+  "max_loci": 5000,
+  "flagged": [],
+  "populations": [
+    {
+      "population": "P0",
+      "n_samples": 4,
+      "note": "fewer than 5 samples"
+    },
+    {
+      "population": "P1",
+      "n_samples": 3,
+      "note": "fewer than 5 samples"
+    },
+    {
+      "population": "P2",
+      "n_samples": 4,
+      "note": "fewer than 5 samples"
+    }
+  ]
+}

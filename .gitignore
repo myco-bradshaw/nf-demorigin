@@ -1,0 +1,6 @@
+work/
+.nextflow*
+results*/
+tests/data/sim.vcf.gz
+__pycache__/
+.pytest_cache/

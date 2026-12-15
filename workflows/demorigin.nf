@@ -1,0 +1,264 @@
+/*
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    MAIN WORKFLOW
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+*/
+include { PREPARE_DATA     } from '../subworkflows/local/prepare_data'
+include { GADMA_INFERENCE  } from '../subworkflows/local/gadma_inference'
+include { ORIGIN_INFERENCE } from '../subworkflows/local/origin_inference'
+include { STRUCTURE        } from '../subworkflows/local/structure'
+include { LINEAGE_DATING   } from '../subworkflows/local/lineage_dating'
+include { REPORT           } from '../modules/local/report/main'
+include { EXPORT_RESULTS   } from '../modules/local/export_results/main'
+include { OLD_SAMPLE_SENSITIVITY } from '../modules/local/old_sample_sensitivity/main'
+include { VARIANT_CALLING; parseSamplesheet } from '../subworkflows/local/variant_calling'
+include { CALLABLE_SITES } from '../modules/local/callable_sites/main'
+include { CALLABLE_SITES as SAMPLE_CALLABLE } from '../modules/local/callable_sites/main'
+include { GENOTYPE_QC    } from '../modules/local/genotype_qc/main'
+
+workflow DEMORIGIN {
+
+    main:
+    ch_versions = channel.empty()
+
+    ch_coords   = channel.fromPath(params.pop_coords, checkIfExists: true).first()
+    ch_call_qc  = channel.empty()
+    ch_mapping  = channel.value([])
+    def has_years = params.sample_years as boolean
+    def popsFromFile = { f -> file(f, checkIfExists: true).readLines().findAll { it.trim() && !it.startsWith('#') }
+                                  .collect { it.trim().split(/\s+/)[1] }.unique() }
+    def pop_names = params.popmap ? popsFromFile.call(params.popmap) : []
+    ch_years    = params.sample_years ? channel.fromPath(params.sample_years, checkIfExists: true).first() : channel.value([])
+    // per-sample ploidy: samples listed as haploid get haploid genotypes (one chromosome each) after the
+    // site filter; the others keep --ploidy. From --sample_ploidy (sample,ploidy) or the samplesheet column.
+    def global_haploid = params.ploidy in ['haploid', '1']
+    def readPloidy = { f ->
+        file(f, checkIfExists: true).readLines().findAll { it.trim() && !it.startsWith('#') }
+            .collect { it.trim().split(/[\s,]+/) }
+            .findAll { it.size() >= 2 && it[1].toLowerCase() != 'ploidy' }        // skip a header row
+            .collectEntries { r ->
+                def v = r[1].toLowerCase()
+                if (!(v in ['haploid', 'diploid', '1', '2'])) error "--sample_ploidy ${f}: ploidy of ${r[0]} must be haploid, diploid, 1 or 2 (got '${r[1]}')"
+                [r[0], v in ['haploid', '1'] ? 1 : 2]
+            }
+    }
+    def ploidy_of = params.sample_ploidy ? readPloidy.call(params.sample_ploidy) : [:]
+    // sample names of this run (samplesheet or popmap), to catch misspelt --sample_ploidy entries
+    def known = params.popmap ? file(params.popmap).readLines().findAll { it.trim() && !it.startsWith('#') }
+                                    .collect { it.trim().split(/\s+/)[0] } : []
+
+    if (params.input) {
+        //
+        // 0. Variant calling from reads/BAMs (--input samplesheet): fastp -> bwa-mem2 -> MarkDuplicates ->
+        //    (historical: end masking) -> HaplotypeCaller GVCF -> GenomicsDBImport + GenotypeGVCFs
+        //
+        def rows = parseSamplesheet(params.input)
+        known = rows.collect { it.id }.unique()
+        if (!params.sample_ploidy) ploidy_of = rows.collectEntries { [it.id, it.ploidy] }
+        else rows.each { r -> if (ploidy_of.containsKey(r.id) && ploidy_of[r.id] != r.ploidy)
+            log.warn "sample ${r.id}: --sample_ploidy says ${ploidy_of[r.id] == 1 ? 'haploid' : 'diploid'}, the samplesheet/--ploidy ${r.ploidy == 1 ? 'haploid' : 'diploid'}: calling uses the samplesheet, the genotypes afterwards --sample_ploidy" }
+        if (!params.popmap) pop_names = rows.collect { it.population }.unique()
+        VARIANT_CALLING ( rows )
+        ch_vcf      = VARIANT_CALLING.out.vcf
+        ch_call_qc  = VARIANT_CALLING.out.qc
+        ch_mapping  = VARIANT_CALLING.out.mapping.ifEmpty([])
+        ch_versions = ch_versions.mix(VARIANT_CALLING.out.versions)
+        // popmap from the samplesheet unless one is given (e.g. to regroup samples without recalling)
+        ch_popmap = params.popmap
+            ? channel.fromPath(params.popmap, checkIfExists: true).first()
+            : channel.of(rows.collect { "${it.id}\t${it.population}" }.unique().join('\n') + '\n')
+                .collectFile(name: 'popmap_from_input.txt').first()
+        // collection years from the samplesheet feed the old-specimen analyses unless --sample_years is set
+        if (!params.sample_years && rows.any { it.year }) {
+            def yrs = rows.collect { "${it.id},${it.year ?: 'N/A'}" }.unique()
+            ch_years  = channel.of((['sample,year'] + yrs).join('\n') + '\n').collectFile(name: 'sample_years_from_input.csv').first()
+            has_years = true
+        }
+    } else {
+        ch_vcf    = channel.fromPath(params.vcf, checkIfExists: true).map { [ [id: file(params.vcf).simpleName], it ] }
+        ch_popmap = channel.fromPath(params.popmap, checkIfExists: true).first()
+    }
+
+    // haploid entries for samples this run does not have are probably misspelt: say so (they would be ignored)
+    def unknown = ploidy_of.findAll { k, v -> v == 1 && known && !(k in known) }.keySet().sort()
+    if (unknown)
+        log.warn "--sample_ploidy lists haploid samples that are not in the ${params.input ? 'samplesheet' : 'popmap'} (ignored): ${unknown.join(', ')}"
+    if (global_haploid && ploidy_of.any { _k, v -> v == 2 })
+        error "--ploidy haploid makes every sample haploid, but some samples are marked diploid; use --ploidy auto (or diploid) and mark only the haploid samples"
+    def haploid_samples = global_haploid ? [] : ploidy_of.findAll { k, v -> v == 1 && !(k in unknown) }.keySet().sort()
+    if (haploid_samples)
+        log.info "Haploid samples (${haploid_samples.size()}; one chromosome each, heterozygous calls set to missing): ${haploid_samples.join(', ')}"
+    ch_haploid = haploid_samples
+        ? channel.of(haploid_samples.join('\n') + '\n').collectFile(name: 'haploid_samples.txt').first()
+        : channel.value([])
+
+    //
+    // 1. VCF QC (site + genotype filters, sample QC, clone correction) and final filtering
+    //
+    // per-sample callable bp (independent of which samples pass QC) for the mixture check in PREPARE_DATA
+    ch_sample_callable = channel.value([])
+    if (params.input && !params.skip_genotype_qc) {
+        SAMPLE_CALLABLE (
+            VARIANT_CALLING.out.gvcfs
+                .toSortedList { a, b -> a[0].id <=> b[0].id }
+                .map { l -> [ l.collect { it[0].id }, l.collect { it[1] }, l.collect { it[2] } ] },
+            ch_popmap,
+            channel.value([]),
+            channel.value([]),
+            VARIANT_CALLING.out.ref
+        )
+        ch_sample_callable = SAMPLE_CALLABLE.out.json
+        ch_versions = ch_versions.mix(SAMPLE_CALLABLE.out.versions)
+    }
+
+    PREPARE_DATA ( ch_vcf, ch_popmap, ch_years, ch_sample_callable, ch_haploid )
+    ch_versions = ch_versions.mix(PREPARE_DATA.out.versions)
+    ch_popmap_qc = PREPARE_DATA.out.popmap
+
+    //
+    // 1b. Callable sites from the GVCFs (--input): genome-wide callable length for absolute units and
+    //     diversity per callable bp, under the same depth/GQ/call-rate rules as the SNPs
+    //
+    ch_callable = channel.value([])
+    if (params.input && params.skip_qc)
+        log.warn "--skip_qc with --input: the SNPs are not genotype-masked or depth-capped, so the callable sites are " +
+                 "counted without those rules too (any called position); absolute units are then only as good as the raw calls"
+    if (params.input) {
+        CALLABLE_SITES (
+            VARIANT_CALLING.out.gvcfs
+                .toSortedList { a, b -> a[0].id <=> b[0].id }
+                .map { l -> [ l.collect { it[0].id }, l.collect { it[1] }, l.collect { it[2] } ] },
+            ch_popmap_qc,
+            PREPARE_DATA.out.site_summary,
+            // SnpGap acts on the raw joint VCF; with --skip_qc no site filter runs, so nothing to mirror
+            params.skip_qc ? channel.value([]) : ch_vcf.map { it[1] }.first(),
+            VARIANT_CALLING.out.ref
+        )
+        ch_callable = CALLABLE_SITES.out.json
+        ch_call_qc  = ch_call_qc.mix(CALLABLE_SITES.out.json, CALLABLE_SITES.out.tsv)
+        ch_versions = ch_versions.mix(CALLABLE_SITES.out.versions)
+    }
+
+    //
+    // 1c. Genotype QC from allele depths: mixed/contaminated samples, reference bias, diversity per bp
+    //
+    ch_per_bp = channel.value([])
+    if (!params.skip_genotype_qc) {
+        GENOTYPE_QC ( PREPARE_DATA.out.untrimmed, ch_popmap_qc, ch_callable, ch_mapping, ch_years, PREPARE_DATA.out.mixture,
+                      params.skip_qc ? ch_haploid : channel.value([]) )
+        ch_call_qc  = ch_call_qc.mix(GENOTYPE_QC.out.samples, GENOTYPE_QC.out.populations, GENOTYPE_QC.out.json, GENOTYPE_QC.out.png)
+        ch_versions = ch_versions.mix(GENOTYPE_QC.out.versions)
+        if (params.input) ch_per_bp = GENOTYPE_QC.out.populations
+    }
+
+    //
+    // 2. GADMA: one run per population set x candidate topology
+    //
+    ch_summaries = channel.empty()
+    ch_model_pngs = channel.empty()
+    ch_ci = channel.empty()
+    ch_full_fits = channel.value(0)
+    if (!params.skip_gadma) {
+        GADMA_INFERENCE ( PREPARE_DATA.out.vcf, ch_popmap_qc, pop_names, ch_callable, ch_years, has_years, ch_haploid )
+        ch_summaries  = GADMA_INFERENCE.out.summaries
+        ch_model_pngs = GADMA_INFERENCE.out.pngs
+        ch_ci         = GADMA_INFERENCE.out.ci.mix(GADMA_INFERENCE.out.bias)
+        ch_full_fits  = GADMA_INFERENCE.out.full_fits
+        ch_versions   = ch_versions.mix(GADMA_INFERENCE.out.versions)
+    }
+
+    //
+    // 3. Geographic origin: psi/TDOA (needs polarised alleles) + diversity cline
+    //
+    ch_psi = channel.value([])
+    ch_div = channel.value([])
+    if (!params.skip_origin && !params.pilot) {
+        ORIGIN_INFERENCE ( PREPARE_DATA.out.vcf, ch_popmap_qc, ch_coords, ch_per_bp )
+        ch_psi      = ORIGIN_INFERENCE.out.psi.ifEmpty([])
+        ch_div      = ORIGIN_INFERENCE.out.diversity.ifEmpty([])
+        ch_versions = ch_versions.mix(ORIGIN_INFERENCE.out.versions)
+    }
+
+    //
+    // 3a. Old-specimen sensitivity: statistics with vs without specimens collected before --old_sample_year
+    //
+    ch_sens = channel.value([])
+    if (has_years && !params.exclude_before && !params.pilot) {
+        OLD_SAMPLE_SENSITIVITY (
+            PREPARE_DATA.out.vcf, PREPARE_DATA.out.untrimmed, ch_popmap_qc,
+            ch_years,
+            params.sample_coords ? channel.fromPath(params.sample_coords, checkIfExists: true).first() : channel.value([])
+        )
+        ch_sens     = OLD_SAMPLE_SENSITIVITY.out.results.map { it[1] }
+        ch_versions = ch_versions.mix(OLD_SAMPLE_SENSITIVITY.out.versions)
+    }
+
+    //
+    // 3b. Population structure and admixture (f-statistics, ADMIXTURE, TreeMix, introductions)
+    //
+    ch_structure = channel.value([])
+    ch_lineage   = channel.value([])
+    if (!params.skip_structure && !params.pilot) {
+        STRUCTURE ( PREPARE_DATA.out.thinned, ch_popmap_qc, PREPARE_DATA.out.vcf, ch_years )
+        ch_structure = STRUCTURE.out.files.ifEmpty([])
+        ch_versions  = ch_versions.mix(STRUCTURE.out.versions)
+        // 3c. a region holding more than one lineage: date each lineage (introduction) against its source
+        if (!params.skip_gadma && !params.skip_introductions && params.lineage_dating) {
+            LINEAGE_DATING ( PREPARE_DATA.out.vcf, STRUCTURE.out.lineages, ch_callable )
+            ch_lineage  = LINEAGE_DATING.out.files.collect().ifEmpty([])
+            ch_versions = ch_versions.mix(LINEAGE_DATING.out.versions)
+        }
+    }
+
+    //
+    // 4. Report
+    //
+    REPORT (
+        ch_summaries.collect().ifEmpty([]),
+        ch_model_pngs.collect().ifEmpty([]),
+        ch_psi,
+        ch_div,
+        PREPARE_DATA.out.qc.mix(ch_sens, ch_call_qc).flatten().collect().ifEmpty([]),
+        ch_structure,
+        ch_ci.collect().ifEmpty([]),
+        ch_popmap_qc,
+        ch_coords,
+        ch_full_fits,
+        ch_lineage,
+        // Natural Earth shapefiles for the maps: compute nodes usually have no internet for cartopy to fetch them
+        channel.value(file("${projectDir}/assets/natural_earth", checkIfExists: true))
+    )
+    ch_versions = ch_versions.mix(REPORT.out.versions)
+
+    //
+    // 5. Excel workbook of all statistics + consolidated software versions
+    //
+    def run_info = groovy.json.JsonOutput.toJson([
+        pipeline_version : workflow.manifest.version,
+        nextflow_version : workflow.nextflow.version.toString(),
+        run_name         : workflow.runName,
+        start            : workflow.start.toString(),
+        profile          : workflow.profile,
+        container_engine : workflow.containerEngine ?: 'none',
+        command_line     : workflow.commandLine,
+        haploid_samples  : haploid_samples,
+        params           : params.findAll { k, v -> !(k in ['help']) && !(v instanceof Map) }.collectEntries { k, v -> [k, v?.toString()] }
+    ])
+    ch_run_info = channel.of(run_info).collectFile(name: 'run_info.json')
+
+    EXPORT_RESULTS (
+        ch_versions.unique().collect(),
+        ch_run_info,
+        PREPARE_DATA.out.qc.mix(ch_sens, ch_call_qc).flatten().collect().ifEmpty([]),
+        ch_psi,
+        ch_div,
+        ch_summaries.collect().ifEmpty([]),
+        REPORT.out.tables.mix(REPORT.out.verdicts).collect(),
+        ch_structure,
+        ch_ci.collect().ifEmpty([]),
+        ch_popmap_qc
+    )
+
+    emit:
+    report = REPORT.out.html
+}

@@ -1,0 +1,140 @@
+#!/usr/bin/env bash
+# Run GADMA with periodic checkpoints so a killed or timed-out job resumes instead of restarting.
+#
+#   gadma_checkpointed.sh PARAMS OUTDIR CHECKPOINT_DIR INTERVAL_SECONDS KEEP_FINISHED FINGERPRINT_FILES...
+#
+# CHECKPOINT_DIR ("" = off) is a directory on a filesystem that outlives the task (shared disk).
+# Every INTERVAL_SECONDS the GADMA output directory is copied there atomically, together with a
+# fingerprint of the inputs (parameter file without CPU count or paths, the spectrum, and the GADMA
+# version). A later attempt with the same fingerprint restarts GADMA with `--resume` from that copy.
+# A checkpoint is never replaced by a copy holding fewer saved optimisation states than it already
+# has, so a resumed run that dies early cannot destroy earlier progress.
+#
+# Log history: GADMA rewrites each repeat's eval_file and GADMA_GA.log when it resumes, so the
+# evaluations made before a resume would be lost from the convergence diagnostics. Before every
+# resume those logs are archived (once each; a checkpoint that has not moved on is not archived
+# twice) and end up in OUTDIR/resume_history/segment_<k>/<repeat>/.
+#
+# KEEP_FINISHED (true/false): when GADMA finishes, the result is kept in CHECKPOINT_DIR/finished
+# under the same fingerprint, and a later task with identical inputs reuses it instead of fitting
+# again. Nextflow re-runs a task whenever its script text changes (e.g. a different --max_cpus,
+# which sets GADMA's process count, or an edit to this wrapper), and its cache is lost when the work
+# directory is cleaned; neither changes the fit, so neither should cost a refit.
+#
+# Writes OUTDIR/runtime.tsv: cumulative seconds over all attempts, number of resumes, reused (0/1).
+set -uo pipefail
+
+params=$1; out=$2; ck=$3; interval=$4; keep_finished=$5; shift 5
+
+gv=$(gadma --version 2>/dev/null | tail -1)
+fp=$( { grep -Ev '^(Number of processes|Input data|Directory with bootstrap|Output directory):' "$params"; echo "gadma $gv"; cat "$@"; } | md5sum | cut -d' ' -f1)
+
+# ---- a finished result for exactly these inputs: reuse it
+if [ -n "$ck" ] && [ -f "$ck/finished_fingerprint" ] && [ "$(cat "$ck/finished_fingerprint")" = "$fp" ] && [ -d "$ck/finished" ]; then
+    rm -rf "$out"
+    cp -r "$ck/finished" "$out"
+    if [ -f "$out/runtime.tsv" ]; then
+        read -r rt nr _ < "$out/runtime.tsv"
+        printf '%s\t%s\t1\n' "$rt" "$nr" > "$out/runtime.tsv"
+    fi
+    echo "[demorigin] reusing finished GADMA result from $ck/finished (same inputs and GADMA version)" >&2
+    exit 0
+fi
+
+prev=0
+n_res=0
+resume=()
+if [ -n "$ck" ] && [ -f "$ck/fingerprint" ] && [ "$(cat "$ck/fingerprint")" = "$fp" ] && [ -f "$ck/gadma/params_file" ]; then
+    rm -rf resume_from
+    cp -r "$ck/gadma" resume_from
+    prev=$(cat "$ck/runtime_seconds" 2>/dev/null || echo 0)
+    n_res=$(( $(cat "$ck/n_resumes" 2>/dev/null || echo 0) + 1 ))
+    resume=(--resume resume_from)
+    # archive the per-repeat logs this checkpoint holds (GADMA starts them afresh on resume)
+    sig=$(cat resume_from/*/eval_file resume_from/*/GADMA_GA.log 2>/dev/null | md5sum | cut -d' ' -f1)
+    if [ "$sig" != "$(cat "$ck/history/last_signature" 2>/dev/null)" ]; then
+        k=$(find "$ck/history" -maxdepth 1 -name 'segment_*' 2>/dev/null | wc -l)
+        seg="$ck/history/segment_$(printf '%03d' $(( k + 1 )))"
+        for r in resume_from/*/; do
+            rn=$(basename "$r")
+            [ -f "$r/eval_file" ] || [ -f "$r/GADMA_GA.log" ] || continue
+            mkdir -p "$seg/$rn"
+            for f in eval_file GADMA_GA.log; do [ -f "$r/$f" ] && cp "$r/$f" "$seg/$rn/"; done
+        done
+        [ -d "$seg" ] && echo "$sig" > "$ck/history/last_signature"
+    fi
+    echo "[demorigin] resuming GADMA from checkpoint $ck (resume #$n_res; ${prev}s already spent)" >&2
+elif [ -n "$ck" ] && [ -d "$ck" ]; then
+    echo "[demorigin] checkpoint $ck is from different inputs or incomplete: starting fresh" >&2
+    rm -rf "$ck"
+fi
+start=$(date +%s)
+
+n_saved() { [ -d "$1" ] && find "$1" -name 'save_file*' 2>/dev/null | wc -l || echo 0; }
+
+checkpoint() {
+    [ -n "$ck" ] && [ -d "$out" ] || return 0
+    [ "$(n_saved "$out")" -ge "$(n_saved "$ck/gadma")" ] || return 0
+    [ "$(n_saved "$out")" -gt 0 ] || return 0
+    mkdir -p "$ck" || return 0
+    rm -rf "$ck/gadma.tmp"
+    cp -r "$out" "$ck/gadma.tmp" 2>/dev/null || return 0
+    rm -rf "$ck/gadma.old"
+    [ -d "$ck/gadma" ] && mv "$ck/gadma" "$ck/gadma.old"
+    mv "$ck/gadma.tmp" "$ck/gadma"
+    rm -rf "$ck/gadma.old"
+    echo "$fp" > "$ck/fingerprint"
+    record
+}
+
+# attempt bookkeeping, written even when no newer state could be copied (an attempt killed before
+# its first checkpoint still cost time and still was a resume)
+record() {
+    [ -n "$ck" ] && [ -f "$ck/fingerprint" ] || return 0
+    echo $(( prev + $(date +%s) - start )) > "$ck/runtime_seconds"
+    echo "$n_res" > "$ck/n_resumes"
+}
+
+gadma -p "$params" "${resume[@]}" &
+gpid=$!
+# GADMA runs its repeats in worker processes: stop them with it, or they keep computing as orphans
+stop_gadma() { kill -TERM $(pgrep -P "$gpid" 2>/dev/null) "$gpid" 2>/dev/null; }
+on_term() { checkpoint; record; stop_gadma; exit 143; }
+trap on_term TERM INT
+
+if [ -n "$ck" ]; then
+    ( while kill -0 "$gpid" 2>/dev/null; do
+          sleep "$interval" & wait $!
+          checkpoint
+      done ) &
+    lpid=$!
+fi
+rc=0
+wait "$gpid" || rc=$?
+[ -n "${lpid:-}" ] && kill "$lpid" 2>/dev/null
+if [ "$rc" -ne 0 ]; then
+    checkpoint
+    record
+    exit "$rc"
+fi
+mkdir -p "$out"
+printf '%s\t%s\t0\n' $(( prev + $(date +%s) - start )) "$n_res" > "$out/runtime.tsv"
+if [ -n "$ck" ]; then
+    if [ -d "$ck/history" ]; then
+        mkdir -p "$out/resume_history"
+        cp -r "$ck/history/"segment_* "$out/resume_history/" 2>/dev/null
+    fi
+    rm -rf "$ck/gadma" "$ck/gadma.tmp" "$ck/gadma.old" "$ck/history" "$ck/fingerprint" "$ck/runtime_seconds" "$ck/n_resumes"
+    if [ "$keep_finished" = "true" ]; then
+        rm -rf "$ck/finished.tmp"
+        if cp -r "$out" "$ck/finished.tmp" 2>/dev/null; then
+            rm -rf "$ck/finished"
+            mv "$ck/finished.tmp" "$ck/finished"
+            echo "$fp" > "$ck/finished_fingerprint"
+        fi
+    else
+        rm -rf "$ck"
+        rmdir "$(dirname "$ck")" 2>/dev/null
+    fi
+fi
+exit 0

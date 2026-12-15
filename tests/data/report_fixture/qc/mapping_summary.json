@@ -1,0 +1,43 @@
+{
+ "n_samples": 12,
+ "n_historical": 2,
+ "median_depth": 9.998157332845942,
+ "damage_mask_bp": "auto",
+ "mask_bp_by_sample": {
+  "P1_3": 7,
+  "P2_3": 7
+ },
+ "by_population": {
+  "P0": {
+   "n": 4,
+   "mapping_rate": 1.0,
+   "mismatch_interior": 0.005881312996610546,
+   "mean_depth": 9.997148917642715
+  },
+  "P1": {
+   "n": 4,
+   "mapping_rate": 1.0,
+   "mismatch_interior": 0.0057271398010779575,
+   "mean_depth": 9.996438638008087
+  },
+  "P2": {
+   "n": 4,
+   "mapping_rate": 1.0,
+   "mismatch_interior": 0.005826666666666667,
+   "mean_depth": 9.99963484349755
+  }
+ },
+ "thresholds": {
+  "min_mapping_rate": 0.5,
+  "min_depth": 5.0,
+  "min_damage": 0.01,
+  "max_modern_damage": 0.03
+ },
+ "flagged": {
+  "low_mapping": [],
+  "low_depth": [],
+  "weak_damage_for_historical": [],
+  "damage_in_modern_sample": []
+ },
+ "warnings": []
+}

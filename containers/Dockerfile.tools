@@ -1,0 +1,10 @@
+# Container for plink, ADMIXTURE, TreeMix, minimap2, samtools, bcftools.
+#   docker build -f containers/Dockerfile.tools -t demorigin-tools:<version> containers/
+#   nextflow run . -profile docker --tools_container demorigin-tools:<version> ...
+# Without Docker: bash containers/build_singularity.sh <folder>  (same recipe), or -profile conda.
+FROM mambaorg/micromamba:1.5.8
+COPY --chown=$MAMBA_USER:$MAMBA_USER environment.tools.yml /tmp/environment.tools.yml
+RUN micromamba install -y -n base -f /tmp/environment.tools.yml && micromamba clean -a -y
+ENV PATH=/opt/conda/bin:$PATH MPLBACKEND=Agg
+USER root
+RUN apt-get update && apt-get install -y --no-install-recommends procps && rm -rf /var/lib/apt/lists/*

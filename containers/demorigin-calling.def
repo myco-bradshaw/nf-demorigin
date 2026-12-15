@@ -1,0 +1,24 @@
+# Singularity / Apptainer image for the variant-calling route (--input): GATK4, bwa-mem2, fastp, samtools, bcftools, pysam.
+# Built without Docker (same recipe as the matching Dockerfile):
+#   bash containers/build_singularity.sh <output folder>
+Bootstrap: docker
+From: mambaorg/micromamba:1.5.8
+
+%files
+    environment.calling.yml /opt/environment.calling.yml
+
+%post
+    export MAMBA_ROOT_PREFIX=/opt/conda
+    export PATH=/opt/conda/bin:/usr/local/bin:/usr/bin:/bin:$PATH
+    micromamba install -y -n base -f /opt/environment.calling.yml
+    micromamba clean -a -y
+    apt-get update && apt-get install -y --no-install-recommends procps && rm -rf /var/lib/apt/lists/*
+    chmod -R a+rX /opt/conda
+
+%environment
+    export MAMBA_ROOT_PREFIX=/opt/conda
+    export PATH=/opt/conda/bin:$PATH
+
+%labels
+    pipeline demorigin
+    image demorigin-calling

@@ -1,0 +1,27 @@
+{
+  "version": "1.11.0",
+  "samples_in_vcf": 12,
+  "samples_kept": 12,
+  "removed_not_in_popmap": 0,
+  "removed_missingness": 0,
+  "removed_clones": 0,
+  "removed_collection_year": 0,
+  "old_specimens": 2,
+  "old_year": 1950,
+  "old_removed": [],
+  "clone_groups": 0,
+  "samples_per_population_kept": {
+    "P0": 4,
+    "P1": 4,
+    "P2": 4
+  },
+  "sites_after_site_filters": 1872,
+  "sites_used_for_distance_pca": 1872,
+  "ploidy": "2",
+  "clone_threshold": null,
+  "clone_distance_basis": "all SNPs",
+  "clone_pairs_unresolved": 0,
+  "warnings": [
+    "P0_3 (labelled P0) is genetically closer to P2 (0.201 vs 0.250) \u2014 check the label"
+  ]
+}

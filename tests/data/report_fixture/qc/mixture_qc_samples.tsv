@@ -1,0 +1,13 @@
+sample	population	year	called_snps	missing_frac	divergence_from_reference	divergence_unit	het_calls	het_per_callable_bp	hets_for_balance	ref_fraction_at_hets	skewed_het_share	skewed_het_expected	skewed_het_excess	lopsided_excess_per_mb	lopsided_excess_unit	lopsided_robust_z	mapping_rate	mismatch_vs_reference	flags
+P0_0	P0	2010	1524	0.185897	0.00421964	alt alleles per callable bp	336	0.00363538	176	0.50656	0.181818	0.149267	0.0325508	61.9848	per Mb callable	0.211343			
+P0_1	P0	2011	1534	0.180556	0.00444765	alt alleles per callable bp	233	0.00253066	122	0.502001	0.245902	0.148184	0.0977173	129.482	per Mb callable	1.0155			
+P0_2	P0	2012	1506	0.195513	0.00395289	alt alleles per callable bp	381	0.00412052	197	0.507354	0.142132	0.137947	0.00418509	8.91658	per Mb callable	-0.420906			
+P0_3	P0	2013	1548	0.173077	0.00448289	alt alleles per callable bp	356	0.00387357	191	0.501495	0.141361	0.141402	-4.12227e-05	-0.0856704	per Mb callable	-0.528159			
+P1_0	P1	2014	1560	0.166667	0.004147	alt alleles per callable bp	305	0.00327253	154	0.506599	0.142857	0.151149	-0.00829226	-13.7018	per Mb callable	-0.69038			
+P1_1	P1	2015	1535	0.180021	0.00438961	alt alleles per callable bp	407	0.00444974	218	0.520238	0.178899	0.147011	0.0318882	76.0023	per Mb callable	0.378348			
+P1_2	P1	2016	1477	0.211004	0.00411082	alt alleles per callable bp	126	0.00136306	63	0.558582	0.301587	0.133325	0.168263	114.676	per Mb callable	0.839105			
+P1_3	P1	1921	1369	0.268697	0.00420662	alt alleles per callable bp	232	0.00278044	101	0.529481	0.128713	0.137829	-0.00911599	-11.0345	per Mb callable	-0.658602			
+P2_0	P2	2018	1543	0.175748	0.00435878	alt alleles per callable bp	569	0.0061772	315	0.503273	0.11746	0.146086	-0.0286254	-97.8905	per Mb callable	-1.6934			
+P2_1	P2	2019	1515	0.190705	0.00420205	alt alleles per callable bp	542	0.00590028	295	0.502137	0.20678	0.143306	0.0634741	203.841	per Mb callable	1.90141			
+P2_2	P2	2020	1457	0.221688	0.00448426	alt alleles per callable bp	552	0.00599349	302	0.544849	0.360927	0.147275	0.213652	700.575	per Mb callable	7.81945			mixed_or_contaminated
+P2_3	P2	1935	1473	0.213141	0.00493877	alt alleles per callable bp	560	0.0066324	280	0.524907	0.157143	0.14915	0.00799299	26.5063	per Mb callable	-0.211343			
