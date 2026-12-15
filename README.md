@@ -230,8 +230,8 @@ Separate images keep pinned toolchains apart (GADMA needs numpy < 2, which confl
 ```bash
 bash containers/build_singularity.sh images/            # or name the ones you need: ... images/ python gadma tools
 nextflow run . -profile singularity \
-    --python_container images/demorigin-python-1.21.0.sif --gadma_container images/demorigin-gadma-1.21.0.sif \
-    --tools_container images/demorigin-tools-1.21.0.sif --calling_container images/demorigin-calling-1.21.0.sif ...
+    --python_container images/demorigin-python-1.21.1.sif --gadma_container images/demorigin-gadma-1.21.1.sif \
+    --tools_container images/demorigin-tools-1.21.1.sif --calling_container images/demorigin-calling-1.21.1.sif ...
 ```
 
 - The images are built from the definition files `containers/demorigin-*.def`, which use the same environment recipes as the Dockerfiles. Docker is not involved at any point.
@@ -239,17 +239,18 @@ nextflow run . -profile singularity \
 - If the login node refuses both, try a compute node, ask your admins about fakeroot, build on another Linux machine and copy the `.sif` files over, or use `-profile conda`, which needs no images.
 - `scripts/demorigin_setup.py` writes `build_containers.sh` with these commands and puts the image paths in `params.json`. Use `-profile apptainer` when the cluster has only the `apptainer` command (the setup script switches automatically).
 - bcftools-only steps pull their biocontainer image themselves, into `singularity.cacheDir`.
+- **CPU counts inside containers.** GADMA, its CIs, the CI refits and `MUSEUM_BIAS` read their CPU count from `DEMORIGIN_CPUS`, which is set outside the container. `nextflow.config` passes it into Docker, Singularity and Apptainer (`envWhitelist`). Before 1.21.1 it did not, so under containers these steps ran on 1 CPU: GADMA's repeats ran one after another, and the bootstrap refits serially. Check a refit log for `bootstrap refits: 20 spectra on N CPUs`.
 
 ### Docker
 
 ```bash
-docker build -f containers/Dockerfile       -t demorigin-python:1.21.0 containers/
-docker build -f containers/Dockerfile.gadma -t demorigin-gadma:1.21.0  containers/
-docker build -f containers/Dockerfile.tools -t demorigin-tools:1.21.0  containers/
-docker build -f containers/Dockerfile.calling -t demorigin-calling:1.21.0 containers/   # only for --input
-nextflow run . -profile docker --python_container demorigin-python:1.21.0 \
-    --gadma_container demorigin-gadma:1.21.0 --tools_container demorigin-tools:1.21.0 ...
-# with --input, add: --calling_container demorigin-calling:1.21.0
+docker build -f containers/Dockerfile       -t demorigin-python:1.21.1 containers/
+docker build -f containers/Dockerfile.gadma -t demorigin-gadma:1.21.1  containers/
+docker build -f containers/Dockerfile.tools -t demorigin-tools:1.21.1  containers/
+docker build -f containers/Dockerfile.calling -t demorigin-calling:1.21.1 containers/   # only for --input
+nextflow run . -profile docker --python_container demorigin-python:1.21.1 \
+    --gadma_container demorigin-gadma:1.21.1 --tools_container demorigin-tools:1.21.1 ...
+# with --input, add: --calling_container demorigin-calling:1.21.1
 ```
 
 Rebuild the images when you update the pipeline: the GADMA image needs msprime and tskit for `MUSEUM_BIAS` (since 1.14), and an older image fails there. `scripts/demorigin_setup.py` writes `build_containers.sh` with the current tags.
