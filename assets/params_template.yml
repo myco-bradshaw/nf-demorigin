@@ -1,0 +1,63 @@
+# demorigin parameters template: copy, fill in, and run with
+#     nextflow run <pipeline> -profile singularity -params-file my_params.yml -resume
+# Every line can also be given on the command line (--populations 'A,B,C').
+# Everything left out takes the default (nextflow run <pipeline> --help lists all options).
+# Lines starting with # are switched off; remove the # to use one.
+
+# ------------------------------------------------------------------ data (pick ONE route)
+# Route 1: a population VCF you already have
+vcf: /path/to/cohort.vcf.gz
+popmap: /path/to/popmap.txt              # sample<TAB>population, one line per sample
+# Route 2: call variants from reads/BAMs (comment out the two lines above)
+# input: /path/to/samplesheet.csv         # sample,population,fastq_1,fastq_2,bam,is_historical,year
+# reference: /path/to/reference.fasta
+
+outdir: results
+
+# ------------------------------------------------------------------ which populations
+# The names must match the population column of the popmap / samplesheet.
+# Either a list ...
+populations: 'PopA,PopB,PopC,PopD'      # blank/absent = every population in the data
+# ... or a table that also holds coordinates, the outgroup and the origin candidates
+# (see assets/populations_template.csv; then pop_coords is not needed):
+# populations: /path/to/populations.csv
+# exclude_samples: 'S12,S40'             # or a file with one sample name per line
+
+pop_coords: /path/to/pop_coords.csv      # population,latitude,longitude (not needed with a populations table)
+
+# ------------------------------------------------------------------ outgroup (polarising alleles)
+outgroup_pop: OUTGROUP                   # population holding the outgroup samples (always kept)
+# outgroup_genomes: /path/to/outgroups.csv   # or: outgroup assemblies/reads not in the VCF (needs reference)
+
+# ------------------------------------------------------------------ organism
+ploidy: auto                             # auto | haploid | diploid
+# sample_ploidy: /path/to/ploidy.csv     # sample,ploidy: a few haploid samples among diploid ones
+# sample_years: /path/to/years.csv       # sample,year: herbarium/museum specimens (old-sample analyses)
+# old_sample_year: 1950                  # specimens before this count as old
+
+# ------------------------------------------------------------------ demographic models (GADMA)
+pop_sets: auto                           # 'A,B,C;A,D' (2-3 populations per set) or auto (from structure)
+# topologies: all                        # all rooted topologies of each set, or fixed (order as given)
+# model_structures: '1,1,1;2,1,1'        # epochs per population in each model fitted
+# gadma_repeats: 4
+
+# ------------------------------------------------------------------ dates in years (optional)
+# Without a mutation rate, times stay in relative (genetic) units.
+# mutation_rate: 0.00000001              # per site per generation
+# mutation_rate_range: '0.000000005,0.00000002'
+# callable_length: 40000000              # VCF route: callable bp incl. invariant sites (reads route counts them)
+# generation_time: 1                     # years per generation
+# generation_time_range: '0.5,2'
+# sampling_year: 2024                    # dates count back from this year
+# dating_threshold_year: 1800            # compare each split with a year that matters for your question
+
+# ------------------------------------------------------------------ origin search
+origin_pops: 'PopA,PopB,PopC'            # populations of the native/source range searched for the origin
+# sample_coords: /path/to/sample_coords.csv   # sample,latitude,longitude: per-specimen ψ
+
+# ------------------------------------------------------------------ switch parts off
+# skip_structure: true
+# skip_origin: true
+# skip_gadma: true
+# skip_museum_bias: true
+# pilot: true                            # one quick GADMA fit to time the real run first

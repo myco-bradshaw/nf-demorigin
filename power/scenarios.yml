@@ -1,5 +1,8 @@
 # Power study: can the pipeline, with YOUR sample design, tell the hypotheses apart?
 #
+# THIS IS AN EXAMPLE. The populations (ASIA, NAM, ...), coordinates, sample sizes and hypotheses below
+# describe one study (an introduced species spread from an Asian origin); replace them with your own.
+#
 #   python power/power_study.py simulate --scenarios power/scenarios.yml --replicates 10 --outdir power_runs
 #   bash power_runs/run_all.sh            (or submit the commands in it to your cluster)
 #   python power/power_study.py summarize --outdir power_runs
@@ -18,7 +21,7 @@ analysis:
   generation_time_range: "0.5,2"
 genome: {chromosomes: 10, length: 1000000, recombination_rate: 1.0e-8}
 sampling_year: 2020
-threshold_year: 1492
+threshold_year: 1492          # a year your hypotheses turn on (e.g. a known introduction date); delete if none
 
 coords:                        # population centroids (latitude, longitude)
   ASIA: [15.0, 105.0]

@@ -242,6 +242,7 @@ def test_definition_files_mirror_the_dockerfiles():
 
 
 def test_setup_tiered_clark_partitions(tmp):
+    # an answers file from before 1.22.0 ("clark") still gives the tiered scheme with Clark's partitions
     ans = {"route": "vcf", "vcf": os.path.join(DATA, "raw.vcf.gz"), "make_tables": "n",
            "popmap": os.path.join(DATA, "popmap_raw.txt"), "pop_coords": os.path.join(DATA, "coords.csv"),
            "outgroup_pop": "OUT", "pop_sets": "P0,P2,P4", "profile": "singularity", "executor": "slurm",
@@ -251,10 +252,11 @@ def test_setup_tiered_clark_partitions(tmp):
     assert p.returncode == 0, p.stdout + p.stderr
     d = tmp / "run"
     cfg = (d / "demorigin.config").read_text()
-    assert f"includeConfig '{d / 'clark_slurm.config'}'" in cfg and "--account=lab" in cfg
+    assert f"includeConfig '{d / 'slurm_tiered.config'}'" in cfg and "--account=lab" in cfg
+    assert "params.slurm_queues = 'day-long-cpu,week-long-cpu,bio'" in cfg
     assert "queue = " not in cfg                               # partitions come from the tiered file
-    tiered = (d / "clark_slurm.config").read_text()
-    assert "'day-long-cpu'" in tiered and "'week-long-cpu'" in tiered and "withName: 'GADMA'" in tiered
+    tiered = (d / "slurm_tiered.config").read_text()
+    assert "slurm_queues" in tiered and "withName: 'GADMA'" in tiered
     # params.json must not carry max_* or it would override the tiered file's ceilings
     P = json.loads((d / "params.json").read_text())
     assert not {"max_cpus", "max_memory", "max_time"} & set(P)
@@ -263,6 +265,38 @@ def test_setup_tiered_clark_partitions(tmp):
         assert "export NXF_SYNTAX_PARSER=v1" in (d / script).read_text()
     head = (d / "submit_slurm.sh").read_text()
     assert "#SBATCH --partition=bio" in head and "--cpus-per-task=2" in head and "--time=90-00:00:00" in head
+
+
+def test_setup_tiered_own_partitions_and_population_choice(tmp):
+    # 1.22.0: any cluster's partitions; populations and samples chosen at setup; optional threshold year
+    ans = {"route": "vcf", "vcf": os.path.join(DATA, "raw.vcf.gz"), "make_tables": "n",
+           "popmap": os.path.join(DATA, "popmap_raw.txt"), "pop_coords": os.path.join(DATA, "coords.csv"),
+           "outgroup_pop": "OUT", "populations": "P0, P2,P4", "exclude_samples": "s1",
+           "pop_sets": "P0,P2,P4", "mutation_rate": 1e-8, "callable_length": 1000000, "generation_time": 1,
+           "dating_threshold_year": 1800,
+           "profile": "singularity", "executor": "slurm", "slurm_scheme": "tiered",
+           "slurm_queues": "short,medium,long", "slurm_hours": "4,48,720"}
+    (tmp / "a.json").write_text(json.dumps(ans))
+    p = run("demorigin_setup.py", "--run-dir", tmp / "run", "--answers", tmp / "a.json", "-y", check=False)
+    assert p.returncode == 0, p.stdout + p.stderr
+    d = tmp / "run"
+    cfg = (d / "demorigin.config").read_text()
+    assert "params.slurm_queues = 'short,medium,long'" in cfg and "params.slurm_hours  = '4,48,720'" in cfg
+    assert "#SBATCH --partition=long" in (d / "submit_slurm.sh").read_text()
+    P = json.loads((d / "params.json").read_text())
+    assert P["populations"] == "P0,P2,P4" and P["exclude_samples"] == "s1"
+    assert P["dating_threshold_year"] == 1800
+    # an unknown population is caught at setup
+    ans["populations"] = "P0,P9"
+    (tmp / "b.json").write_text(json.dumps(ans))
+    p = run("demorigin_setup.py", "--run-dir", tmp / "run2", "--answers", tmp / "b.json", "-y", check=False)
+    assert p.returncode != 0 and "P9" in p.stdout + p.stderr
+
+
+def test_tiered_config_has_no_fixed_partition_names():
+    s = open(os.path.join(ROOT, "conf", "slurm_tiered.config")).read()
+    body = s[s.index("process {"):]
+    assert "'day-long-cpu'" not in body and "'bio'" not in body and "params.slurm_queues" in body
 
 
 def test_setup_reuses_images_built_by_an_earlier_version(tmp):
