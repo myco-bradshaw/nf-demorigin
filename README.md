@@ -183,7 +183,7 @@ This gives the genome-wide **callable length** for absolute units. With `--input
 
 **2. Sample QC** (`VCF_SAMPLE_QC`):
 - **Popmap check.** VCF samples missing from the popmap are dropped and reported; popmap samples missing from the VCF are listed.
-- **Missingness.** Samples above `--max_sample_missing 0.5` are removed.
+- **Missingness.** Samples above `--max_sample_missing 0.5` are removed. Old specimens (collected before `--old_sample_year`, from `--sample_years` or the samplesheet) can get a looser cap with `--max_sample_missing_old` (say 0.9), so the few that carry the temporal signal are not lost to missingness alone. Samples kept that way are listed in the QC warnings, and the old-specimen sensitivity analysis shows whether results depend on them. A sample with almost no calls (missing near 1) adds nothing at any cap.
 - **Clone correction.** Pairwise distances are computed on 20,000 random SNPs. Samples within `--clone_threshold 0.005` are grouped into multilocus genotypes, and the one with the least missing data is kept.
   - Distances use **transversions only** when there are ≥ 2,000 of them, so C→T damage in a museum specimen does not separate it from its modern clone.
   - When a low-coverage pair shares fewer than 500 sites in the subsample, it is re-scored on all sites. Pairs still under 500 shared sites are listed as unresolved (`clone_pairs_unresolved`), not silently passed.
@@ -263,7 +263,7 @@ sister_sp,assembly,/data/sister_species.fasta,
 --reference ref.fasta --outgroup_genomes outgroups.csv
 ```
 
-`OUTGROUP_ALIGN` aligns each outgroup (minimap2 `asm20` for assemblies, which tolerates up to ~20% divergence; `sr` for reads). `ANNOTATE_ANCESTRAL` then reads its base at every ingroup SNP with bcftools mpileup and writes `INFO/AA` wherever the outgroups agree and match REF or ALT. `--ancestral` switches to `aa` automatically. That unfolds the SFS, enables ψ, roots TreeMix, and adds an `ANCESTRAL` pseudo-population to the f-statistics. Because a single outgroup mislabels some sites, GADMA also estimates an ancestral-misidentification rate (`--ancestral_misid`). The Data QC section and the `Ancestral_alleles` sheet report how many SNPs were polarised per outgroup. A high third-allele rate means the outgroup is too divergent to align well.
+`OUTGROUP_ALIGN` aligns each outgroup (minimap2 `asm20` for assemblies, which tolerates up to ~20% divergence; `sr` for reads). `ANNOTATE_ANCESTRAL` then reads its base at every ingroup SNP with bcftools mpileup and writes `INFO/AA` wherever the outgroups agree and match REF or ALT. `--ancestral` switches to `aa` automatically. That unfolds the SFS, enables ψ, roots TreeMix, and adds an `ANCESTRAL` pseudo-population to the f-statistics. A single outgroup mislabels some sites. `--ancestral_misid` asks GADMA to estimate that rate, but **GADMA 2.0.3 ignores the setting for the structure models this pipeline fits**: its fits have no misidentification parameter. The pipeline checks each fit's model code for one and, finding none, keeps every later step (residuals, CIs, refits, museum bias) on the unfolded spectrum GADMA fitted. Up to 1.22 those steps folded the spectrum, which compared the model with data it was not fitted to and can make fits look unconverged. The *polarization check* (see *Goodness of fit*) estimates the misassigned share afterwards. The Data QC section and the `Ancestral_alleles` sheet report how many SNPs were polarised per outgroup. A high third-allele rate means the outgroup is too divergent to align well.
 
 ## Running with containers
 
@@ -310,6 +310,15 @@ Rebuild the images when you update the pipeline: the GADMA image needs msprime a
   - how many independent GADMA repeats reached the best likelihood;
   - whether those repeats also **agree on the values the report uses** (pairwise divergence times, present-day sizes, founding fractions). Repeats at the same likelihood whose values differ by more than 25% sit on a likelihood ridge: the data constrain a combination of the values, not each one, so report the range. Table `repeat_parameters.tsv`, sheet `Repeat_parameters`;
   - whether the best parameters are a true optimum (zero gradient, positive-definite Hessian). Non-converged fits are flagged and never get Godambe CIs from a point that is not an optimum (see *Parameter uncertainty* for the fallback).
+- **Nothing is interpreted until the repeats agree.** A population set's topology, model tests, founder sizes, split times and dates enter the summary only when its best fit is reproduced and at an optimum:
+  - at least `--min_repeats_agree` (3) independent GADMA repeats reach the best log-likelihood (within max(1, 0.1% of |logL|));
+  - every alternative fit it is compared with is reproduced the same way (an alternative stuck below its optimum makes the difference look larger than it is);
+  - the Godambe check finds an optimum, or the CI refit's re-optimisation reaches one.
+
+  Otherwise the summary has one **NOT INTERPRETED** line for the set, giving the reasons. The tables keep the raw fit output, marked: `topology_ranking.tsv` (`status`, `repeats_agree`), `model_tests.tsv` (`support_for_best`: unresolved), `split_timeline.tsv` and `lineage_dates.tsv` (`interpreted`). The cross-set checks use the converged sets only. Defaults are sized for this: `--gadma_repeats 10`, `--gadma_stuck_generations 200` (GADMA's own default is 100) and `--ci_refit_maxiter 200`. These cost more CPU than earlier versions: a GADMA job uses 10 CPUs, and the refits take hours per set.
+- **Extra repeats until they agree.** When fewer than `--min_repeats_agree` repeats reach the best log-likelihood, the GADMA step runs another batch of `--gadma_repeats` repeats with the same settings and fresh random starts, and merges it in. It stops once enough agree or at `--gadma_max_repeats` (30; set it to `--gadma_repeats` to turn this off). Each batch has its own checkpoint, so a killed task resumes the batch it was in; finished batches are reused. The merged folder looks like one GADMA run (numbered repeats, result tables listing all of them, the best model overall); `batches.tsv` lists the batches and each batch's log is kept as `GADMA_batch<k>.log`. Batches run one after another in one task, so allow for up to `--gadma_max_repeats / --gadma_repeats` times the time of one run.
+- **CLAIC in the ranking table** is shown only where it is valid (a converged fit with a positive Godambe penalty; `claic_valid`, `claic_penalty`). `n_parameters` counts the model's parameters; `n_parameters_estimable` leaves out those at a constraint, which the Godambe step cannot estimate. Fits of one structure (say 2,1,1) differ in parameter count because GADMA chooses each epoch's size dynamics (constant: one size; linear or exponential: two) and a migration rate estimated as 0 drops out of the exported model; `model_shape` lists both for every fit.
+- **Founder tests.** A founding size alone is a parameter value. With `--founder_tests` (default, in the CI refit step) every population whose size changes after it splits off is tested: the best model is refitted with that population at one size since the split (every other parameter free), and the two fits are compared by a likelihood-ratio test adjusted for linked SNPs (Coffman et al. 2016; `moments.Godambe.LRT_adjust` on the block-bootstrap spectra; chi-square, 1 df). The result fills `support_for_best` of the founder rows in `model_tests.tsv` (`lrt_p`, `lrt_D_adjusted`) and the founder lines of the summary. `present_vs_source` (founding size × growth) is identified even where the founding size and growth trade off along a ridge, and `at_bound` flags founding sizes at GADMA's size bounds (0.01 or 100 × the source).
 - **Units, and comparing times across population sets.** Each population set's SFS keeps a different share of the genome: its projection drops sites with too few calls in *its* populations, and polarisation drops sites without an outgroup call. `BUILD_SFS` records that share as `site_fraction`, and GADMA is given an effective length of L × `site_fraction` for that fit. All sets then share one time scale:
   - **absolute**: `--mutation_rate` + `--callable_length`, the genome-wide callable bp (variant and invariant) passing the same site filters as the VCF. Times are in generations, sizes in individuals.
   - **relative** (no mutation rate; the default): μ × L is fixed at 1. Times are not absolute, but a split at 2,000 in one set is older than a split at 1,000 in another. Multiply by 1 / (μ × L_callable) once you have estimates.
@@ -396,6 +405,8 @@ For every best model the summary compares the observed SFS with the model SFS, a
 - `*.marginal_fit.png`: observed vs. expected allele-frequency spectrum, one panel per population. This shows where in the frequency range the model misses.
 - `*.residuals.png`: moments' joint-SFS comparison (data, model, Anscombe residual maps and histograms).
 - The report's **Goodness of fit** table gives the fraction of SFS cells with |residual| > 3. Up to 1% is *good*; above 5% is *poor*, meaning every candidate is wrong somewhere. Linked SNPs inflate residuals a little.
+- **Where the model misses** (`goodness_of_fit.tsv`): the residuals are summarised by region of the spectrum — singletons, private variants, shared low-frequency, shared intermediate, and high-frequency derived alleles — as the share of cells off by more than 3 and the mean residual (> 0: more SNPs observed than expected). `misfit_pattern` names the worst region and its usual cause: rare variants point to genotyping error, damage or a recent size change; private variants to drift in one population; shared variants to hidden structure, pooled lineages or gene flow; an excess of high-frequency derived alleles to misassigned ancestral alleles.
+- **Polarization check** (unfolded fits): the share of misassigned ancestral alleles, p, is estimated with the demography held at its fit, (1 − p) × model + p × mirrored model, and the misfit is recomputed folded, which removes polarization altogether. `p_misid_post_hoc`, `misid_loglik_gain`, `fraction_gt3_folded`, `fraction_gt3_with_misid` and `polarization_signal` (strong when folding removes most of the misfit or a sizeable p improves the fit clearly).
 - An excess of singletons is flagged per population, because it points to genotyping error, DNA damage or an unmodelled recent expansion.
 
 Ranking only says which model is least bad; read this table before interpreting parameters.
@@ -524,14 +535,14 @@ For a full rerun of everything without old specimens, including GADMA, add `--ex
 
 ## Parameter uncertainty
 
-`BUILD_SFS` writes `--n_bootstrap` spectra by resampling genomic blocks of `--bootstrap_block_bp` (aim for ≥ 50 blocks genome-wide). These are used for GADMA's CLAIC when SNPs are linked, and by `GADMA_CI` for **Godambe 95% confidence intervals** (Coffman et al. 2016) on every split time, size and migration rate of each best model. CIs come from the exported demes graph, so they work for any model structure. The ancestral size is the fixed reference. A CI wider than 10-fold flags a parameter the data cannot pin down. When misidentification is modelled, CIs are computed on folded spectra, so they are unaffected by it. Model evaluations run in parallel over the task's CPUs.
+`BUILD_SFS` writes `--n_bootstrap` spectra by resampling genomic blocks of `--bootstrap_block_bp` (aim for ≥ 50 blocks genome-wide). These are used for GADMA's CLAIC when SNPs are linked, and by `GADMA_CI` for **Godambe 95% confidence intervals** (Coffman et al. 2016) on every split time, size and migration rate of each best model. CIs come from the exported demes graph, so they work for any model structure. The ancestral size is the fixed reference. A CI wider than 10-fold flags a parameter the data cannot pin down. CIs are computed on folded spectra only when the fit has a misidentification parameter (never with GADMA 2.0.3's structure models). Model evaluations run in parallel over the task's CPUs.
 
 **When Godambe fails** (the best model is not at an optimum, or the information matrix is not positive definite), `GADMA_CI_REFIT` (`--ci_refit`, default on) gives each set's best model intervals anyway. The best model is chosen exactly as in the report:
 1. **Re-optimise:** GADMA's parameters are polished by a bounded local optimisation (L-BFGS-B, within 100-fold of GADMA's values) on the observed spectrum. A GADMA run that did not converge usually stopped short of the optimum.
 2. **Godambe at the new optimum**, if it is one.
 3. Otherwise, **bootstrap refits:** the model is re-optimised on `--ci_refit_bootstraps` (20) block-bootstrap spectra, and the intervals are estimate × exp(±1.96 SD of log-estimates). Block bootstraps carry the linkage between SNPs, so these intervals are valid for linked SNPs. Parameters whose refits pile up at the search bound are flagged: their interval is open on that side.
 
-Every interval records how it was obtained (`ci_method`: Godambe, Godambe (re-optimised), bootstrap refit). If the refits hit `--ci_refit_maxiter` (20; the re-optimisation on the data gets 3×) before converging, the report warns that the intervals are probably too narrow, because a refit stopped early stays near its starting point. When re-optimisation improved the likelihood, the split timeline uses the re-optimised point the interval is centred on, and the report says by how much GADMA had stopped short. Cost: one task per population set, and none when Godambe worked. Each likelihood evaluation takes about 1 s for 3 × 10 samples (longer for larger samples). In a test with 17 parameters on 2 CPUs, re-optimisation (5 iterations) plus Godambe plus 2 bootstrap refits took 18 min, so full settings take hours per set. Lower `--ci_refit_bootstraps`, or set it to 0 for re-optimisation only. Sheet `GADMA_CI_refit`.
+Every interval records how it was obtained (`ci_method`: Godambe, Godambe (re-optimised), bootstrap refit). If the refits hit `--ci_refit_maxiter` (200; the re-optimisation on the data gets 3×) before converging, the report warns that the intervals are probably too narrow, because a refit stopped early stays near its starting point. When re-optimisation improved the likelihood, the split timeline uses the re-optimised point the interval is centred on, and the report says by how much GADMA had stopped short. Cost: one task per population set, and none when Godambe worked. Each likelihood evaluation takes about 1 s for 3 × 10 samples (longer for larger samples). In a test with 17 parameters on 2 CPUs, re-optimisation (5 iterations) plus Godambe plus 2 bootstrap refits took 18 min, so full settings take hours per set. Lower `--ci_refit_bootstraps`, or set it to 0 for re-optimisation only. Sheet `GADMA_CI_refit`.
 
 ## Separate introductions: how many lineages does each region hold?
 
@@ -575,6 +586,24 @@ Lineages too small to fit get only the year bound.
 Outputs: `structure/introductions_lineages.tsv` (members, source, oldest year), `introductions_lineage_popmap.txt` and `_lineage_sets.txt` (what was fitted), the fits under `gadma/lineage_<source>-<lineage>/`, `report/lineage_dates.tsv`, and the sheets `Lineages` and `Lineage_dates`.
 
 Outputs: `structure/introductions_tree.nwk` (with support), `_regions.tsv`, `_clades.tsv`, `_sample_sources.tsv`, `_summary.json`, the tree figure in the report, and the sheets `Introductions`, `Introduction_clades` and `Sample_sources`.
+
+## Refining the populations for the next run
+
+An SFS model treats each population as one randomly mating group. A region holding several separately introduced lineages, or related samples, breaks that: the pooled spectrum fits no single-population history, and it pulls ψ/TDOA toward itself. After a run, `scripts/refine_populations.py` turns its introductions and QC into population changes for the next run:
+
+```bash
+python scripts/refine_populations.py --results results --popmap popmap.txt --pop-coords pop_coords.csv \
+    --sample-coords sample_coords.csv --outgroup Outgroup --out refined/refined
+nextflow run demorigin ... --population_refinement refined/refined_samples.tsv \
+    --pop_coords refined/refined_pop_coords.csv --remove_relatives --pop_sets auto
+```
+
+- **Split:** a region with at least `--split-evidence` (moderate, ≥ 70% bootstrap; or strong, ≥ 95%) for more than one lineage becomes its lineages, `<region>_L1`, `_L2`, … (the labels of *Dating each introduction*). `--keep-regions` never splits a region.
+- **Left out of the models:** lineages or regions with fewer than `--min-samples` (3) samples, counting each group of related samples once (as `--remove_relatives` will keep one; `--no-remove-relatives` counts them all), and regions named in `--drop-regions`.
+- **Coordinates:** a new lineage is placed at the centre of its specimens with `--sample-coords`, otherwise at its region's coordinates (flagged: ψ/TDOA cannot separate populations at one point).
+- **Outputs:** `_samples.tsv` (one row per sample: original and new population, action, reason), `_populations.tsv`, `_pop_coords.csv`, `_popmap.txt`, and `.md`, a readable account of every change with the options for the next run.
+
+With `--population_refinement`, **GADMA, ψ/TDOA and the diversity cline use the refined populations**. QC, structure, the introductions and the old-specimen analyses keep the original regions, so the introductions of the dropped samples are still reported. The run stops if `--pop_sets` or `--origin_pops` name a population that no longer exists, or if `--pop_coords` lacks a refined one. The report lists every change: a caveat in the summary, a *Population changes in this run* section (with the related samples the QC removed), `report/population_refinement.tsv` and the sheet `Population_refinement`. On the reads route the cline still uses diversity per callable bp: each refined population's per-site diversity, summed over the VCF's SNPs, is divided by the callable length of its original region (callable bp are counted per original population; a subset of a region's samples is callable at least wherever the region is).
 
 ## Population structure
 
@@ -714,6 +743,7 @@ PopA,42.36,-71.06
 | `--sample_ploidy` | – | `sample,ploidy` table marking haploid samples among diploid ones (reads route: samplesheet `ploidy` column) |
 | `--skip_qc` | false | true only if the VCF is already filtered |
 | `--max_sample_missing`, `--clone_threshold` | 0.5, 0.005 | sample QC; see above |
+| `--max_sample_missing_old` | – | looser missingness cap for specimens collected before `--old_sample_year` |
 | `--relatedness_threshold`, `--remove_relatives` | 0.35, false | flag (and optionally thin) related samples within populations; see above |
 | `--museum_bias_refit` | times | `MUSEUM_BIAS` refits the times only, or `all` parameters |
 | `--thin_window` | `10kb` | LD-thinned SNP set for ADMIXTURE, PCA, TreeMix and clonality. The SFS uses every SNP, so GADMA is told the SNPs are linked and ranks its models by CLAIC from the block-bootstrap spectra (`--linked_snps` overrides). With `--thin_all` the thinned set goes into the SFS too, and GADMA treats it as unlinked (AIC). Topology ranking uses the Godambe CLAIC either way when fits converge |
@@ -726,16 +756,20 @@ PopA,42.36,-71.06
 | `--sequence_length` | – | Legacy: one fixed L for every set (times not comparable across sets) |
 | `--gadma_checkpoint_dir`, `--gadma_checkpoint_minutes`, `--gadma_max_retries` | `<outdir>/gadma_checkpoints`, 15, 3 | Checkpoint / resume of long GADMA fits (see above) |
 | `--gadma_keep_finished` | true | Keep finished fits; a rerun with identical inputs reuses them |
-| `--ci_refit`, `--ci_refit_bootstraps`, `--ci_refit_maxiter` | true, 20, 20 | Fallback CIs for each set's best model when Godambe fails |
+| `--ci_refit`, `--ci_refit_bootstraps`, `--ci_refit_maxiter` | true, 20, 200 | Fallback CIs for each set's best model when Godambe fails |
 | `--skip_clonality`, `--clonality_block_bp`, `--clonality_permutations`, `--clonality_max_missing` | false, 100000, 199, 0.2 | Multilocus LD (r̄d) per population |
-| `--gadma_stuck_generations`, `--gadma_global_maxiter`, `--gadma_local_maxiter` | GADMA defaults | Stopping rules; the pilot suggests a value |
+| `--gadma_stuck_generations`, `--gadma_global_maxiter`, `--gadma_local_maxiter` | 200, GADMA defaults | Stopping rules (GADMA's own stuck default is 100); the pilot suggests a value |
 | `-profile slurm` + `--slurm_queue`, `--slurm_options`, `--slurm_queue_size` | –, –, 50 | One SLURM job per fit |
 | `-c conf/slurm_tiered.config` + `--slurm_queues`, `--slurm_hours` | Clark's partitions | Three partitions by job length, moving up on retry (see *Long runs: checkpoints, retries and the cluster*) |
 | `--pilot` | false | One set × one topology × 1,2,2 model at real settings: runtime and convergence (see above) |
-| `--gadma_repeats` | 4 | Also sets cpus for each GADMA task |
+| `--gadma_repeats` | 10 | Also sets cpus for each GADMA task |
+| `--min_repeats_agree` | 3 | Independent repeats that must reach the best logL before a fit is interpreted |
+| `--gadma_max_repeats` | 30 | While fewer agree, more batches of `--gadma_repeats` up to this many repeats (= `--gadma_repeats`: off) |
+| `--founder_tests` | true | CI refit step: adjusted LRT of every size change after a split |
+| `--population_refinement` | – | Sample table from `scripts/refine_populations.py`: refined populations for GADMA, ψ/TDOA and the cline (see *Refining the populations*) |
 | `--psi_downsample` | 2 | chromosomes per population for ψ |
 | `--psi_bootstrap`, `--psi_block_bp` | 100, 1 Mb | Block bootstrap of the ψ origin and the cline (blocks of fixed genomic length) |
-| `--grid_step`, `--grid_margin` | 0.25°, 5° | Origin search grid (follows the shortest longitude arc, across 180° when needed) |
+| `--grid_step`, `--grid_margin`, `--grid_margin_max` | 0.25°, 5°, 40° | Origin search grid (follows the shortest longitude arc, across 180° when needed). While the optimum is on the grid edge the margin doubles, up to `--grid_margin_max`; still on the edge, the origin is reported as a direction, with no interval |
 | `--gadma_extra_params` | – | File of additional GADMA parameter lines (e.g. `Directory with bootstrap: ...`, split-time bounds) |
 
 ## Outputs

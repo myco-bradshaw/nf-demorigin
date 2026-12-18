@@ -314,7 +314,7 @@ def main():
     out["time_units"] = "generations"
     import moments
     data = moments.Spectrum.from_file(fsf)
-    folded = bool(a.fold or data.folded)
+    folded = bool((a.fold and sg.misid_fitted(gdir)) or data.folded)   # fold only for a fitted misid
     pops = [p for p in run["population_order"] if p in {d.name for d in g.demes if d.end_time == 0}]
     ns = [n - 1 for n in data.shape]
     pm = read_popmap(a.popmap)

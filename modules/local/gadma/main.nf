@@ -17,7 +17,8 @@ process GADMA {
     tuple val(meta), path("${meta.id}_gadma"), emit: results
     tuple val(meta), path("${meta.id}.params"), emit: params
     // the exported models alone (content-stable; GADMA_CI is cached on these, not on the whole directory)
-    tuple val(meta), path("${meta.id}_gadma/*demes_code*.yml"), optional: true, emit: models
+    // (with the moments model code, which says whether the fit has an ancestral-misidentification parameter)
+    tuple val(meta), path("${meta.id}_gadma/{*demes_code*.yml,best_*_model_moments_code.py}"), optional: true, emit: models
     path "versions.yml"                       , emit: versions
 
     script:
@@ -119,8 +120,31 @@ process GADMA {
     export MPLBACKEND=Agg
     export OMP_NUM_THREADS=1
     gadma_checkpointed.sh ${meta.id}.params ${meta.id}_gadma "${ck_root}" ${(params.gadma_checkpoint_minutes as int) * 60} ${params.gadma_keep_finished ? 'true' : 'false'} ${fs}
+
+    # While fewer than --min_repeats_agree repeats reach the best log-likelihood, run another batch of
+    # --gadma_repeats repeats (same settings, fresh random starts) and merge it in, up to --gadma_max_repeats.
+    # Each batch has its own checkpoint, so a killed task resumes the batch it was in.
+    nb=1
+    while :; do
+        read k n need < <(gadma_batches.py agree ${meta.id}_gadma --min-agree ${params.min_repeats_agree})
+        [ "\$k" -ge "\$need" ] && break
+        if [ \$(( n + ${params.gadma_repeats} )) -gt ${params.gadma_max_repeats} ]; then
+            echo "[demorigin] \$k of \$n GADMA repeats reach the best log-likelihood (need \$need); --gadma_max_repeats ${params.gadma_max_repeats} reached" >&2
+            break
+        fi
+        nb=\$(( nb + 1 ))
+        echo "[demorigin] \$k of \$n GADMA repeats reach the best log-likelihood (need \$need): running repeat batch \$nb" >&2
+        sed -e "s|^Output directory: .*|Output directory: ${meta.id}_gadma_b\$nb|" ${meta.id}.params > batch\$nb.params
+        echo "# demorigin repeat batch \$nb" >> batch\$nb.params
+        ckb=""
+        if [ -n "${ck_root}" ]; then ckb="${ck_root}__batch\$nb"; fi
+        gadma_checkpointed.sh batch\$nb.params ${meta.id}_gadma_b\$nb "\$ckb" ${(params.gadma_checkpoint_minutes as int) * 60} ${params.gadma_keep_finished ? 'true' : 'false'} ${fs}
+        gadma_batches.py merge ${meta.id}_gadma ${meta.id}_gadma_b\$nb
+    done
+    nrep=\$(find ${meta.id}_gadma -maxdepth 1 -mindepth 1 -type d -regex '.*/[0-9]+' | wc -l)
+
     read rt n_res reused < ${meta.id}_gadma/runtime.tsv
-    printf '%s\\t%s\\t%s\\t%s\\t%s\\t%s\\t%s\\t%s\\t%s\\t%s\\t%s\\t%s\\t%s\\n' "${units_mode}" "\$frac" "\$L" "\$rt" "\${DEMORIGIN_CPUS:-1}" "${params.gadma_repeats}" "\$n_res" "\${reused:-0}" "\$sub" "\$lgen" "${auto_L ? 'gvcf' : 'parameter'}" "\$qs" "\$qs_applied" > ${meta.id}_gadma/units_runtime.tsv
+    printf '%s\\t%s\\t%s\\t%s\\t%s\\t%s\\t%s\\t%s\\t%s\\t%s\\t%s\\t%s\\t%s\\t%s\\n' "${units_mode}" "\$frac" "\$L" "\$rt" "\${DEMORIGIN_CPUS:-1}" "\$nrep" "\$n_res" "\${reused:-0}" "\$sub" "\$lgen" "${auto_L ? 'gvcf' : 'parameter'}" "\$qs" "\$qs_applied" "\$nb" > ${meta.id}_gadma/units_runtime.tsv
 
     cat <<-END_VERSIONS > versions.yml
     "${task.process}":

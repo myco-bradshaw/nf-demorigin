@@ -7,6 +7,7 @@ workflow ORIGIN_INFERENCE {
     ch_popmap
     ch_coords
     ch_per_bp   // genotype_qc_populations.tsv or [] (cline on pi per callable bp when available)
+    ch_pop_region // refined population -> original region (--population_refinement) or []
 
     main:
     ch_versions = channel.empty()
@@ -22,7 +23,7 @@ workflow ORIGIN_INFERENCE {
                  "Provide outgroup samples (--ancestral outgroup --outgroup_pop NAME) or INFO/AA (--ancestral aa)."
     }
 
-    DIVERSITY_CLINE ( ch_vcf, ch_popmap, ch_coords, ch_per_bp )
+    DIVERSITY_CLINE ( ch_vcf, ch_popmap, ch_coords, ch_per_bp, ch_pop_region )
     ch_versions = ch_versions.mix(DIVERSITY_CLINE.out.versions)
 
     emit:

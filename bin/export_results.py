@@ -120,13 +120,27 @@ SHEET_DOCS = {
     "Psi_specimen_pairs": ("ψ for every specimen pair within origin_pops.", {}),
     "Psi_specimen_points": ("Specimens used in per-specimen ψ, with mean signed ψ (lower = nearer origin).", {}),
     "Origin_estimates": ("Origin point from each line of evidence, with bootstrap 95% CI where available.", {}),
-    "Topology_ranking": ("Every GADMA fit (topology x model) ranked within its population set by CLAIC (or GADMA's AIC).",
+    "Population_refinement": ("Population changes of this run's population models (--population_refinement from "
+                              "scripts/refine_populations.py) and related samples removed by the QC.",
+                              {"new_population": "population in GADMA, psi/TDOA and the cline (empty = left out)",
+                               "action": "unchanged / relabelled / excluded / removed by QC"}),
+    "Topology_ranking": ("Every GADMA fit (topology x model) ranked within its population set by CLAIC (or GADMA's AIC). "
+                         "status: NOT INTERPRETED until the repeats agree (--min_repeats_agree) and the fit is at an "
+                         "optimum.",
                          {"ancestral_lineage": "first GADMA label = first-diverging lineage",
+                          "claic": "shown only where valid (converged fit, positive Godambe penalty)",
+                          "n_parameters": "parameters of the model; n_parameters_estimable: those not at a constraint",
+                          "model_shape": "size dynamics of each deme's epochs and the migration rates: why fits of one "
+                                         "structure have different parameter counts",
+                          "repeats_agree": "enough GADMA repeats reach the best log-likelihood",
                           "loglik_recomputed": "log-likelihood of the best model recomputed with moments",
                           "delta_loglik": "difference from the best topology in the set"}),
     "Model_tests": ("Structured comparisons on the best topology: alternative structures / migration settings "
                     "(delta = score of alternative minus best; > 10 strong, 4-10 moderate, < 4 not distinguishable), "
-                    "the preferred topology under each model, and founder events (founding size / source size).", {}),
+                    "the preferred topology under each model, and founder events (founding size / source size).",
+                    {"support_for_best": "unresolved while the set's fits have not converged",
+                     "present_vs_source": "founder rows: present size / source size (founding size x growth)",
+                     "at_bound": "founder rows: the founding size sits at GADMA's size bound"}),
     "GADMA_demes": ("Every deme (population) in each best GADMA model: times, sizes and size dynamics.",
                     {"start_time": "time the deme appears (model time units, back from present)",
                      "end_time": "time the deme ends (0 = extant)",
@@ -151,7 +165,13 @@ SHEET_DOCS = {
                                   "(one --sequence_length; not comparable)",
                     "effective_sequence_length": "callable length x sfs_site_fraction passed to GADMA"}),
     "Goodness_of_fit": ("How well each set's best model reproduces the SFS: Anscombe residuals (good: <= 1% of cells "
-                        "beyond +-3; poor: > 5%) and observed/expected singletons per population.", {}),
+                        "beyond +-3; poor: > 5%) and observed/expected singletons per population; residuals by "
+                        "region of the spectrum and the polarization check.",
+                        {"misfit_pattern": "region where the model misses most, and its usual cause",
+                         "<region>_mean_residual": "> 0: more SNPs observed than the model expects",
+                         "p_misid_post_hoc": "share of misassigned ancestral alleles, demography held at its fit",
+                         "polarization_signal": "strong: folding removes most of the misfit, or a sizeable share "
+                                                "improves the fit clearly"}),
     "Repeat_parameters": ("Among GADMA repeats that reach the best likelihood: each reported quantity per repeat and "
                           "its fold range (max/min). > 1.25 for a time or size = likelihood ridge.", {}),
     "Introductions": ("Separate lineages per region on the sample tree (neighbour joining on allele-sharing distance, "
@@ -578,6 +598,7 @@ def main():
     sheets["Psi_specimen_pairs"] = read_tsv(find(dirs, "psi_specimen_pairs.tsv"))
     sheets["Psi_specimen_points"] = read_tsv(find(dirs, "psi_specimen_points.tsv"))
     sheets["Origin_estimates"] = read_tsv(find([a.report_dir], "origin_estimates.tsv"))
+    sheets["Population_refinement"] = read_tsv(find([a.report_dir], "population_refinement.tsv"))
     sheets["Topology_ranking"] = read_tsv(find([a.report_dir], "topology_ranking.tsv"))
     sheets["Model_tests"] = read_tsv(find([a.report_dir], "model_tests.tsv"))
     d, e, s, m = gadma_tables(a.summaries)

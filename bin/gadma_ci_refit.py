@@ -23,6 +23,14 @@ CIs are complete nothing is done. Otherwise:
 Every interval records how it was obtained. "value" stays GADMA's value (so reports can match
 parameters to the summary); "value_reoptimised" is the polished estimate the CI is centred on.
 
+Founder tests (--founder-tests, every best model, converged or not): for each population whose size
+changes after it splits off (a founding size, then growth or decline to the present size), the model is
+refitted with that population held at one size since the split (founding size = present size, every other
+parameter free), and the two fits are compared by a likelihood-ratio test adjusted for linked SNPs
+(Coffman et al. 2016, moments.Godambe.LRT_adjust, on the block-bootstrap spectra). The tested parameter
+(present / founding size, 1 in the simpler model) is interior, so the adjusted statistic is referred to
+chi-square with 1 df. Results: "founder_tests" in the JSON.
+
 Output: <run_id>.ci_refit.json (status: done | not_needed | failed) and .ci_refit.tsv.
 """
 import argparse
@@ -43,7 +51,7 @@ import gadma_ci as gc  # noqa: E402
 from demorigin_version import VERSION  # noqa: E402
 
 PENALTY = 1e12
-REFIT_ALGORITHM = 1     # bump when the refit procedure changes, so stored results are not reused
+REFIT_ALGORITHM = 2     # bump when the refit procedure changes, so stored results are not reused
 # moments warns on every trial point where the model spectrum dips below 0; harmless during a search
 logging.getLogger("Inference").setLevel(logging.ERROR)
 T0 = time.time()
@@ -106,6 +114,83 @@ def _refit_one(b):
         return None, None, str(e)
 
 
+def founder_candidates(d0, params):
+    """(deme name, index of its founding-size parameter, index of its present-size parameter) for every
+    non-root deme whose first epoch changes size and has its own founding-size parameter."""
+    out = []
+    for i, dm in enumerate(d0["demes"]):
+        if not dm.get("ancestors") or not dm.get("epochs"):
+            continue
+        ep = dm["epochs"][0]
+        if ep.get("size_function", "constant") == "constant":
+            continue
+        s_ref, e_ref = ("demes", i, "epochs", 0, "start_size"), ("demes", i, "epochs", 0, "end_size")
+        i_s = next((j for j, p in enumerate(params) if s_ref in p["refs"]), None)
+        i_e = next((j for j, p in enumerate(params) if e_ref in p["refs"]), None)
+        if i_s is None or i_e is None or i_s == i_e or len(params[i_s]["refs"]) != 1:
+            continue    # founding size shared with another quantity: no clean nested model
+        out.append((dm["name"], i_s, i_e))
+    return out
+
+
+def founder_tests(d0, params, u_full, ll_full, data, boots, pops, ns, folded, lo_fold, maxiter, cpus, eps):
+    """Adjusted LRT of 'size change after the split' for every founder candidate (see the module docstring)."""
+    import copy as _copy
+    import moments
+    from scipy.stats import chi2
+    res = []
+    for name, i_s, i_e in founder_candidates(d0, params):
+        t1 = time.time()
+        row = {"deme": name, "founding_size": float(np.exp(u_full[i_s])), "present_size": float(np.exp(u_full[i_e]))}
+        try:
+            # simpler model: the founding size is the present size (one size parameter for both)
+            pn = _copy.deepcopy(params)
+            pn[i_e]["refs"] = pn[i_e]["refs"] + pn[i_s]["refs"]
+            del pn[i_s]
+            u_n0 = np.delete(u_full, i_s)
+            evn = gc.Evaluator(d0, pn, pops, ns, folded, cpus)
+            idx = list(range(len(pn)))
+            lb = math.log(lo_fold)
+            un, lln, rn = optimise(evn, data, u_n0, idx, u_n0 - lb, u_n0 + lb, maxiter)
+            evn.close()
+            # the simpler model's fit, written in the full model's parameters with the tested ratio at 1:
+            # full parameter j takes the null value of the parameter that now carries its refs
+            def full_from_null(v):
+                u = np.empty(len(params))
+                for j in range(len(params)):
+                    jn = j if j < i_s else j - 1
+                    u[j] = v[jn] if j != i_s else v[i_e - (1 if i_e > i_s else 0)]
+                return u
+            u_null_full = full_from_null(un)
+            # reparameterised full model: parameter i_s carries present / founding = ratio
+            def func_ex(p, ns_):
+                u = np.log(np.asarray(p, float))
+                u[i_s] = u[i_e] - u[i_s]       # founding = present / ratio
+                m = moments.Spectrum.from_demes(gc.build(d0, params, u), sampled_demes=pops, sample_sizes=ns_)
+                return m.fold() if folded else m
+            p0 = np.exp(u_null_full)
+            p0[i_s] = 1.0
+            import inspect
+            kw = ({"check_hessian": False} if "check_hessian" in inspect.signature(moments.Godambe.LRT_adjust).parameters
+                  else {})     # moments < 1.4 has no such option
+            adj = float(moments.Godambe.LRT_adjust(func_ex, boots, list(p0), data, [i_s], multinom=True, eps=eps, **kw))
+            D = max(0.0, 2.0 * (ll_full - lln))
+            D_adj = adj * D
+            row.update(loglik_size_change=ll_full, loglik_constant=lln, D=D, adjustment=adj, D_adjusted=D_adj,
+                       p_value=float(chi2.sf(D_adj, 1)), constant_fit_iterations=int(rn.nit),
+                       constant_fit_message=str(rn.message), seconds=round(time.time() - t1, 1))
+            row["supported"] = bool(row["p_value"] < 0.05)
+            if lln > ll_full + 1e-6:
+                row["note"] = ("the constant-size fit reached a higher log-likelihood than the size-change fit, "
+                               "which therefore is not at its optimum")
+        except Exception as e:      # one failed test never stops the refit
+            row.update(error=f"{type(e).__name__}: {e}")
+        log(f"founder test {name}: " + (f"p = {row['p_value']:.3g} (D_adj {row['D_adjusted']:.2f})"
+                                        if "p_value" in row else row.get("error", "")))
+        res.append(row)
+    return res
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--summaries", nargs="+", required=True, help="GADMA_SUMMARIZE JSONs of one population set")
@@ -122,6 +207,8 @@ def main():
     ap.add_argument("--bound-fold", type=float, default=100.0,
                     help="parameters are searched within this factor of GADMA's values")
     ap.add_argument("--eps", type=float, default=0.01)
+    ap.add_argument("--founder-tests", action="store_true",
+                    help="adjusted likelihood-ratio test of each size change after a split (see above)")
     ap.add_argument("--store", default="",
                     help="directory outliving the task: finished refits are kept there by input fingerprint and "
                          "reused, so an hours-long refit is never repeated for identical inputs")
@@ -149,12 +236,17 @@ def main():
     conv = (ci.get("convergence") or {}).get("converged")
     complete = bool(rows0) and all(np.isfinite(float(r.get("ci95_low", np.nan))) for r in rows0)
     t0 = time.time()
+    FT = {}     # founder-test inputs, set once the full model's best point is known
 
     def finish(res, rows=()):
+        if a.founder_tests and FT and "founder_tests" not in res:
+            res["founder_tests"] = founder_tests(FT["d0"], FT["params"], FT["u"], FT["ll"], FT["data"], FT["boots"],
+                                                 FT["pops"], FT["ns"], FT["folded"], a.bound_fold, a.maxiter,
+                                                 a.cpus, a.eps)
         res["seconds"] = round(time.time() - t0, 1)
         gc.write_outputs(rid, res, list(rows), extra_cols=("value_reoptimised", "at_refit_bound", "n_refits"),
                          suffix=".ci_refit")
-        if a.store and res.get("input_fingerprint") and res.get("status") == "done":
+        if a.store and res.get("input_fingerprint") and (res.get("status") == "done" or res.get("founder_tests")):
             try:
                 os.makedirs(a.store, exist_ok=True)
                 for ext in (".ci_refit.json", ".ci_refit.tsv"):
@@ -168,9 +260,11 @@ def main():
 
     if conv and complete:
         out["reason"] = "Godambe CIs of the best model are complete"
-        return finish(out)
-    out["reason"] = ("best model not at a likelihood optimum" if not conv else
-                     "some Godambe variances are not positive")
+        if not a.founder_tests:
+            return finish(out)
+    else:
+        out["reason"] = ("best model not at a likelihood optimum" if not conv else
+                         "some Godambe variances are not positive")
 
     # ---- inputs of the best fit
     gdir = next((d for d in a.gadma_dirs if os.path.basename(d.rstrip("/")) == f"{rid}_gadma"), None)
@@ -178,6 +272,8 @@ def main():
     fs = next((f for f in a.fs if os.path.basename(f) == f"{topo}.fs"), None)
     bdir = next((d for d in a.bootstrap_dirs if os.path.basename(d.rstrip("/")) == f"{topo}_bootstrap"), None)
     yml = gc.find_demes_yaml(gdir, a.criterion) if gdir else None
+    import summarize_gadma as sg
+    fold = bool(a.fold and gdir and sg.misid_fitted(gdir))   # as GADMA_CI: fold only for a fitted misid
     if not (yml and fs and bdir):
         out.update(status="failed", reason=f"inputs of {rid} not found (gadma dir {gdir}, fs {fs}, bootstraps {bdir})")
         return finish(out)
@@ -185,7 +281,7 @@ def main():
     h = hashlib.md5()
     for f in [yml, fs] + sorted(glob.glob(os.path.join(bdir, "*.fs"))):
         h.update(open(f, "rb").read())
-    h.update(json.dumps([REFIT_ALGORITHM, a.fold, a.bootstraps, a.maxiter, a.bound_fold, a.eps, a.criterion,
+    h.update(json.dumps([REFIT_ALGORITHM, fold, a.founder_tests, a.bootstraps, a.maxiter, a.bound_fold, a.eps, a.criterion,
                          run["population_order"]]).encode())
     key = h.hexdigest()
     stored = os.path.join(a.store, f"{rid}.{key}") if a.store else ""
@@ -195,7 +291,7 @@ def main():
         log(f"reusing stored refit {stored} (same model, spectra and settings)")
         return
     out["input_fingerprint"] = key
-    g, data, boots = gc.load(yml, fs, bdir, a.fold)
+    g, data, boots = gc.load(yml, fs, bdir, fold)
     pops = [p for p in run["population_order"] if p in {d.name for d in g.demes if d.end_time == 0}]
     ns = [n - 1 for n in data.shape]
     d0 = g.asdict()
@@ -217,6 +313,10 @@ def main():
     m0 = ev(u0)
     ll0 = gc.ll(m0, data)
     out.update(loglik_gadma=ll0, n_parameters=len(idx), bound_fold=a.bound_fold, folded_for_ci=bool(data.folded))
+    FT.update(d0=d0, params=params, u=u0, ll=ll0, data=data, boots=boots, pops=pops, ns=ns, folded=data.folded)
+    if conv and complete:       # Godambe CIs complete: only the founder tests, at GADMA's optimum
+        ev.close()
+        return finish(out)
 
     # ---- 1. re-optimise on the observed spectrum
     log(f"{rid}: {out['reason']}; re-optimising {len(idx)} parameters from logL {ll0:.2f}")
@@ -227,6 +327,7 @@ def main():
         u1, ll1 = u0, ll0
     out.update(loglik_reoptimised=ll1, loglik_improvement=ll1 - ll0, reoptimise_iterations=int(r1.nit),
                reoptimise_message=str(r1.message))
+    FT.update(u=u1, ll=ll1)     # founder tests against the re-optimised fit
     reopt = {i: float(np.exp(u1[i])) for i in range(len(params))}
 
     # ---- 2. Godambe at the re-optimised point

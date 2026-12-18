@@ -44,13 +44,60 @@ def test_no_warning_hidden_in_notes(report):
     assert not bad, bad
 
 
-def test_key_answers_present_and_flagged(report):
-    _, rows = report
+def test_unconverged_set_not_interpreted(report):
+    # the fixture's fits did not converge (1 of 2 repeats at the best logL; Godambe: not at an optimum), so
+    # the set gets one NOT INTERPRETED caveat and no topology, founder or dating answers
+    out, rows = report
     ans = [r for r in rows if r["section"] == "Answers"]
-    topo = [r for r in ans if "best fit is topology" in r["finding"]]
-    assert topo and topo[0]["answer_has_caveat"] == "yes"          # unconverged test fit: shown with ⚠
+    assert not [r for r in ans if "best fit is topology" in r["finding"]]
+    assert not [r for r in ans if "years before sampling" in r["finding"]]
+    cav = [r["finding"] for r in rows if r["section"] == "Caveats that change interpretation"]
+    assert any(c.startswith("P0-P1-P2: NOT INTERPRETED") and "repeats" in c for c in cav)
+    rank = list(csv.DictReader(open(out / "topology_ranking.tsv"), delimiter="\t"))
+    assert all(r["status"].startswith("NOT INTERPRETED") and r["repeats_agree"] == "NO" for r in rank)
+    assert all(r["claic"] == "" for r in rank)                      # CLAIC of an unconverged fit is not shown
+    tests = list(csv.DictReader(open(out / "model_tests.tsv"), delimiter="\t"))
+    assert tests and all(t["support_for_best"].startswith("unresolved") for t in tests)
+    tl = list(csv.DictReader(open(out / "split_timeline.tsv"), delimiter="\t"))
+    assert tl and all(r["interpreted"].startswith("no") for r in tl)   # raw dates kept, marked
+    order = (out / "trio_time_order.tsv").read_text()
+    assert "not checked" in order                                   # an empty check says why
+
+
+def test_converged_set_interpreted(tmp_path):
+    # the same fixture with the convergence requirements met: the set's answers come back, dated with P(after)
+    import json
+    import shutil
+    fix = tmp_path / "fix"
+    shutil.copytree(FIX, fix)
+    for f in (fix / "gadma").glob("*.json"):
+        d = json.load(open(f))
+        rc = d.get("repeat_convergence") or {}
+        if rc:
+            rc["n_at_best"] = rc["n_repeats"]
+        json.dump(d, open(f, "w"))
+    for f in list((fix / "ci").rglob("*.json")):
+        d = json.load(open(f))
+        if "convergence" in d:
+            d["convergence"]["converged"] = True
+        json.dump(d, open(f, "w"))
+    cwd = os.getcwd()
+    os.chdir(fix)
+    try:
+        gadma = sorted(os.path.join("gadma", f) for f in os.listdir("gadma") if f.endswith(".json"))
+        run_script("make_report.py", "--summaries", *gadma, "--psi-prefix", "psi", "--div-prefix", "diversity",
+                   "--qc-dir", "qc", "--ci-dir", "ci", "--popmap", "popmap_qc.txt", "--coords", "coords.csv",
+                   "--mutation-rate", "0.0000001", "--mutation-rate-range", "0.00000005,0.0000002",
+                   "--generation-time-range", "0.5,2", "--threshold-year", "1492", "--min-repeats-agree", "2",
+                   "--outdir", tmp_path / "out")
+    finally:
+        os.chdir(cwd)
+    rows = list(csv.DictReader(open(tmp_path / "out" / "summary_verdicts.tsv"), delimiter="\t"))
+    ans = [r for r in rows if r["section"] == "Answers"]
+    assert [r for r in ans if "best fit is topology" in r["finding"]]
     dated = [r for r in ans if "years before sampling" in r["finding"]]
     assert dated and all("P(after 1492)" in r["finding"] for r in dated)
+    assert not any("NOT INTERPRETED" in r["finding"] for r in rows)
 
 
 def test_sampling_year_from_collection_years(report):

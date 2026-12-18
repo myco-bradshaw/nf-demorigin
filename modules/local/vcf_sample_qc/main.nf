@@ -32,7 +32,7 @@ process VCF_SAMPLE_QC {
         --max-sites ${params.qc_max_sites} \\
         --min-samples-per-pop ${params.min_samples_per_pop} \\
         --seed ${params.seed} \\
-        ${sample_years ? "--sample-years ${sample_years} --old-year ${params.old_sample_year}" : ''} ${sample_years && params.exclude_before ? "--exclude-before ${params.exclude_before}" : ''}
+        ${sample_years ? "--sample-years ${sample_years} --old-year ${params.old_sample_year}" : ''} ${sample_years && params.max_sample_missing_old != null ? "--max-sample-missing-old ${params.max_sample_missing_old}" : ''} ${sample_years && params.exclude_before ? "--exclude-before ${params.exclude_before}" : ''}
 
     cat <<-END_VERSIONS > versions.yml
     "${task.process}":
