@@ -15,6 +15,7 @@ include { VARIANT_CALLING; parseSamplesheet } from '../subworkflows/local/varian
 include { CALLABLE_SITES } from '../modules/local/callable_sites/main'
 include { CALLABLE_SITES as SAMPLE_CALLABLE } from '../modules/local/callable_sites/main'
 include { GENOTYPE_QC    } from '../modules/local/genotype_qc/main'
+include { TEMPORAL_SIGNAL } from '../modules/local/temporal_signal/main'
 
 workflow DEMORIGIN {
 
@@ -295,6 +296,21 @@ workflow DEMORIGIN {
     }
 
     //
+    // 3d. Temporal signal: does the derived-allele share rise with collection year? (rate per site per year,
+    //     or an upper bound on it; the report dates splits with it when it is a clock, see --dating_rate)
+    //
+    ch_temporal = channel.value([])
+    if (params.temporal_signal && has_years && !params.pilot) {
+        if (params.ancestral in ['outgroup', 'aa']) {
+            TEMPORAL_SIGNAL ( PREPARE_DATA.out.untrimmed, ch_popmap_qc, ch_years, ch_callable, ch_haploid )
+            ch_temporal = TEMPORAL_SIGNAL.out.json
+            ch_versions = ch_versions.mix(TEMPORAL_SIGNAL.out.versions)
+        } else {
+            log.warn "--temporal_signal needs polarised alleles (--outgroup_pop or --outgroup_genomes); skipped."
+        }
+    }
+
+    //
     // 4. Report
     //
     REPORT (
@@ -311,7 +327,8 @@ workflow DEMORIGIN {
         ch_lineage,
         // Natural Earth shapefiles for the maps: compute nodes usually have no internet for cartopy to fetch them
         channel.value(file("${projectDir}/assets/natural_earth", checkIfExists: true)),
-        params.population_refinement ? channel.value(file(params.population_refinement, checkIfExists: true)) : channel.value([])
+        params.population_refinement ? channel.value(file(params.population_refinement, checkIfExists: true)) : channel.value([]),
+        ch_temporal
     )
     ch_versions = ch_versions.mix(REPORT.out.versions)
 

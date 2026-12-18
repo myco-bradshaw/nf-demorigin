@@ -544,8 +544,8 @@ def lineage_dates(lin_dir, intro, a, samp_year):
     lrank, best = rank_topologies(sums, cis) if sums else ([], {})
     lstatus = set_status(lrank)
     tl = split_timeline(best, cis)[0] if best else []
-    date_splits(tl, a.mutation_rate, parse_range(a.mutation_rate_range), a.generation_time,
-                parse_range(a.generation_time_range), samp_year, a.threshold_year)
+    dkw = getattr(a, "dating_kw", None) or choose_dating_rate(a)[0]
+    date_splits(tl, a.mutation_rate, sampling_year=samp_year, threshold_year=a.threshold_year, **dkw)
     by_lin = {}
     for r in tl:
         for p_ in r["pair"].split("|"):
@@ -1117,7 +1117,7 @@ def parse_range(text):
 
 
 def date_splits(tl_rows, mu=None, mu_range=None, g=None, g_range=None, sampling_year=None, threshold_year=None,
-                sampling_note="", n_draws=20000, seed=42, museum=None):
+                sampling_note="", n_draws=20000, seed=42, museum=None, rate_y=None, cap_y=None):
     """Date absolute-unit split times with the uncertainty of the rates, by Monte Carlo.
 
     Each draw takes the split time from its fitted 95% CI (log-normal, so the CI is its central 95%; the
@@ -1125,7 +1125,12 @@ def date_splits(tl_rows, mu=None, mu_range=None, g=None, g_range=None, sampling_
     ranges (fixed values without ranges). Times in generations scale as 1/rate; years = generations x
     generation time. Reports the central 95% of the dates, their median, and, with a threshold year (e.g. a
     known introduction or settlement date), P(after threshold_year).
-    Fit problems (fit_issues) are stated with every date. Returns verdict lines; edits rows in place."""
+    Fit problems (fit_issues) are stated with every date. Returns verdict lines; edits rows in place.
+
+    rate_y: draws of the substitution rate per site per YEAR (the temporal signal). Then years = t x mu / rate_y,
+    with no generation time (generations = years / generation time, if one is given) and no mutation-rate range.
+    cap_y: an upper bound on the rate per year (the temporal signal's, when it is no clock): draws of
+    mutation rate / generation time above it are removed."""
     notes = []
     if not tl_rows or not mu:
         return notes
@@ -1134,6 +1139,25 @@ def date_splits(tl_rows, mu=None, mu_range=None, g=None, g_range=None, sampling_
     mus = loguni(*mu_range) if mu_range else np.full(n_draws, mu)
     gl, gh = g_range or ((g, g) if g else (None, None))
     gs = loguni(gl, gh) if gl is not None else None
+    ry = None
+    if rate_y is not None:
+        rate_y = np.asarray([v for v in rate_y if v > 0], float)
+        if len(rate_y):
+            ry = rng.choice(rate_y, n_draws)
+    cap_txt = ""
+    if ry is None and cap_y and gs is not None:
+        ok = mus / gs <= cap_y
+        if ok.mean() < 0.01:
+            notes.append(f"The rate range is faster than the specimens allow throughout (mutation rate / generation "
+                         f"time above {cap_y:.3g} per site per year in {100 * (1 - ok.mean()):.0f}% of draws); the "
+                         "dates below use the whole range, but the range itself is in doubt.")
+        else:
+            keep = np.flatnonzero(ok)
+            idx = rng.choice(keep, n_draws)
+            mus, gs = mus[idx], gs[idx]
+            if ok.mean() < 0.999:
+                cap_txt = (f"; draws faster than {cap_y:.3g} per site per year removed "
+                           f"({100 * (1 - ok.mean()):.0f}%: the specimens' collection years rule them out)")
     for r in tl_rows:
         if r.get("units_mode") != "absolute":
             continue
@@ -1149,12 +1173,19 @@ def date_splits(tl_rows, mu=None, mu_range=None, g=None, g_range=None, sampling_
             t = np.exp(rng.normal(m_log, sd, n_draws)) * conv
         else:
             t = np.full(n_draws, r["split_time"] * conv)
-        gens = t * mu / mus
-        r["generations_low"], r["generations_high"] = (float(x) for x in np.percentile(gens, [2.5, 97.5]))
         r["dating_includes_ci"] = has_ci
-        if gs is None:
-            continue
-        years = gens * gs
+        if ry is not None:
+            years = t * mu / ry
+            if gs is not None:
+                r["generations_low"], r["generations_high"] = (float(x) for x in np.percentile(years / gs, [2.5, 97.5]))
+            r["dating_rate"] = "temporal signal"
+        else:
+            gens = t * mu / mus
+            r["generations_low"], r["generations_high"] = (float(x) for x in np.percentile(gens, [2.5, 97.5]))
+            if gs is None:
+                continue
+            years = gens * gs
+            r["dating_rate"] = "mutation rate range" + (" (trimmed by temporal signal)" if cap_txt else "")
         r["years_low"], r["years_median"], r["years_high"] = (float(x) for x in np.percentile(years, [2.5, 50, 97.5]))
         if sampling_year:
             cal = sampling_year - years
@@ -1183,12 +1214,17 @@ def date_splits(tl_rows, mu=None, mu_range=None, g=None, g_range=None, sampling_
                     r["vs_threshold_corrected"] = "after" if pc >= 0.95 else ("before" if pc <= 0.05 else "uncertain")
     dated = [r for r in tl_rows if "calendar_from" in r]
     if not dated:
-        if any(r.get("units_mode") == "absolute" for r in tl_rows) and gl is None:
+        if any(r.get("units_mode") == "absolute" for r in tl_rows) and gl is None and ry is None:
             notes.append("Split times are in generations; give --generation_time (or --generation_time_range) "
                          "to date them in years.")
         return notes
-    rng_txt = (f"mutation rate {mus.min():.3g}–{mus.max():.3g}" if mu_range else f"mutation rate {mu:.3g} (fixed)") + \
-              (f", generation time {gl:g}–{gh:g} y" if g_range else f", generation time {gl:g} y (fixed)")
+    if ry is not None:
+        lo_, hi_ = np.percentile(ry, [2.5, 97.5])
+        rng_txt = (f"substitution rate {lo_:.3g}–{hi_:.3g} per site per year, from the specimens' collection years; "
+                   "no generation time needed")
+    else:
+        rng_txt = (f"mutation rate {mus.min():.3g}–{mus.max():.3g}" if mu_range else f"mutation rate {mu:.3g} (fixed)") + \
+                  (f", generation time {gl:g}–{gh:g} y" if g_range else f", generation time {gl:g} y (fixed)") + cap_txt
     fmt = lambda y: f"{-y:,} BCE" if y < 0 else f"{y} CE"   # noqa: E731
     for r in dated:
         p = r.get("p_after_threshold")
@@ -1217,13 +1253,72 @@ def date_splits(tl_rows, mu=None, mu_range=None, g=None, g_range=None, sampling_
                          f"bootstrap with the real collection years). Corrected: {r['years_low_corrected']:,.0f}–"
                          f"{r['years_high_corrected']:,.0f} years before the latest collection "
                          f"({fmt(r['calendar_from_corrected'])} to {fmt(r['calendar_to_corrected'])}){pc_txt}.")
-    if not (mu_range and g_range):
+    if ry is None and not (mu_range and g_range):
         notes.append("Dates use a single mutation rate and/or generation time, so their ranges hold sampling noise "
                      "only. Give --mutation_rate_range and --generation_time_range: rate uncertainty usually "
                      "dominates.")
     if sampling_note:
         notes.append(sampling_note)
     return notes
+
+
+TEMPORAL_FIELDS = ["n_specimens", "oldest_year", "newest_year", "year_span", "transversion_snps", "slope_per_year",
+                   "slope_ci95", "p_date_randomisation", "p_date_randomisation_within_populations",
+                   "rate_per_site_per_year", "rate_ci95", "rate_upper_bound", "rate_range_tested",
+                   "fast_end_ruled_out", "slow_end_ruled_out", "usable", "verdict", "warning"]
+
+
+def choose_dating_rate(a):
+    """Which rate dates the splits, from --dating-rate, the temporal signal and the given/default rate.
+
+    Returns (date_splits keyword arguments, [(verdict text, kind)], temporal-signal table rows). The keywords
+    replace mu_range / g / g_range where needed; a.mutation_rate stays the rate GADMA used (needed to undo it)."""
+    tsf, mode = getattr(a, "temporal_signal", None), getattr(a, "dating_rate", "auto")
+    ts = load_json(tsf) if tsf else None
+    ts = ts if ts and "n_specimens" in ts else None
+    kw = {"mu_range": parse_range(a.mutation_rate_range), "g": a.generation_time,
+          "g_range": parse_range(a.generation_time_range), "rate_y": None, "cap_y": None}
+    notes, rows = [], []
+    if a.mutation_rate and getattr(a, "mutation_rate_source", "given") == "default":
+        rng_ = f" (range {a.mutation_rate_range})" if a.mutation_rate_range else ""
+        src = (": the Schizophyllum commune parent-offspring estimate (Baranova et al. 2015), the only direct "
+               "per-generation estimate for a mushroom-forming fungus" if abs(a.mutation_rate - 2e-8) < 1e-12
+               else " (--mutation_rate_default)")
+        notes.append((f"No --mutation_rate was given, so GADMA fitted with the default {a.mutation_rate:.3g} per site per "
+                      f"generation{rng_}{src}. It sets only the time scale of the fits; the dates below say which rate "
+                      "dated them.", "note"))
+    if ts:
+        for k in TEMPORAL_FIELDS:
+            v = ts.get(k)
+            rows.append({"statistic": k, "value": ", ".join(f"{x:.4g}" for x in v) if isinstance(v, list)
+                         else (f"{v:.4g}" if isinstance(v, float) else ("" if v is None else str(v)))})
+        if ts.get("slope_per_year") is None:
+            notes.append((f"Temporal signal: {ts.get('verdict')}.", "note"))
+        else:
+            rate = (f"; rate {ts['rate_per_site_per_year']:.3g} per site per year (95% CI {ts['rate_ci95'][0]:.3g} to "
+                    f"{ts['rate_ci95'][1]:.3g})" if ts.get("rate_ci95") else "")
+            pw = ts.get("p_date_randomisation_within_populations")
+            notes.append((f"Temporal signal ({ts['n_specimens']} dated specimens, {ts['oldest_year']:.0f}–"
+                          f"{ts['newest_year']:.0f}): derived-allele share changes by {ts['slope_per_year']:.3g} per year"
+                          f"{rate}; date randomisation p = {ts['p_date_randomisation']:.3f}"
+                          + (f", within populations p = {pw:.3f}" if pw is not None else "")
+                          + f". Verdict: {ts['verdict']}."
+                          + (f" {ts['range_note'][0].upper()}{ts['range_note'][1:]}." if ts.get("range_note") else ""),
+                          "caveat" if not ts.get("usable") else "note"))
+            if ts.get("warning"):
+                notes.append(("Temporal signal: " + ts["warning"] + ".", "caveat"))
+    usable = bool(ts and ts.get("usable") and ts.get("rate_bootstrap_draws"))
+    if mode in ("auto", "temporal") and usable:
+        kw["rate_y"] = ts["rate_bootstrap_draws"]
+        notes.append(("Split dates use the substitution rate per year from the specimens' collection years (temporal "
+                      "signal), not the mutation-rate and generation-time ranges.", "note"))
+    elif mode == "temporal":
+        kw["g"] = kw["g_range"] = None
+        notes.append(("--dating_rate temporal, but the specimens give no clock: splits are left in generations, "
+                      "with no dates in years.", "caveat"))
+    elif mode == "auto" and ts and ts.get("rate_ci95") and ts["rate_ci95"][1] > 0:
+        kw["cap_y"] = ts["rate_ci95"][1]
+    return kw, notes, rows
 
 
 def load_museum_bias(ci_dir):
@@ -2020,6 +2115,12 @@ def main():
     ap.add_argument("--max-cpus", type=int, default=0, help="CPUs available to the full run")
     ap.add_argument("--mutation-rate", type=float, default=None)
     ap.add_argument("--mutation-rate-range", default=None, help="lo,hi per site per generation")
+    ap.add_argument("--mutation-rate-source", choices=["given", "default"], default="given",
+                    help="whether --mutation-rate was given by the user or is the pipeline default")
+    ap.add_argument("--temporal-signal", default=None, help="TEMPORAL_SIGNAL json (temporal_signal.py)")
+    ap.add_argument("--dating-rate", choices=["auto", "temporal", "given"], default="auto",
+                    help="auto: the temporal rate if it is a clock, else the rate range trimmed to what the "
+                    "specimens allow; temporal: only the temporal rate; given: the rate range alone")
     ap.add_argument("--generation-time", type=float, default=None, help="years (the value GADMA used)")
     ap.add_argument("--generation-time-range", default=None, help="lo,hi years")
     ap.add_argument("--sampling-year", type=int, default=None, help="calendar year the dates count back from")
@@ -2437,14 +2538,19 @@ def main():
             samp_note = (f"Dates count back from {samp_year} (no collection years available); set --sampling_year "
                          "to your specimens' median collection year.")
     museum, museum_notes = load_museum_bias(a.ci_dir)
+    dkw, rate_notes, ts_rows = choose_dating_rate(a)
+    a.dating_kw = dkw
+    for n_, k_ in rate_notes:
+        verdict.append(n_, kind=k_)
+    if ts_rows:
+        write_tsv(os.path.join(a.outdir, "temporal_signal.tsv"), ts_rows)
     tl_ok = [r_ for r_ in tl_rows if r_["interpreted"] == "yes"]
     tl_no = [r_ for r_ in tl_rows if r_["interpreted"] != "yes"]
-    dating_notes = date_splits(tl_ok, a.mutation_rate, parse_range(a.mutation_rate_range), a.generation_time,
-                               parse_range(a.generation_time_range), samp_year, a.threshold_year, samp_note,
-                               museum=museum)
+    dating_notes = date_splits(tl_ok, a.mutation_rate, sampling_year=samp_year, threshold_year=a.threshold_year,
+                               sampling_note=samp_note, museum=museum, **dkw)
     # unconverged sets: dates still go into split_timeline.tsv (marked interpreted = no), but no verdict lines
-    date_splits(tl_no, a.mutation_rate, parse_range(a.mutation_rate_range), a.generation_time,
-                parse_range(a.generation_time_range), samp_year, a.threshold_year, samp_note, museum=museum)
+    date_splits(tl_no, a.mutation_rate, sampling_year=samp_year, threshold_year=a.threshold_year,
+                sampling_note=samp_note, museum=museum, **dkw)
     for n_, k_ in museum_notes:
         verdict.append(n_, kind=k_)
     verdict.extend(dating_notes)

@@ -343,6 +343,58 @@
                     "pattern": "^[0-9.eE+-]+,[0-9.eE+-]+$",
                     "description": "Plausible range of the mutation rate, 'lo,hi' (per site per generation). Dated split intervals are widened to cover it (times scale with 1/rate). Write small numbers in full or as 1.0e-8 in a params file."
                 },
+                "mutation_rate_default": {
+                    "type": [
+                        "number",
+                        "null"
+                    ],
+                    "default": 2e-08,
+                    "description": "Mutation rate per site per generation used when --mutation_rate is not given (Baranova et al. 2015, Schizophyllum commune parent-offspring sequencing). GADMA fits in generations with it; the report re-dates with the temporal-signal rate or the default range. Set to null for relative units."
+                },
+                "mutation_rate_default_range": {
+                    "type": [
+                        "string",
+                        "null"
+                    ],
+                    "default": "3.7e-9,4.1e-8",
+                    "pattern": "^[0-9.eE+-]+,[0-9.eE+-]+$",
+                    "description": "Range used with the default rate, 'lo,hi' per site per generation: the upper end is the Baranova et al. 2015 95% upper bound; the lower end scales 2e-8 by the per-cell-division ratio of Marasmius oreades to Schizophyllum commune (Hiltunen et al. 2019; Bezmenova et al. 2020)."
+                },
+                "dating_rate": {
+                    "type": "string",
+                    "default": "auto",
+                    "enum": [
+                        "auto",
+                        "temporal",
+                        "given"
+                    ],
+                    "description": "Which rate dates the splits. auto: the temporal-signal rate when the dated specimens give a clock, else the given or default range with draws faster than the specimens allow removed; temporal: only the temporal-signal rate; given: the given or default range, ignoring the specimens."
+                },
+                "temporal_signal": {
+                    "type": "boolean",
+                    "default": true,
+                    "description": "Test for a molecular clock in the collection years of dated specimens (--sample_years): slope of derived-allele share on year, block bootstrap, date randomisation; gives a substitution rate per site per year or an upper bound on it."
+                },
+                "temporal_block_bp": {
+                    "type": "integer",
+                    "default": 1000000,
+                    "description": "Block size (bp) for the temporal-signal bootstrap."
+                },
+                "temporal_bootstrap": {
+                    "type": "integer",
+                    "default": 1000,
+                    "description": "Block-bootstrap replicates for the temporal-signal slope."
+                },
+                "temporal_permutations": {
+                    "type": "integer",
+                    "default": 2000,
+                    "description": "Date randomisations for the temporal-signal tests."
+                },
+                "temporal_min_span": {
+                    "type": "number",
+                    "default": 20,
+                    "description": "Years between the oldest and newest dated specimen needed to test for temporal signal."
+                },
                 "generation_time_range": {
                     "type": "string",
                     "pattern": "^[0-9.eE+-]+,[0-9.eE+-]+$",
@@ -644,26 +696,26 @@
                 "skip_clonality": {
                     "type": "boolean",
                     "default": false,
-                    "description": "Skip the multilocus linkage disequilibrium (r̄d) test per population."
+                    "description": "Skip the multilocus linkage disequilibrium (r\u0304d) test per population."
                 },
                 "clonality_max_missing": {
                     "type": "number",
                     "default": 0.2,
                     "minimum": 0,
                     "maximum": 1,
-                    "description": "Loci missing in more than this fraction of a population's samples are not used for r̄d."
+                    "description": "Loci missing in more than this fraction of a population's samples are not used for r\u0304d."
                 },
                 "clonality_permutations": {
                     "type": "integer",
                     "default": 199,
                     "minimum": 19,
-                    "description": "Permutations for the r̄d test (smallest p-value = 1/(n+1))."
+                    "description": "Permutations for the r\u0304d test (smallest p-value = 1/(n+1))."
                 },
                 "clonality_block_bp": {
                     "type": "integer",
                     "default": 100000,
                     "minimum": 1,
-                    "description": "Loci further apart than this on a contig, or on different contigs, count as unlinked for the between-block r̄d."
+                    "description": "Loci further apart than this on a contig, or on different contigs, count as unlinked for the between-block r\u0304d."
                 },
                 "ab_min_depth": {
                     "type": "integer",
@@ -865,14 +917,14 @@
                         }
                     ],
                     "default": "auto",
-                    "description": "Read-end bases masked (N, quality 0) before HaplotypeCaller. auto = each sample's own damage tail from its measured C→T/G→A profile (any sample, labelled historical or not); a number = that many bases for historical samples only; 0 = off.",
+                    "description": "Read-end bases masked (N, quality 0) before HaplotypeCaller. auto = each sample's own damage tail from its measured C\u2192T/G\u2192A profile (any sample, labelled historical or not); a number = that many bases for historical samples only; 0 = off.",
                     "errorMessage": "--damage_mask_bp: 'auto' or a number of bases (0 = off)"
                 },
                 "damage_mask_threshold": {
                     "type": "number",
                     "default": 0.01,
                     "minimum": 0,
-                    "description": "auto mask: mask read positions whose excess C→T (5′) / G→A (3′) over the interior rate is at least this."
+                    "description": "auto mask: mask read positions whose excess C\u2192T (5\u2032) / G\u2192A (3\u2032) over the interior rate is at least this."
                 },
                 "damage_mask_max": {
                     "type": "integer",

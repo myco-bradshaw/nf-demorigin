@@ -441,6 +441,22 @@ Split times in absolute units come from one mutation rate (and one generation ti
   A confident-looking date from a weak fit is the easiest result to over-read.
 - **Outputs:** `split_timeline.tsv` gains `fit_issues`, `generations_low/high`, `years_low/median/high`, `calendar_from/to`, `p_after_threshold` and `vs_threshold`.
 
+### Which rate dates the splits: the default rate and the temporal signal
+
+**No `--mutation_rate`?** GADMA then fits with `--mutation_rate_default` (2.0 × 10⁻⁸ per site per generation) and the dates use `--mutation_rate_default_range` (3.7 × 10⁻⁹ to 4.1 × 10⁻⁸). The point value is the only direct per-generation estimate for a mushroom-forming fungus, from parent-offspring sequencing of *Schizophyllum commune* (Baranova et al. 2015, 95% CI 1.1–4.1 × 10⁻⁸). The upper end of the range is that CI's upper bound. The lower end is 2.0 × 10⁻⁸ scaled by the ratio of the per-cell-division rates of *Marasmius oreades* (Hiltunen et al. 2019) and *S. commune* (Bezmenova et al. 2020), about 0.19. That allows for a lineage that divides less per generation. This lower bound is the pipeline's own derivation, not a published value. No rate has been measured in *Psilocybe*. Give `--mutation_rate` (and a range) to use your own; `--mutation_rate_default null` restores relative units.
+
+**Temporal signal (`TEMPORAL_SIGNAL`, with `--sample_years` and an outgroup).** If the specimens span enough years, the later ones carry more derived alleles, and the slope of that increase on collection year is a substitution rate per site per year. This is root-to-tip regression, as in TempEst (Rambaut et al. 2016).
+- **What is measured.** For each specimen, the share of derived alleles at polarised **transversion** SNPs it is called at; post-mortem damage would add false C→T/G→A derived alleles to old specimens. The rate is the slope × polarised SNPs / callable bp.
+- **Tests.** A 95% block-bootstrap interval for the slope (`--temporal_block_bp`, 1 Mb). Date randomisation over all specimens, and within populations, so a population difference that lines up with collection years cannot pose as a clock. At least `--temporal_min_span` (20) years are needed.
+- **A clock** when the slope is positive, its interval excludes 0, and both randomisations give p < 0.05. Otherwise the upper end of the interval still bounds the rate. The step says whether that bound rules out the fast end (and, with a clock, the slow end) of mutation rate ÷ generation time.
+- **`--dating_rate`:**
+  - `auto` (default): with a clock, splits are dated with the rate per year (years = t × μ_GADMA / rate; no generation time needed). Without one, rates of μ/g above the upper bound are removed from the draws, and the report says what share was removed.
+  - `temporal`: dates only with a clock; otherwise splits stay in generations.
+  - `given`: the rate ranges alone.
+- **What to expect.** A century of collections at ~10⁻⁸ per site per generation adds tens to a few hundred mutations per genome. So expect an upper bound rather than a clock unless the rate is at the fast end or the specimens span longer.
+- **Caveats.** Site filters that drop SNPs but no invariant sites lower the rate by the same share as they lower GADMA's absolute times. Reference bias or low depth in old specimens can make old specimens look *more* derived; the step flags a negative slope. A clock in derived-allele share assumes that the specimens descend from one population. Strong structure that lines up with collection years is what the within-population randomisation is for.
+- **Outputs.** `temporal_signal/temporal_signal.json` and `temporal_signal_samples.tsv` (derived share per specimen); `report/temporal_signal.tsv`, the sheet `Temporal_signal`, and `dating_rate` in `split_timeline.tsv`.
+
 ### Museum specimens and the dates (`MUSEUM_BIAS`)
 
 GADMA, like every spectrum method that runs on moments or dadi, treats all samples as collected at one time. Specimens collected decades before the modern ones carry less of the drift, mutation and splitting that happened since. With specimens spanning a century and an introduction a few hundred years old, the fitted split can move by a sizeable fraction, enough to change which side of a threshold year it falls on.
@@ -749,6 +765,8 @@ PopA,42.36,-71.06
 | `--thin_window` | `10kb` | LD-thinned SNP set for ADMIXTURE, PCA, TreeMix and clonality. The SFS uses every SNP, so GADMA is told the SNPs are linked and ranks its models by CLAIC from the block-bootstrap spectra (`--linked_snps` overrides). With `--thin_all` the thinned set goes into the SFS too, and GADMA treats it as unlinked (AIC). Topology ranking uses the Godambe CLAIC either way when fits converge |
 | `--initial_structure` / `--final_structure` | `1,1,1` / `2,1,1` | GADMA model structure |
 | `--mutation_rate_range`, `--generation_time_range`, `--sampling_year`, `--dating_threshold_year` | –, –, median collection year, – | Date splits with rate uncertainty and, optionally, compare them with a threshold year (see *Dating the splits*) |
+| `--mutation_rate_default`, `--mutation_rate_default_range` | 2.0e-8, '3.7e-9,4.1e-8' | Rate (and range) used without `--mutation_rate` (*S. commune*, Baranova et al. 2015); `null` = relative units |
+| `--temporal_signal`, `--dating_rate` | true, auto | Rate per year from collection years; which rate dates the splits (auto / temporal / given) |
 | `--optical_duplicate_distance` | 100 | 2500 for patterned flowcells (NovaSeq, HiSeq X/4000); only changes the optical/PCR split in the duplicate metrics |
 | `--damage_mask_mode` | aware | `aware`: only T on C (5′) / A on G (3′) get quality 0; `symmetric`: every read at ref C/T (5′) / G/A (3′), the same for both alleles; `all`: the whole tail |
 | `--scale_length_by_site_filters` | false | Absolute units: also scale the callable length by the share of SNPs the QUAL/GATK hard filters keep |
@@ -793,6 +811,7 @@ results/
 │                            <run>.ci_refit.json/.tsv: fallback CIs for each set's best model when Godambe failed
 ├── old_sample_sensitivity/  sensitivity_populations/psi/samples/specimens.tsv, sensitivity_summary.json (with --sample_years)
 ├── structure/               fstats_*.tsv, admixture/ (cv_errors, K*.Q), treemix/ (m*.treeout.gz …)
+├── temporal_signal/        temporal_signal.json (slope, bootstrap CI, randomisation p, rate per year, verdict), temporal_signal_samples.tsv
 ├── origin/                  psi_pairs.tsv (all pops), psi_grid/bootstrap.tsv (TDOA over origin_pops), psi_summary.json,
 │                            psi_specimen_*.tsv (with --sample_coords),
 │                            diversity_by_pop.tsv (He, π, θW, Tajima's D), diversity_grid.tsv, diversity_summary.json
@@ -964,4 +983,7 @@ nextflow run . -profile test_calling,conda --outdir results_tc && python tests/c
 - Aho, Sagiv, Szymanski & Ullman 1981. Inferring a tree from lowest common ancestors with an application to the optimization of relational expressions. *SIAM J. Comput.* 10: 405–421 (BUILD, used for the cross-trio check).
 - Manichaikul et al. 2010. Robust relationship inference in genome-wide association studies. *Bioinformatics* 26: 2867–2873 (KING-robust kinship).
 - Agapow & Burt 2001. Indices of multilocus linkage disequilibrium. *Mol. Ecol. Notes* 1: 101–102 (r̄d).
+- Baranova et al. 2015. Extraordinary genetic diversity in a wood decay mushroom. *Mol. Biol. Evol.* 32: 2775–2783, doi:10.1093/molbev/msv153 (default mutation rate).
+- Bezmenova et al. 2020. Rapid accumulation of mutations in growing mycelia of a hypervariable fungus *Schizophyllum commune*. *Mol. Biol. Evol.* 37: 2279–2286, doi:10.1093/molbev/msaa083; Hiltunen et al. 2019. Maintenance of high genome integrity over vegetative growth in the fairy-ring mushroom *Marasmius oreades*. *Curr. Biol.* 29: 2758–2765, doi:10.1016/j.cub.2019.07.025 (lower end of the default range).
+- Rambaut, Lam, Max Carvalho & Pybus 2016. Exploring the temporal structure of heterochronous sequences using TempEst (formerly Path-O-Gen). *Virus Evol.* 2: vew007, doi:10.1093/ve/vew007 (temporal signal).
 - Coffman, Hsieh, Gravel & Gutenkunst 2016. Computationally efficient composite likelihood statistics for demographic inference. *Mol. Biol. Evol.* 33: 591–593 (Godambe CIs, CLAIC).

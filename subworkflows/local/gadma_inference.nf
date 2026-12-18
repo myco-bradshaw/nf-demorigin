@@ -192,7 +192,7 @@ workflow GADMA_INFERENCE {
     // every sample were contemporary, and compare (absolute units and collection years needed)
     ch_bias = channel.empty()
     def g_known = params.generation_time || params.generation_time_range
-    if (!params.skip_museum_bias && !params.pilot && params.mutation_rate && g_known && has_years) {
+    if (!params.skip_museum_bias && !params.pilot && (params.mutation_rate ?: params.mutation_rate_default) && g_known && has_years) {
         ch_cis_all = params.skip_ci || params.n_bootstrap < 2 ? channel.value([]) :
             GADMA_CI.out.ci.map { meta, tsv, js -> js }.collect().ifEmpty([])
         ch_bias_in = GADMA_SUMMARIZE.out.json
@@ -204,7 +204,7 @@ workflow GADMA_INFERENCE {
         MUSEUM_BIAS ( ch_bias_in, ch_cis_all, ch_popmap, ch_years, ch_haploid )
         ch_bias = MUSEUM_BIAS.out.bias.map { meta, js, tsv -> js }
         ch_versions = ch_versions.mix(MUSEUM_BIAS.out.versions.first())
-    } else if (!params.skip_museum_bias && has_years && params.mutation_rate && !g_known) {
+    } else if (!params.skip_museum_bias && has_years && (params.mutation_rate ?: params.mutation_rate_default) && !g_known) {
         log.warn "Museum-sample bias of the split times not estimated: give --generation_time or --generation_time_range"
     }
 

@@ -5,6 +5,7 @@ import os
 import re
 import sys
 
+import numpy as np
 import pytest
 
 from conftest import run_script
@@ -64,8 +65,10 @@ def test_unconverged_set_not_interpreted(report):
     assert "not checked" in order                                   # an empty check says why
 
 
-def test_converged_set_interpreted(tmp_path):
-    # the same fixture with the convergence requirements met: the set's answers come back, dated with P(after)
+@pytest.mark.parametrize("clock", [False, True])
+def test_converged_set_interpreted(tmp_path, clock):
+    # the same fixture with the convergence requirements met: the set's answers come back, dated with P(after);
+    # with a temporal-signal clock (and the default rate), the dates use the rate per year
     import json
     import shutil
     fix = tmp_path / "fix"
@@ -81,6 +84,14 @@ def test_converged_set_interpreted(tmp_path):
         if "convergence" in d:
             d["convergence"]["converged"] = True
         json.dump(d, open(f, "w"))
+    extra = []
+    if clock:
+        ts = {"n_specimens": 12, "oldest_year": 1904, "newest_year": 2024, "year_span": 120, "slope_per_year": 1e-5,
+              "slope_ci95": [5e-6, 2e-5], "p_date_randomisation": 0.001, "p_date_randomisation_within_populations": 0.01,
+              "rate_per_site_per_year": 1e-7, "rate_ci95": [5e-8, 2e-7], "rate_upper_bound": 2e-7,
+              "rate_bootstrap_draws": list(np.linspace(5e-8, 2e-7, 100)), "usable": True, "verdict": "a clock"}
+        (fix / "ts.json").write_text(json.dumps(ts))
+        extra = ["--temporal-signal", "ts.json", "--mutation-rate-source", "default"]
     cwd = os.getcwd()
     os.chdir(fix)
     try:
@@ -89,7 +100,7 @@ def test_converged_set_interpreted(tmp_path):
                    "--qc-dir", "qc", "--ci-dir", "ci", "--popmap", "popmap_qc.txt", "--coords", "coords.csv",
                    "--mutation-rate", "0.0000001", "--mutation-rate-range", "0.00000005,0.0000002",
                    "--generation-time-range", "0.5,2", "--threshold-year", "1492", "--min-repeats-agree", "2",
-                   "--outdir", tmp_path / "out")
+                   "--outdir", tmp_path / "out", *extra)
     finally:
         os.chdir(cwd)
     rows = list(csv.DictReader(open(tmp_path / "out" / "summary_verdicts.tsv"), delimiter="\t"))
@@ -98,6 +109,15 @@ def test_converged_set_interpreted(tmp_path):
     dated = [r for r in ans if "years before sampling" in r["finding"]]
     assert dated and all("P(after 1492)" in r["finding"] for r in dated)
     assert not any("NOT INTERPRETED" in r["finding"] for r in rows)
+    tl = list(csv.DictReader(open(tmp_path / "out" / "split_timeline.tsv"), delimiter="\t"))
+    if clock:
+        assert any("Temporal signal (12 dated specimens" in r["finding"] for r in rows)
+        assert any("No --mutation_rate was given" in r["finding"] for r in rows)
+        assert all("rate per year" not in r["finding"] or "per site per year" in r["finding"] for r in dated)
+        assert {r["dating_rate"] for r in tl if r.get("dating_rate")} == {"temporal signal"}
+        assert (tmp_path / "out" / "temporal_signal.tsv").exists()
+    else:
+        assert {r["dating_rate"] for r in tl if r.get("dating_rate")} == {"mutation rate range"}
 
 
 def test_sampling_year_from_collection_years(report):
