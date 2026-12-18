@@ -13,8 +13,12 @@ mutation rate) become years as t x mu_GADMA / rate, with no generation time.
   * slope by least squares on collection year; 95% interval from a block bootstrap over genomic blocks.
   * date-randomisation tests: years shuffled among specimens (all), and within populations (so that a
     population difference that happens to line up with collection years cannot make a slope).
-  * rate per site per year = slope x polarised SNPs / callable bp of the genome (the transversion share
-    cancels: derived transversions per transversion SNP x SNPs per callable bp).
+  * rate per site per year = slope x polarised SNPs / (callable bp x share of them with the ancestral state
+    known). Mutations on the specimens' branches fall where the outgroup is monomorphic, so they are polarisable;
+    the callable length is cut to the sites where polarisation was possible (the outgroup called, or INFO/AA),
+    estimated from the SNPs. All SNPs counted pass the rules that define the callable length (--pop-call-rate in
+    every ingroup population, --max-missing over all samples); --snp-survival undoes site-quality filters that
+    drop SNPs but no invariant sites.
 
 Usable as a clock when the slope is positive, its bootstrap interval excludes 0, and both randomisation
 tests give p < 0.05. Otherwise the upper end of the interval still bounds the rate: a rate range whose fast
@@ -60,12 +64,16 @@ def read_years(p):
     return yrs
 
 
-def load(vcf, pm, outgroup, ancestral, haploid, block_bp):
-    """Per specimen and genomic block: derived allele dosage and called sites at transversion SNPs."""
+def load(vcf, pm, outgroup, ancestral, haploid, block_bp, pop_call_rate=0.0, max_missing=None):
+    """Per specimen and genomic block: derived allele dosage and called sites at transversion SNPs.
+
+    Sites must pass the callable-length rules: in each ingroup population at least ceil(pop_call_rate x n)
+    samples called, and over all popmap samples (outgroup included) at most max_missing missing."""
     samples = idx = out_idx = None
     blocks = {}
     D, C = [], []           # per block: arrays over specimens
-    n_pol, n_tv = 0, 0
+    n_pol, n_tv, n_snp, n_rule_fail, n_anc = 0, 0, 0, 0, 0
+    rule = None
     with open_any(vcf) as fh:
         for line in fh:
             if line.startswith("##"):
@@ -77,6 +85,14 @@ def load(vcf, pm, outgroup, ancestral, haploid, block_bp):
                 out_idx = [i for i, s in enumerate(names) if pm.get(s) == outgroup]
                 if ancestral == "outgroup" and not out_idx:
                     sys.exit(f"no samples of the outgroup population {outgroup!r} in the VCF")
+                all_idx = [i for i, s in enumerate(names) if s in pm]
+                groups = {}
+                for i, s in enumerate(names):
+                    if s in pm and pm[s] != outgroup:
+                        groups.setdefault(pm[s], []).append(i)
+                need = {p: max(1, math.ceil(pop_call_rate * len(ix) - 1e-9)) for p, ix in groups.items()}
+                need_all = math.ceil((1 - max_missing) * len(all_idx) - 1e-9) if max_missing is not None else 0
+                rule = (groups, need, all_idx, need_all)
                 continue
             f = line.rstrip("\n").split("\t")
             ref, alt = f[3].upper(), f[4].upper()
@@ -90,6 +106,15 @@ def load(vcf, pm, outgroup, ancestral, haploid, block_bp):
 
             def alleles(i):
                 return gts[i].split(":")[gti].replace("|", "/").split("/")
+
+            def called(i):
+                return any(x not in (".", "") for x in alleles(i))
+            groups, need, all_idx, need_all = rule
+            if sum(called(i) for i in all_idx) < need_all or \
+                    any(sum(called(i) for i in ix) < need[p] for p, ix in groups.items()):
+                n_rule_fail += 1
+                continue
+            n_snp += 1
             if ancestral == "outgroup":
                 a = c = 0
                 for i in out_idx:
@@ -97,12 +122,18 @@ def load(vcf, pm, outgroup, ancestral, haploid, block_bp):
                         if al in ("0", "1"):
                             c += 1
                             a += al == "1"
-                if c == 0 or 0 < a < c:
+                if c == 0:
+                    continue
+                n_anc += 1                  # the outgroup is called: the site could have been polarised
+                if 0 < a < c:
                     continue
                 flip = a == c
             else:
                 info = dict(kv.split("=", 1) for kv in f[7].split(";") if "=" in kv)
                 aa = info.get("AA", ".").upper()
+                if aa in ("", ".", "N", "-"):
+                    continue
+                n_anc += 1
                 if aa not in (ref, alt):
                     continue
                 flip = aa == alt
@@ -129,7 +160,10 @@ def load(vcf, pm, outgroup, ancestral, haploid, block_bp):
                 C[b][k] += 1
     if samples is None:
         sys.exit("VCF has no #CHROM line")
-    return samples, np.array(D), np.array(C), n_pol, n_tv
+    return samples, np.array(D), np.array(C), {"polarised_snps": n_pol, "transversion_snps": n_tv,
+                                               "snps_passing_callable_rules": n_snp,
+                                               "snps_with_ancestral_state_called": n_anc,
+                                               "snps_failing_callable_rules": n_rule_fail}
 
 
 def slope(x, y):
@@ -147,6 +181,14 @@ def main():
     ap.add_argument("--haploid", default=None, help="file of haploid sample names")
     ap.add_argument("--callable-bp", type=float, default=None,
                     help="callable bp of the genome (variant and invariant); without it no rate per site")
+    ap.add_argument("--pop-call-rate", type=float, default=0.0,
+                    help="as CALLABLE_SITES: share of each ingroup population that must be called at a SNP")
+    ap.add_argument("--max-missing", type=float, default=None,
+                    help="as CALLABLE_SITES: largest share of all popmap samples (outgroup included) missing at a SNP")
+    ap.add_argument("--snp-survival", type=float, default=1.0,
+                    help="share of SNPs kept by site-quality filters that drop no invariant sites; SNPs are divided by it")
+    ap.add_argument("--perm-popmap", default=None,
+                    help="populations for the within-population date randomisation (default: --popmap), e.g. refined")
     ap.add_argument("--rate-range", default=None,
                     help="'lo,hi' substitution rate per site per year to test against (mutation rate / generation time)")
     ap.add_argument("--block-bp", type=int, default=1000000)
@@ -161,10 +203,21 @@ def main():
     pm = read_popmap(a.popmap)
     yrs = read_years(a.years)
     haploid = set(open(a.haploid).read().split()) if a.haploid else set()
-    samples, D, C, n_pol, n_tv = load(a.vcf, pm, a.outgroup, a.ancestral, haploid, a.block_bp)
+    samples, D, C, counts = load(a.vcf, pm, a.outgroup, a.ancestral, haploid, a.block_bp, a.pop_call_rate,
+                                 a.max_missing)
     res = {"version": VERSION, "method": "root-to-tip regression of derived-allele share (transversions) on "
            "collection year; block bootstrap and date randomisation", "ancestral": a.ancestral,
-           "polarised_snps": n_pol, "transversion_snps": n_tv, "blocks": int(len(D))}
+           **counts, "snp_survival": a.snp_survival, "callable_rules": {"pop_call_rate": a.pop_call_rate,
+                                                                        "max_missing": a.max_missing},
+           "blocks": int(len(D))}
+    # Mutations on the specimens' branches fall at sites where the outgroup is monomorphic, so they are counted by
+    # the polarised SNPs. The callable length is cut to the share of sites where the ancestral state is known (the
+    # outgroup called, or INFO/AA), estimated from the SNPs that pass the callable rules.
+    f_anc = (counts["snps_with_ancestral_state_called"] / counts["snps_passing_callable_rules"]
+             if counts["snps_passing_callable_rules"] else 1.0)
+    res["ancestral_callable_fraction"] = f_anc
+    n_snp = counts["polarised_snps"] / (a.snp_survival or 1.0)
+    L_eff = a.callable_bp * f_anc if a.callable_bp else None
     keep = [k for k, s in enumerate(samples) if s in yrs and C[:, k].sum() > 0] if len(D) else []
     rows = []
     for k, s in enumerate(samples):
@@ -195,7 +248,9 @@ def main():
     boots = np.array(boots)
     lo, hi = (float(v) for v in np.percentile(boots, [2.5, 97.5]))
     # date randomisation: all specimens, and within populations
-    pops = np.array([pm.get(samples[k], "") for k in keep])
+    ppm = read_popmap(a.perm_popmap) if a.perm_popmap else pm
+    pops = np.array([ppm.get(samples[k], "") for k in keep])
+    res["randomisation_populations"] = "refined" if a.perm_popmap else "popmap"
     perm_all = np.array([slope(rng.permutation(x), y) for _ in range(a.permutations)])
     p_all = float((1 + np.sum(perm_all >= b0)) / (1 + a.permutations))
     grouped = [np.where(pops == p)[0] for p in np.unique(pops)]
@@ -217,7 +272,7 @@ def main():
                           "transversions, contamination, genotyping error at low depth, or reference bias), not a clock")
     # rate per site per year
     if a.callable_bp:
-        scale = n_pol / a.callable_bp           # polarised SNPs per callable bp
+        scale = n_snp / L_eff                   # polarised SNPs per callable bp with the ancestral state known
         res["rate_per_site_per_year"] = b0 * scale
         res["rate_ci95"] = [lo * scale, hi * scale]
         res["rate_upper_bound"] = max(0.0, hi * scale)

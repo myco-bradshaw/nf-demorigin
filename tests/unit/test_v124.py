@@ -136,3 +136,74 @@ def test_default_rate_range_is_consistent():
     props = {k: v for d in schema["$defs"].values() for k, v in d["properties"].items()}
     assert props["mutation_rate_default"]["default"] == mu
     assert [float(x) for x in props["mutation_rate_default_range"]["default"].split(",")] == [lo, hi]
+
+
+def _mask_population(vcf, out, pop_cols, frac, seed=1):
+    """Set every sample of one population to missing at a share of the SNPs (a region not callable there)."""
+    rng = np.random.default_rng(seed)
+    n = 0
+    with open(vcf) as fi, open(out, "w") as fo:
+        for line in fi:
+            if line.startswith("#"):
+                fo.write(line)
+                continue
+            f = line.rstrip("\n").split("\t")
+            if rng.random() < frac:
+                for c in pop_cols:
+                    f[9 + c] = "./."
+                n += 1
+            fo.write("\t".join(f) + "\n")
+    return n
+
+
+def test_temporal_rate_counts_snps_under_the_callable_rules(tmp_path):
+    L, mu = 10_000_000, 1e-7
+    vcf = simulate(tmp_path, list(range(0, 1000, 50)), mu, L, 300, 3000, 5)
+    p0 = [i for i in range(20) if i % 2 == 0]                 # population P0 (S0, S2, ...)
+    masked = tmp_path / "masked.vcf"
+    _mask_population(vcf, masked, p0, 0.3)
+    # 30% of the genome is not callable in P0: CALLABLE_SITES would give about 0.7 L
+    base = [sys.executable, os.path.join(BIN, "temporal_signal.py"), "--vcf", masked, "--popmap", tmp_path / "pm.txt",
+            "--years", tmp_path / "yrs.csv", "--outgroup", "OUT", "--callable-bp", str(0.7 * L),
+            "--bootstrap", "100", "--permutations", "100"]
+    r = subprocess.run(base + ["--pop-call-rate", "0.5", "--out", tmp_path / "rules"], capture_output=True, text=True)
+    assert r.returncode == 0, r.stderr
+    res = json.load(open(tmp_path / "rules.json"))
+    # SNPs where P0 is uncalled are left out, as CALLABLE_SITES leaves those sites out of the length
+    n_fail, n_pass = res["snps_failing_callable_rules"], res["snps_passing_callable_rules"]
+    assert 0.25 < n_fail / (n_fail + n_pass) < 0.35
+    assert 0.8 * mu < res["rate_per_site_per_year"] < 1.2 * mu
+    # counting them against the shorter length (the 1.24.0 behaviour) would inflate the rate by about 1 / 0.7
+    assert res["rate_per_site_per_year"] * (n_fail + n_pass) / n_pass > 1.3 * mu * 0.95
+
+
+def test_temporal_snp_survival_and_refined_randomisation(tmp_path):
+    L = 10_000_000
+    vcf = simulate(tmp_path, list(range(0, 1000, 50)), 1e-7, L, 300, 3000, 5)
+    (tmp_path / "refined.txt").write_text("".join(f"S{i}\tL{i % 4}\n" for i in range(20)))
+    base = [sys.executable, os.path.join(BIN, "temporal_signal.py"), "--vcf", vcf, "--popmap", tmp_path / "pm.txt",
+            "--years", tmp_path / "yrs.csv", "--outgroup", "OUT", "--callable-bp", str(L),
+            "--bootstrap", "100", "--permutations", "100"]
+    subprocess.run(base + ["--out", tmp_path / "a"], check=True, capture_output=True)
+    subprocess.run(base + ["--snp-survival", "0.5", "--perm-popmap", tmp_path / "refined.txt", "--out", tmp_path / "b"],
+                   check=True, capture_output=True)
+    a, b = json.load(open(tmp_path / "a.json")), json.load(open(tmp_path / "b.json"))
+    # half the SNPs lost to site filters that keep every invariant site: the true rate is twice the counted one
+    assert b["rate_per_site_per_year"] == pytest.approx(2 * a["rate_per_site_per_year"], rel=1e-9)
+    assert a["randomisation_populations"] == "popmap" and b["randomisation_populations"] == "refined"
+
+
+def test_temporal_rate_allows_for_sites_the_outgroup_misses(tmp_path):
+    # the outgroup uncalled at 30% of sites: those sites stay in the callable length, but no SNP there is polarised
+    L, mu = 10_000_000, 1e-7
+    vcf = simulate(tmp_path, list(range(0, 1000, 50)), mu, L, 300, 3000, 5)
+    masked = tmp_path / "og.vcf"
+    _mask_population(vcf, masked, [20, 21], 0.3)
+    r = subprocess.run([sys.executable, os.path.join(BIN, "temporal_signal.py"), "--vcf", masked, "--popmap",
+                        tmp_path / "pm.txt", "--years", tmp_path / "yrs.csv", "--outgroup", "OUT", "--callable-bp",
+                        str(L), "--bootstrap", "100", "--permutations", "100", "--out", tmp_path / "og"],
+                       capture_output=True, text=True)
+    assert r.returncode == 0, r.stderr
+    res = json.load(open(tmp_path / "og.json"))
+    assert res["ancestral_callable_fraction"] == pytest.approx(0.7, abs=0.03)
+    assert 0.8 * mu < res["rate_per_site_per_year"] < 1.2 * mu

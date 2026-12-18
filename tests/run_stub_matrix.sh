@@ -65,7 +65,7 @@ awk 'BEGIN{OFS="\t"; print "sample","original_population","new_population","acti
 { cat "$here/tests/data/coords.csv"; echo "P1_L1,40.8,-97.0"; echo "P1_L2,41.5,-96.0"; } > "$root/refine_coords.csv"
 # --- must succeed
 run ok "" test
-run ok "" test --population_refinement "$root/refine_samples.tsv" --pop_coords "$root/refine_coords.csv" --pop_sets auto --remove_relatives
+run ok "" test --population_refinement "$root/refine_samples.tsv" --pop_coords "$root/refine_coords.csv" --pop_sets auto --remove_relatives --sample_years "$here/tests/data/sample_years.csv" --scale_length_by_site_filters
 run ok "" test --skip_qc --thin_window null --ploidy haploid --transversions_only
 run ok "" test --pilot
 run ok "" test --model_structures '1,1,1;1,2,2' --test_migration --mutation_rate 0.00000001 --callable_length 40000000

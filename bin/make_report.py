@@ -1262,7 +1262,9 @@ def date_splits(tl_rows, mu=None, mu_range=None, g=None, g_range=None, sampling_
     return notes
 
 
-TEMPORAL_FIELDS = ["n_specimens", "oldest_year", "newest_year", "year_span", "transversion_snps", "slope_per_year",
+TEMPORAL_FIELDS = ["n_specimens", "oldest_year", "newest_year", "year_span", "snps_passing_callable_rules",
+                   "snps_failing_callable_rules", "polarised_snps", "transversion_snps", "ancestral_callable_fraction",
+                   "snp_survival", "randomisation_populations", "slope_per_year",
                    "slope_ci95", "p_date_randomisation", "p_date_randomisation_within_populations",
                    "rate_per_site_per_year", "rate_ci95", "rate_upper_bound", "rate_range_tested",
                    "fast_end_ruled_out", "slow_end_ruled_out", "usable", "verdict", "warning"]

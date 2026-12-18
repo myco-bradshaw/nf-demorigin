@@ -11,6 +11,7 @@ process TEMPORAL_SIGNAL {
     path years        // sample,year
     path callable     // callable_sites.json, or [] -> --callable_length
     path haploid      // haploid sample names, or []
+    path perm_popmap, stageAs: 'perm_popmap.txt'   // refined populations for the within-population test, or []
 
     output:
     path "temporal_signal.json"        , emit: json
@@ -30,12 +31,19 @@ process TEMPORAL_SIGNAL {
         def g = gr.toString().split(',').collect { it.trim() as double }.sort()
         rr = "--rate-range ${m[0] / g[1]},${m[1] / g[0]}"
     }
+    // count only SNPs that pass the rules that define the callable length (CALLABLE_SITES), so the rate's
+    // numerator and denominator describe the same sites
+    def rules = "--pop-call-rate ${params.min_pop_call_rate ?: 0}" +
+                (params.max_missing != null ? " --max-missing ${params.max_missing}" : '')
+    def pperm = perm_popmap ? '--perm-popmap perm_popmap.txt' : ''
+    def surv = (params.scale_length_by_site_filters && callable && !params.callable_length) ?
+        "--snp-survival \$(python -c \"import json; v=json.load(open('${callable}')).get('site_quality_snp_survival'); print(v if v else 1)\")" : ''
     def L = params.callable_length ? "--callable-bp ${params.callable_length}" :
             callable ? "--callable-bp \$(python -c \"import json; print(json.load(open('${callable}'))['joint_callable_bp'])\")" : ''
     """
     temporal_signal.py \\
         --vcf ${vcf} --popmap ${popmap} --years ${years} \\
-        --ancestral ${anc} ${outgroup} ${hap} ${L} ${rr} \\
+        --ancestral ${anc} ${outgroup} ${hap} ${L} ${rr} ${rules} ${surv} ${pperm} \\
         --block-bp ${params.temporal_block_bp} \\
         --bootstrap ${params.temporal_bootstrap} --permutations ${params.temporal_permutations} \\
         --min-span ${params.temporal_min_span} --seed ${params.seed} \\

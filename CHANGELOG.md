@@ -436,4 +436,5 @@ General-purpose release: any organism, any populations, any cluster, chosen at r
   - temporal: the temporal-signal rate only.
   - given: the ranges alone.
   - `split_timeline.tsv` and `lineage_dates.tsv` gain `dating_rate`.
+- The temporal rate counts only SNPs that pass the callable-length rules (per-population call rate, `--max_missing`). Its callable length is cut to the share of sites where the ancestral state is known. With `--scale_length_by_site_filters` it is corrected for SNPs lost to site-quality filters. The within-population randomisation uses refined populations when `--population_refinement` is given.
 - Unchanged: runs that give `--mutation_rate` keep their task hashes for GADMA, CIs and summaries; the report is re-run.

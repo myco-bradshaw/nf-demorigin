@@ -302,7 +302,8 @@ workflow DEMORIGIN {
     ch_temporal = channel.value([])
     if (params.temporal_signal && has_years && !params.pilot) {
         if (params.ancestral in ['outgroup', 'aa']) {
-            TEMPORAL_SIGNAL ( PREPARE_DATA.out.untrimmed, ch_popmap_qc, ch_years, ch_callable, ch_haploid )
+            TEMPORAL_SIGNAL ( PREPARE_DATA.out.untrimmed, ch_popmap_qc, ch_years, ch_callable, ch_haploid,
+                              refine ? ch_popmap_model : channel.value([]) )
             ch_temporal = TEMPORAL_SIGNAL.out.json
             ch_versions = ch_versions.mix(TEMPORAL_SIGNAL.out.versions)
         } else {
