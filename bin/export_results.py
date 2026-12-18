@@ -120,13 +120,25 @@ SHEET_DOCS = {
     "Psi_specimen_pairs": ("ψ for every specimen pair within origin_pops.", {}),
     "Psi_specimen_points": ("Specimens used in per-specimen ψ, with mean signed ψ (lower = nearer origin).", {}),
     "Origin_estimates": ("Origin point from each line of evidence, with bootstrap 95% CI where available.", {}),
-    "Topology_ranking": ("Every GADMA fit (topology x model) ranked within its population set by CLAIC (or GADMA's AIC).",
+    "Population_refinement": ("Population changes of this run's population models (--population_refinement from "
+                              "scripts/refine_populations.py) and related samples removed by the QC.",
+                              {"new_population": "population in GADMA, psi/TDOA and the cline (empty = left out)",
+                               "action": "unchanged / relabelled / excluded / removed by QC"}),
+    "Topology_ranking": ("Every GADMA fit (topology x model) ranked within its population set by CLAIC (or GADMA's AIC). "
+                         "status: NOT INTERPRETED until the repeats agree (--min_repeats_agree) and the fit is at an "
+                         "optimum.",
                          {"ancestral_lineage": "first GADMA label = first-diverging lineage",
+                          "claic": "shown only where valid (converged fit, positive Godambe penalty)",
+                          "n_parameters": "parameters of the model; n_parameters_estimable: those not at a constraint",
+                          "repeats_agree": "enough GADMA repeats reach the best log-likelihood",
                           "loglik_recomputed": "log-likelihood of the best model recomputed with moments",
                           "delta_loglik": "difference from the best topology in the set"}),
     "Model_tests": ("Structured comparisons on the best topology: alternative structures / migration settings "
                     "(delta = score of alternative minus best; > 10 strong, 4-10 moderate, < 4 not distinguishable), "
-                    "the preferred topology under each model, and founder events (founding size / source size).", {}),
+                    "the preferred topology under each model, and founder events (founding size / source size).",
+                    {"support_for_best": "unresolved while the set's fits have not converged",
+                     "present_vs_source": "founder rows: present size / source size (founding size x growth)",
+                     "at_bound": "founder rows: the founding size sits at GADMA's size bound"}),
     "GADMA_demes": ("Every deme (population) in each best GADMA model: times, sizes and size dynamics.",
                     {"start_time": "time the deme appears (model time units, back from present)",
                      "end_time": "time the deme ends (0 = extant)",
@@ -578,6 +590,7 @@ def main():
     sheets["Psi_specimen_pairs"] = read_tsv(find(dirs, "psi_specimen_pairs.tsv"))
     sheets["Psi_specimen_points"] = read_tsv(find(dirs, "psi_specimen_points.tsv"))
     sheets["Origin_estimates"] = read_tsv(find([a.report_dir], "origin_estimates.tsv"))
+    sheets["Population_refinement"] = read_tsv(find([a.report_dir], "population_refinement.tsv"))
     sheets["Topology_ranking"] = read_tsv(find([a.report_dir], "topology_ranking.tsv"))
     sheets["Model_tests"] = read_tsv(find([a.report_dir], "model_tests.tsv"))
     d, e, s, m = gadma_tables(a.summaries)

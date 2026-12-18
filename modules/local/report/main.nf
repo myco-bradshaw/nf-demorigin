@@ -17,6 +17,7 @@ process REPORT {
     val  full_fits   // number of GADMA fits the full (non-pilot) run would make
     path lineage_files, stageAs: 'lineage/*'   // LINEAGE_DATING summaries and CIs, or []
     path map_data, stageAs: 'natural_earth'   // Natural Earth shapefiles (assets/natural_earth)
+    path refinement, stageAs: 'population_refinement_in.tsv'   // --population_refinement sample table, or []
 
     output:
     path "demorigin_report.html", emit: html
@@ -33,6 +34,7 @@ process REPORT {
     def st   = structure_files ? '--structure-dir structure' : ''
     def ci   = ci_files ? '--ci-dir ci' : ''
     def lin  = lineage_files ? '--lineage-dir lineage' : ''
+    def refi = refinement ? '--population-refinement population_refinement_in.tsv' : ''
     def pilot = params.pilot ? "--pilot --pilot-full-fits ${full_fits} --max-cpus ${params.max_cpus}" : ''
     def dating = [params.mutation_rate ? "--mutation-rate ${params.mutation_rate}" : '',
                   params.mutation_rate_range ? "--mutation-rate-range '${params.mutation_rate_range}'" : '',
@@ -44,7 +46,7 @@ process REPORT {
                 (params.origin_pops ? " | origin search over: ${params.origin_pops}" : '')
     """
     export MPLBACKEND=Agg
-    make_report.py ${summ} ${psi} ${div} ${qc} ${st} ${ci} ${lin} --popmap popmap_qc.txt --run-label "${label}" --coords ${coords} --map-data natural_earth ${pilot} ${dating} --outdir .
+    make_report.py ${summ} ${psi} ${div} ${qc} ${st} ${ci} ${lin} --popmap popmap_qc.txt --run-label "${label}" --coords ${coords} --map-data natural_earth ${pilot} ${dating} ${refi} --min-repeats-agree ${params.min_repeats_agree} --outdir .
     mkdir -p figures
     touch summary_verdicts.txt
 

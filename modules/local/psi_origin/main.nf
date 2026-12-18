@@ -26,7 +26,7 @@ process PSI_ORIGIN {
         --n ${params.psi_downsample} \\
         --block-bp ${params.psi_block_bp} \\
         --bootstrap ${params.psi_bootstrap} \\
-        --grid-step ${params.grid_step} --grid-margin ${params.grid_margin} \\
+        --grid-step ${params.grid_step} --grid-margin ${params.grid_margin} --grid-margin-max ${params.grid_margin_max} \\
         --seed ${params.seed} \\
         ${opops} ${scoords} \\
         --out psi

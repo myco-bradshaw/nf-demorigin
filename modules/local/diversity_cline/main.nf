@@ -21,7 +21,7 @@ process DIVERSITY_CLINE {
     """
     demorigin_tools.py diversity \\
         --vcf ${vcf} --popmap ${popmap} --coords ${coords} ${outgroup} --ploidy ${params.ploidy} \\
-        --grid-step ${params.grid_step} --grid-margin ${params.grid_margin} \\
+        --grid-step ${params.grid_step} --grid-margin ${params.grid_margin} --grid-margin-max ${params.grid_margin_max} \\
         ${opops} ${per_bp ? "--per-bp ${per_bp}" : ''} \\
         --block-bp ${params.psi_block_bp} --bootstrap ${params.psi_bootstrap} --seed ${params.seed} \\
         --out diversity

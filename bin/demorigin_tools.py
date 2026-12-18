@@ -381,6 +381,25 @@ def on_edge(glat, glon, k):
     return bool(rel < 1e-6 or abs(rel - (east - west)) < 1e-6)
 
 
+def grid_search(coords, pops, step, margin, margin_max, best_of):
+    """Search a grid around the populations; while the best point lies on the grid's edge, double the margin
+    (up to margin_max degrees; the step grows with it so the grid stays a similar size) and search again.
+    best_of(glat, glon, D) returns the index of the best grid point.
+    Returns glat, glon, D, best and {margin_used, step_used, widenings, on_grid_edge}."""
+    m, st, n = float(margin), float(step), 0
+    while True:
+        glat, glon = make_grid(coords, pops, st, m)
+        D = dist_matrix(glat, glon, coords, pops)
+        best = best_of(glat, glon, D)
+        edge = bool(on_edge(glat, glon, best))
+        if not edge or not margin_max or m >= margin_max:
+            break
+        m = min(2 * m, float(margin_max))
+        st = float(step) * max(1.0, m / (2 * float(margin)))
+        n += 1
+    return glat, glon, D, best, {"margin_used": m, "step_used": st, "widenings": n, "on_grid_edge": edge}
+
+
 def dist_matrix(glat, glon, coords, pops):
     """grid points x pops distance (km)."""
     return np.stack([haversine(glat, glon, coords[p][0], coords[p][1]) for p in pops], axis=1)
@@ -476,17 +495,18 @@ def run_tdoa(units, coords, pairs, NUM, DEN, m, a, tag):
     t_pairs = [(t_units.index(units[pairs[k][0]]), t_units.index(units[pairs[k][1]])) for k in keep]
     nb = NUM.shape[0]
     psi = NUM[:, keep].sum(0) / np.maximum(DEN[:, keep].sum(0), 1e-300) / m
-    glat, glon = make_grid(coords, t_units, a.grid_step, a.grid_margin)
-    D = dist_matrix(glat, glon, coords, t_units)
+    glat, glon, D, best, gi = grid_search(coords, t_units, a.grid_step, a.grid_margin,
+                                          getattr(a, "grid_margin_max", 0),
+                                          lambda gl, go, D_: int(np.argmin(tdoa_fit(psi, t_pairs, D_)[0])))
     ssr, v = tdoa_fit(psi, t_pairs, D)
-    best = int(np.argmin(ssr))
     rng = np.random.default_rng(a.seed)
-    boots = []
+    boots, n_edge = [], 0
     for r in range(a.bootstrap):
         idx = rng.integers(0, nb, nb)
         pb = NUM[idx][:, keep].sum(0) / np.maximum(DEN[idx][:, keep].sum(0), 1e-300) / m
         s_b, _ = tdoa_fit(pb, t_pairs, D)
         k = int(np.argmin(s_b))
+        n_edge += bool(on_edge(glat, glon, k))
         boots.append((r, float(glat[k]), float(glon[k])))
     rel = ssr / ssr.min() if ssr.min() > 0 else ssr
     with open(f"{a.out}{tag}_grid.tsv", "w") as fh:
@@ -497,9 +517,13 @@ def run_tdoa(units, coords, pairs, NUM, DEN, m, a, tag):
         fh.write("replicate\tlatitude\tlongitude\n")
         for r, la, lo in boots:
             fh.write(f"{r}\t{la:.4f}\t{lo:.4f}\n")
+    ci = _ci(boots)
+    if ci is not None:
+        ci["bootstrap_on_grid_edge"] = n_edge / max(len(boots), 1)
     return {"latitude": float(glat[best]), "longitude": float(glon[best]), "ssr": float(ssr[best]),
-            "v": float(v[best]), "on_grid_edge": on_edge(glat, glon, best),
-            "units": t_units, "pairs_used": len(keep)}, _ci(boots)
+            "v": float(v[best]), "on_grid_edge": gi["on_grid_edge"], "grid_margin_used": gi["margin_used"],
+            "grid_step_used": gi["step_used"], "grid_widenings": gi["widenings"],
+            "units": t_units, "pairs_used": len(keep)}, ci
 
 
 def write_pairs(path, units, pairs, NUM, DEN, m, coords, tdoa_units, a, extra_cols=None):
@@ -610,8 +634,12 @@ def _ci(boots):
     r = np.radians(lo)
     c = math.degrees(math.atan2(np.sin(r).mean(), np.cos(r).mean()))
     rel = wrap_lon(lo - c)
-    return {"lat": [float(np.percentile(la, 2.5)), float(np.percentile(la, 97.5))],
-            "lon": [float(wrap_lon(c + np.percentile(rel, 2.5))), float(wrap_lon(c + np.percentile(rel, 97.5)))]}
+    out = {"lat": [float(np.percentile(la, 2.5)), float(np.percentile(la, 97.5))],
+           "lon": [float(wrap_lon(c + np.percentile(rel, 2.5))), float(wrap_lon(c + np.percentile(rel, 97.5)))]}
+    # every replicate on one grid point: not a precise estimate, a point the grid cannot move off (usually its
+    # edge or corner). Reported as such, not as an interval.
+    out["degenerate"] = bool(out["lat"][0] == out["lat"][1] and out["lon"][0] == out["lon"][1])
+    return out
 
 
 # --------------------------------------------------------------------------- #
@@ -678,7 +706,7 @@ def cline_uncertainty(D, y, glat, glon, pops_c, coords, per_block, stat, best, a
     # block bootstrap
     rng = np.random.default_rng(a.seed)
     nb = len(next(iter(per_block.values()))[0]) if per_block else 0
-    boots = []
+    boots, n_edge = [], 0
     if a.bootstrap > 0 and nb >= 2:
         tot = {p: per_block[p][0].sum() for p in pops_c}
         for b in range(a.bootstrap):
@@ -694,10 +722,13 @@ def cline_uncertainty(D, y, glat, glon, pops_c, coords, per_block, stat, best, a
             if not np.all(np.isfinite(yb)):
                 continue
             kk = int(np.argmin(cline_r(D, yb)[0]))
+            n_edge += bool(on_edge(glat, glon, kk))
             boots.append((b, float(glat[kk]), float(glon[kk])))
     res["bootstrap_replicates"] = len(boots)
     res["bootstrap_blocks"] = nb
     res["bootstrap_origin_95ci"] = _ci(boots)
+    if res["bootstrap_origin_95ci"] is not None:
+        res["bootstrap_origin_95ci"]["bootstrap_on_grid_edge"] = n_edge / max(len(boots), 1)
     if boots:
         near = Counter(min(pops_c, key=lambda p: haversine(la, lo, *coords[p])) for _, la, lo in boots)
         best_near = min(pops_c, key=lambda p: haversine(glat[best], glon[best], *coords[p]))
@@ -791,11 +822,11 @@ def cmd_diversity(a):
     summary["method"] = ("diversity (π per callable bp)-distance cline + Tajima's D" if use_bp
                          else summary["method"])
     if len(pops_c) >= 3:
-        glat, glon = make_grid(coords, pops_c, a.grid_step, a.grid_margin)
-        D = dist_matrix(glat, glon, coords, pops_c)
         y = np.array([H[p][stat] for p in pops_c])
+        glat, glon, D, best, gi = grid_search(coords, pops_c, a.grid_step, a.grid_margin,
+                                              getattr(a, "grid_margin_max", 0),
+                                              lambda gl, go, D_: int(np.argmin(cline_r(D_, y)[0])))
         r, slope = cline_r(D, y)
-        best = int(np.argmin(r))
         summary["origin_uncertainty"] = cline_uncertainty(
             D, y, glat, glon, pops_c, coords, per_block, stat, best, a, out=a.out)
         with open(a.out + "_grid.tsv", "w") as fh:
@@ -805,7 +836,8 @@ def cmd_diversity(a):
         summary["origin"] = {"latitude": float(glat[best]), "longitude": float(glon[best]),
                              "r": float(r[best]), "r2": float(r[best] ** 2),
                              "slope_per_1000km": float(slope[best] * 1000),
-                             "on_grid_edge": on_edge(glat, glon, best), "units": pops_c}
+                             "on_grid_edge": gi["on_grid_edge"], "grid_margin_used": gi["margin_used"],
+                             "grid_step_used": gi["step_used"], "grid_widenings": gi["widenings"], "units": pops_c}
         summary["note"] = ("Origin = grid point where distance most strongly predicts declining "
                            "diversity (most negative Pearson r), over origin_pops only.")
     with open(a.out + "_summary.json", "w") as fh:
@@ -843,6 +875,9 @@ def main():
         p.add_argument("--coords", required=True)
         p.add_argument("--grid-step", type=float, default=0.25)
         p.add_argument("--grid-margin", type=float, default=5.0)
+        p.add_argument("--grid-margin-max", type=float, default=40.0,
+                       help="widen the grid (doubling the margin, up to this many degrees) while the optimum lies "
+                            "on its edge; 0 = never widen")
         p.add_argument("--origin-pops", default=None,
                        help="comma-separated populations for the geographic origin search (default: all)")
         if name == "psi":

@@ -56,8 +56,16 @@ mk | awk -F, 'BEGIN{OFS=","} NR==1{print $0",ploidy"; next} {print $0","(($1=="P
 # (header named like a metadata column; one misspelt name, which must only be warned about)
 printf 'Sample_name,ploidy\nP0_0,haploid\nP1_12,haploid\nP3_34,1\nP9_99,haploid\n' > "$root/sample_ploidy.csv"
 printf 'sample,ploidy\nP0_0,diploid\n' > "$root/diploid_only.csv"
+# population refinement (scripts/refine_populations.py output): P1 split into two lineages, P3 left out
+awk 'BEGIN{OFS="\t"; print "sample","original_population","new_population","action","reason"}
+     !/^#/ && NF>=2 {np=$2; a="unchanged"
+       if ($2=="P1") {np=($1 ~ /[0-4]$/) ? "P1_L1" : "P1_L2"; a="relabelled"}
+       if ($2=="P3") {np=""; a="excluded"}
+       print $1,$2,np,a,""}' "$here/tests/data/popmap_raw.txt" > "$root/refine_samples.tsv"
+{ cat "$here/tests/data/coords.csv"; echo "P1_L1,40.8,-97.0"; echo "P1_L2,41.5,-96.0"; } > "$root/refine_coords.csv"
 # --- must succeed
 run ok "" test
+run ok "" test --population_refinement "$root/refine_samples.tsv" --pop_coords "$root/refine_coords.csv" --pop_sets auto --remove_relatives
 run ok "" test --skip_qc --thin_window null --ploidy haploid --transversions_only
 run ok "" test --pilot
 run ok "" test --model_structures '1,1,1;1,2,2' --test_migration --mutation_rate 0.00000001 --callable_length 40000000
@@ -86,6 +94,8 @@ run fail "rows give different populations" test_calling --input "$root/two_pops.
 run fail "a gvcf row must be the sample's only row" test_calling --input "$root/gvcf_plus_reads.csv"
 run fail "rows disagree on is_historical" test_calling --input "$root/hist_disagree.csv"
 run fail "some samples are marked diploid" test --ploidy haploid --sample_ploidy "$root/diploid_only.csv"
+run fail "not in the refined populations" test --population_refinement "$root/refine_samples.tsv" --pop_coords "$root/refine_coords.csv" --pop_sets 'P0,P1,P2'
+run fail "has no coordinates for the refined" test --population_refinement "$root/refine_samples.tsv" --pop_sets auto
 
 # --- population selection (1.22.0)
 printf 'population,include,latitude,longitude,role,origin\nP0,yes,40.0,-100.0,ingroup,yes\nP1,no,40.8,-97.0,ingroup,no\nP2,yes,41.6,-94.0,ingroup,yes\nP3,,42.4,-91.0,ingroup,yes\nP4,no,43.2,-88.0,ingroup,no\nOUT,yes,,,outgroup,no\n' > "$root/pops.csv"

@@ -52,6 +52,12 @@
                     "description": "Output directory.",
                     "default": "results",
                     "format": "directory-path"
+                },
+                "population_refinement": {
+                    "type": "string",
+                    "format": "file-path",
+                    "exists": true,
+                    "description": "Sample table from scripts/refine_populations.py (sample, original_population, new_population, action, reason). GADMA, psi/TDOA and the diversity cline use the refined populations (lineages split, small ones left out); QC, structure and introductions keep the original ones. The report lists every change."
                 }
             },
             "required": [
@@ -197,8 +203,8 @@
                 },
                 "gadma_repeats": {
                     "type": "integer",
-                    "description": "Independent GA repeats per run (also = cpus requested).",
-                    "default": 4,
+                    "description": "Independent GA repeats per fit (also = cpus requested). A fit is interpreted only when enough of them reach the same best log-likelihood (--min_repeats_agree).",
+                    "default": 10,
                     "minimum": 1
                 },
                 "linked_snps": {
@@ -328,7 +334,7 @@
                 },
                 "ci_refit_maxiter": {
                     "type": "integer",
-                    "default": 20,
+                    "default": 200,
                     "minimum": 1,
                     "description": "L-BFGS-B iterations per refit (function evaluations capped at twice this)."
                 },
@@ -349,6 +355,12 @@
                 "dating_threshold_year": {
                     "type": "integer",
                     "description": "Optional year to compare split dates with (for example a known introduction, settlement or trade date). Each dated split then gets P(after this year) and is reported as after, before, or undecided. Unset: dates are reported without a comparison."
+                },
+                "min_repeats_agree": {
+                    "type": "integer",
+                    "default": 3,
+                    "minimum": 1,
+                    "description": "GADMA repeats (and at least a third of them) that must reach the best log-likelihood before a fit's topology, model tests, founder sizes and dates are interpreted in the report."
                 }
             }
         },
@@ -400,6 +412,12 @@
                     "format": "file-path",
                     "exists": true,
                     "description": "Table with sample,latitude,longitude (CSV or TSV). Adds a per-specimen psi/TDOA analysis within origin_pops; specimens with fewer than psi_downsample chromosomes (e.g. haploid) are skipped."
+                },
+                "grid_margin_max": {
+                    "type": "number",
+                    "default": 40.0,
+                    "minimum": 0,
+                    "description": "While the psi/TDOA or diversity-cline optimum lies on the grid edge, double the margin (up to this many degrees) and search again; 0 = never widen."
                 }
             }
         },
@@ -748,7 +766,8 @@
                 "gadma_stuck_generations": {
                     "type": "integer",
                     "minimum": 1,
-                    "description": "GADMA 'Stuck generation number': a genetic-algorithm stage stops after this many generations without improvement (GADMA default 100). The pilot report suggests a value."
+                    "description": "GADMA 'Stuck generation number': a genetic-algorithm stage stops after this many generations without improvement (GADMA default 100). The pilot report suggests a value. Default 200 (GADMA's own default is 100): longer runs, so the repeats are more likely to agree.",
+                    "default": 200
                 },
                 "gadma_global_maxiter": {
                     "type": "integer",

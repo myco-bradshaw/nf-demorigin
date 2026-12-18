@@ -36,6 +36,10 @@ workflow DEMORIGIN {
     def popsFromFile = { f -> file(f, checkIfExists: true).readLines().findAll { it.trim() && !it.startsWith('#') }
                                   .collect { it.trim().split(/\s+/)[1] }.unique() }
     def pop_names = params.popmap ? popsFromFile.call(params.popmap) : []
+    // sample -> population of this run (popmap, or the samplesheet below): the refinement is applied to it
+    def sample_pop = params.popmap ? file(params.popmap).readLines().findAll { it.trim() && !it.startsWith('#') }
+                                         .collect { it.trim().split(/\s+/) }.findAll { it.size() >= 2 }
+                                         .collect { [it[0], it[1]] } : []
     ch_years    = params.sample_years ? channel.fromPath(params.sample_years, checkIfExists: true).first() : channel.value([])
     // per-sample ploidy: samples listed as haploid get haploid genotypes (one chromosome each) after the
     // site filter; the others keep --ploidy. From --sample_ploidy (sample,ploidy) or the samplesheet column.
@@ -68,7 +72,10 @@ workflow DEMORIGIN {
         if (!params.sample_ploidy) ploidy_of = rows.collectEntries { [it.id, it.ploidy] }
         else rows.each { r -> if (ploidy_of.containsKey(r.id) && ploidy_of[r.id] != r.ploidy)
             log.warn "sample ${r.id}: --sample_ploidy says ${ploidy_of[r.id] == 1 ? 'haploid' : 'diploid'}, the samplesheet/--ploidy ${r.ploidy == 1 ? 'haploid' : 'diploid'}: calling uses the samplesheet, the genotypes afterwards --sample_ploidy" }
-        if (!params.popmap) pop_names = rows.collect { it.population }.unique()
+        if (!params.popmap) {
+            pop_names  = rows.collect { it.population }.unique()
+            sample_pop = rows.collect { [it.id, it.population] }.unique()
+        }
         VARIANT_CALLING ( rows )
         ch_vcf      = VARIANT_CALLING.out.vcf
         ch_call_qc  = VARIANT_CALLING.out.qc
@@ -94,6 +101,7 @@ workflow DEMORIGIN {
         def kept  = popmapEntries(params.popmap).findAll { e -> (popsel == null || e[1] in popsel.names || e[1] == params.outgroup_pop) && !(e[0] in excluded) }
         pop_names = kept.collect { it[1] }.unique()
         known     = kept.collect { it[0] }
+        sample_pop = kept.collect { [it[0], it[1]] }
     }
 
     // haploid entries for samples this run does not have are probably misspelt: say so (they would be ignored)
@@ -108,6 +116,44 @@ workflow DEMORIGIN {
     ch_haploid = haploid_samples
         ? channel.of(haploid_samples.join('\n') + '\n').collectFile(name: 'haploid_samples.txt').first()
         : channel.value([])
+
+    // --population_refinement (scripts/refine_populations.py): the population models (GADMA, psi/TDOA, the
+    // diversity cline) use the refined populations: regions split into lineages, small ones left out. QC,
+    // structure, introductions and the old-specimen analyses keep the original populations.
+    def refine = params.population_refinement ? readRefinement(params.population_refinement) : [:]
+    def model_pop_names = pop_names
+    if (refine) {
+        def run_samples = sample_pop.collect { it[0] }
+        def unknown_r = refine.keySet().findAll { !(it in run_samples) }.sort()
+        if (unknown_r)
+            log.warn "--population_refinement lists ${unknown_r.size()} sample(s) this run does not have (ignored): ${unknown_r.take(8).join(', ')}${unknown_r.size() > 8 ? ', ...' : ''}"
+        def missing_r = run_samples.findAll { !refine.containsKey(it) }.sort()
+        if (missing_r)
+            log.warn "--population_refinement has no row for ${missing_r.size()} sample(s); they keep their population: ${missing_r.take(8).join(', ')}${missing_r.size() > 8 ? ', ...' : ''}"
+        model_pop_names = sample_pop.collect { sp -> refine.containsKey(sp[0]) ? refine[sp[0]] : sp[1] }.findAll { it }.unique()
+        def n_moved = sample_pop.count { sp -> refine.containsKey(sp[0]) && refine[sp[0]] && refine[sp[0]] != sp[1] }
+        def n_out = sample_pop.count { sp -> refine.containsKey(sp[0]) && !refine[sp[0]] }
+        log.info "Population refinement (${params.population_refinement}): ${n_moved} sample(s) in new populations, " +
+                 "${n_out} left out of the population models; models use ${model_pop_names.findAll { it != params.outgroup_pop }.join(', ')}"
+        def hint = " The population names changed with --population_refinement (see its .md file): use --pop_sets auto or the new names."
+        if (params.pop_sets && params.pop_sets.toString() != 'auto') {
+            def named = params.pop_sets.toString().split(';').collectMany { it.split(',').collect { p -> p.trim() } }.unique()
+            def gone = named.findAll { !(it in model_pop_names) }
+            if (gone) error "--pop_sets names population(s) not in the refined populations: ${gone.join(', ')}." + hint
+        }
+        if (params.origin_pops) {
+            def gone = params.origin_pops.toString().split(',').collect { it.trim() }.findAll { !(it in model_pop_names) }
+            if (gone) error "--origin_pops names population(s) not in the refined populations: ${gone.join(', ')}." + hint
+        }
+        if (!params.skip_origin) {
+            def have = params.pop_coords
+                ? file(params.pop_coords).readLines().drop(1).collect { it.split(',')[0].trim() }
+                : (popsel?.table ?: []).findAll { it.latitude != null }.collect { it.population }
+            def nocoord = model_pop_names.findAll { it != params.outgroup_pop && !(it in have) }
+            if (nocoord) error "--pop_coords has no coordinates for the refined population(s) ${nocoord.join(', ')}: " +
+                               "use the _pop_coords.csv that refine_populations.py wrote."
+        }
+    }
 
     //
     // 1. VCF QC (site + genotype filters, sample QC, clone correction) and final filtering
@@ -131,6 +177,20 @@ workflow DEMORIGIN {
     PREPARE_DATA ( ch_vcf, ch_popmap, ch_years, ch_sample_callable, ch_haploid )
     ch_versions = ch_versions.mix(PREPARE_DATA.out.versions)
     ch_popmap_qc = PREPARE_DATA.out.popmap
+    // the population models' popmap: the QC popmap with the refinement applied (relabelled / left out)
+    ch_popmap_model = ch_popmap_qc
+    if (refine) {
+        ch_popmap_model = ch_popmap_qc
+            .map { pm ->
+                pm.readLines().findAll { it.trim() && !it.startsWith('#') }.collect { l ->
+                    def f = l.trim().split(/\s+/)
+                    def np = refine.containsKey(f[0]) ? refine[f[0]] : f[1]
+                    np ? "${f[0]}\t${np}" : null
+                }.findAll { it }.join('\n') + '\n'
+            }
+            .collectFile(name: 'popmap_model.txt')
+            .first()
+    }
 
     //
     // 1b. Callable sites from the GVCFs (--input): genome-wide callable length for absolute units and
@@ -176,7 +236,7 @@ workflow DEMORIGIN {
     ch_ci = channel.empty()
     ch_full_fits = channel.value(0)
     if (!params.skip_gadma) {
-        GADMA_INFERENCE ( PREPARE_DATA.out.vcf, ch_popmap_qc, pop_names, ch_callable, ch_years, has_years, ch_haploid )
+        GADMA_INFERENCE ( PREPARE_DATA.out.vcf, ch_popmap_model, model_pop_names, ch_callable, ch_years, has_years, ch_haploid )
         ch_summaries  = GADMA_INFERENCE.out.summaries
         ch_model_pngs = GADMA_INFERENCE.out.pngs
         ch_ci         = GADMA_INFERENCE.out.ci.mix(GADMA_INFERENCE.out.bias)
@@ -190,7 +250,7 @@ workflow DEMORIGIN {
     ch_psi = channel.value([])
     ch_div = channel.value([])
     if (!params.skip_origin && !params.pilot) {
-        ORIGIN_INFERENCE ( PREPARE_DATA.out.vcf, ch_popmap_qc, ch_coords, ch_per_bp )
+        ORIGIN_INFERENCE ( PREPARE_DATA.out.vcf, ch_popmap_model, ch_coords, ch_per_bp )
         ch_psi      = ORIGIN_INFERENCE.out.psi.ifEmpty([])
         ch_div      = ORIGIN_INFERENCE.out.diversity.ifEmpty([])
         ch_versions = ch_versions.mix(ORIGIN_INFERENCE.out.versions)
@@ -243,7 +303,8 @@ workflow DEMORIGIN {
         ch_full_fits,
         ch_lineage,
         // Natural Earth shapefiles for the maps: compute nodes usually have no internet for cartopy to fetch them
-        channel.value(file("${projectDir}/assets/natural_earth", checkIfExists: true))
+        channel.value(file("${projectDir}/assets/natural_earth", checkIfExists: true)),
+        params.population_refinement ? channel.value(file(params.population_refinement, checkIfExists: true)) : channel.value([])
     )
     ch_versions = ch_versions.mix(REPORT.out.versions)
 
@@ -415,4 +476,20 @@ def selectEntries(entries, sel, excluded, what) {
 def selectedPopmapText(path, sel, excluded) {
     def keep = selectEntries(popmapEntries(path), sel, excluded, params.input ? null : 'popmap')
     return keep.collect { "${it[0]}\t${it[1]}" }.join('\n') + '\n'
+}
+
+/*
+ * --population_refinement: sample -> refined population ('' = left out of the population models), from the
+ * sample table of scripts/refine_populations.py (columns sample, new_population; tab-separated, header row).
+ */
+def readRefinement(String path) {
+    def lines = file(path, checkIfExists: true).readLines().findAll { it.trim() && !it.startsWith('#') }
+    if (!lines) error "--population_refinement ${path} is empty"
+    def head = lines[0].split('\t', -1).collect { it.trim() }
+    def iS = head.indexOf('sample')
+    def iN = head.indexOf('new_population')
+    if (iS < 0 || iN < 0)
+        error "--population_refinement ${path} needs the columns sample and new_population (the _samples.tsv of scripts/refine_populations.py)"
+    return lines.drop(1).collect { it.split('\t', -1) }.findAll { it.size() > Math.max(iS, iN) }
+        .collectEntries { r -> [ r[iS].trim(), r[iN].trim() ] }
 }

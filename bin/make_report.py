@@ -160,6 +160,8 @@ def rank_topologies(summaries, cis=None):
             c = ci_of(r)
             conv = c.get("convergence", {}).get("converged") if c else None
             rc = r.get("repeat_convergence")
+            reasons = run_status(r, c)
+            n_est = c.get("n_parameters") if c else None
             rows.append({
                 "set_id": sid, "rank": i + 1, "run_id": r.get("run_id"), "order_id": r["order_id"],
                 "model_id": r.get("model_id", "default"), "final_structure": r.get("final_structure"),
@@ -170,16 +172,82 @@ def rank_topologies(summaries, cis=None):
                 "criterion": crit,
                 "score": score(r) if crit != "none available" else None,
                 "delta_score": (score(r) - top) if crit != "none available" else None,
-                "claic": c.get("claic") if c else None,
+                # CLAIC only where it is valid (a converged fit with a positive Godambe penalty); away from an
+                # optimum the penalty tr(J H^-1) can be any size or sign, so the value is not shown
+                "claic": c.get("claic") if c and c.get("claic_valid") else None,
+                "claic_penalty": c.get("claic_penalty") if c else None,
+                "claic_valid": "" if not c else ("yes" if c.get("claic_valid") else "no"),
                 "gadma_loglik": r.get("aic_model_loglik", r.get("logLL_model_loglik")),
                 "gadma_score": r.get("aic_model_score", r.get("claic_model_score", r.get("logLL_model_score"))),
-                "n_parameters": c.get("n_parameters") if c else None,
+                # parameters of the model, and those the Godambe step could estimate (a parameter at a
+                # constraint is dropped from the second count; it is not a smaller model)
+                "n_parameters": (n_est + len(c.get("dropped") or [])) if n_est is not None else None,
+                "n_parameters_estimable": n_est,
                 "converged": "" if conv is None else ("yes" if conv else "NO"),
                 "repeats_at_best": f"{rc.get('n_at_best', rc.get('n_within_1pct'))}/{rc['n_repeats']}" if rc else "",
+                "repeats_agree": "" if not (rc and rc.get("n_repeats")) else
+                                 ("yes" if not any(x.startswith("only") or x.startswith("a single") for x in reasons)
+                                  else "NO"),
+                "status": "ok" if not reasons else "NOT INTERPRETED: " + "; ".join(reasons),
                 "error": r.get("error", r.get("loglik_recompute_error", "")),
             })
         best[sid] = runs[0]
     return rows, best
+
+
+# A fit is interpreted only once its optimum is reproduced: at least this many GADMA repeats (and at least a
+# third of them) reach the best log-likelihood. Set from --min-repeats-agree.
+MIN_REPEATS_AGREE = 3
+
+
+def repeats_needed(n):
+    """Repeats that must reach the best log-likelihood out of n."""
+    return min(n, max(MIN_REPEATS_AGREE, -(-n // 3)))
+
+
+def run_status(run, c=None):
+    """Why a GADMA fit cannot be interpreted yet; [] when it can.
+
+    * the optimum is not reproduced: fewer than repeats_needed(n) repeats reach the best log-likelihood
+      (within the tolerance of summarize_gadma), or GADMA ran a single repeat, which cannot show it;
+    * the Godambe check says the reported best model is not at a likelihood optimum, and no re-optimisation
+      reached one (a refit whose CIs are Godambe at the re-optimised point counts as converged)."""
+    reasons = []
+    rc = run.get("repeat_convergence") or {}
+    n = rc.get("n_repeats") or 0
+    k = rc.get("n_at_best", rc.get("n_within_1pct")) or 0
+    if n == 1:
+        reasons.append("a single GADMA repeat cannot show that the optimum is reproducible")
+    elif n:
+        need = repeats_needed(n)
+        if k < need:
+            reasons.append(f"only {k} of {n} GADMA repeats reach the best log-likelihood (need {need})")
+    conv = ((c or {}).get("convergence") or {}).get("converged")
+    method = str(((c or {}).get("refit") or {}).get("method", ""))
+    if conv is False and not method.startswith("Godambe"):
+        reasons.append("the best model is not at a likelihood optimum (Godambe check)")
+    return reasons
+
+
+def set_status(rank_rows):
+    """{set_id: [reasons]} — a set is interpreted only when its best fit is at a reproduced optimum and every
+    alternative it is compared with is reproduced too (an alternative stuck below its optimum makes the
+    difference look larger than it is)."""
+    out, alts = {}, {}
+    for r in rank_rows:
+        sid = r["set_id"]
+        out.setdefault(sid, [])
+        st = r.get("status", "ok")
+        if st == "ok":
+            continue
+        why = st.split(": ", 1)[-1]
+        if r["rank"] == 1:
+            out[sid].append(f"best fit: {why}")
+        elif "repeats" in why:
+            alts.setdefault(sid, []).append(f"{r.get('newick', '').rstrip(';')} [{r.get('model_id', '')}]")
+    for sid, al in alts.items():
+        out[sid].append(f"{len(al)} alternative fit(s) not reproduced by the repeats either: {', '.join(al)}")
+    return out
 
 
 def crit_short(c):
@@ -190,13 +258,23 @@ def support(d):
     return "strong" if d > 10 else "moderate" if d > 4 else "not distinguishable"
 
 
+support_level = support   # the ungated reading, for model_tests' per-set wrapper
+
+
 FOUNDER_GROWTH = 1.5   # later / founding size needed to call a small founding size a founder event
 
 
-def model_tests(rank_rows, summaries):
+FOUNDER_BOUND_HI, FOUNDER_BOUND_LO = 99.0, 0.0105   # founding size / source at GADMA's size bounds (100, 0.01)
+
+
+def model_tests(rank_rows, summaries, status=None):
     """Structured comparisons within each set, holding the topology fixed at the best one:
     each alternative structure / migration setting vs the best fit, plus whether the
-    preferred topology is the same under every model."""
+    preferred topology is the same under every model.
+
+    status ({set_id: [reasons]}, from set_status): a set with reasons is not interpreted, so its
+    support_for_best reads 'unresolved' instead of a strength."""
+    status = status or {}
     out = []
     by_set = {}
     for r in rank_rows:
@@ -205,6 +283,9 @@ def model_tests(rank_rows, summaries):
     for sid, rows in by_set.items():
         if rows[0]["delta_score"] is None:
             continue
+        unresolved = bool(status.get(sid))
+        def support(d, _u=unresolved):   # noqa: E306  (gated strength for this set)
+            return "unresolved (fits not converged / repeats disagree)" if _u else support_level(d)
         b = rows[0]
         same_topo = [r for r in rows if r["order_id"] == b["order_id"]]
         def complexity(r):
@@ -229,20 +310,32 @@ def model_tests(rank_rows, summaries):
                             "best_model": mid, "alternative": sub[1]["newick"],
                             "delta": sub[1]["delta_score"] - sub[0]["delta_score"],
                             "support_for_best": support(sub[1]["delta_score"] - sub[0]["delta_score"])})
-        # founder events in the best fit
+        # founder events in the best fit. No model test is run here: a founding size is a parameter value,
+        # and only a fit without the size change (a size-change test) says whether the data need it.
         sb = summ.get(b["run_id"]) or {}
+        has_size_test = any(t["set_id"] == sid and t["test"] == "size-change test" for t in out)
         for sp in sb.get("splits", []):
             if sp.get("founder_ratio") is not None and sp["child"] in sb.get("population_order", []) + [
                     d["name"] for d in sb.get("demes", []) if not d["extant"]]:
                 gr = sp.get("growth_after_founding")
+                fr = sp["founder_ratio"]
+                bound = ("founding size at the upper size bound" if fr >= FOUNDER_BOUND_HI else
+                         "founding size at the lower size bound" if fr <= FOUNDER_BOUND_LO else "")
                 out.append({"set_id": sid, "test": "founder", "topology": b["newick"], "best_model": b["model_id"],
                             "alternative": f"{sp['child']} from " + ",".join(
                                 x if x in sb.get("population_order", []) else f"ancestral deme {x}"
                                 for x in sp["ancestors"]),
-                            "delta": sp["founder_ratio"], "growth_after_founding": gr,
+                            "delta": fr, "growth_after_founding": gr,
+                            # present size / source size: identified even where the founding size and the
+                            # growth trade off along a ridge
+                            "present_vs_source": fr * gr if gr is not None else None,
                             # founding small and growing at least 1.5-fold afterwards (None: older summaries)
                             "grew": None if gr is None else gr >= FOUNDER_GROWTH,
-                            "support_for_best": ""})
+                            "at_bound": bound,
+                            "support_for_best": ("unresolved (fits not converged / repeats disagree)" if unresolved
+                                                 else "see the size-change test" if has_size_test
+                                                 else "untested: fit a model without the size change "
+                                                      "(--model_structures) to test it")})
     return out
 
 
@@ -407,7 +500,8 @@ def lineage_dates(lin_dir, intro, a, samp_year):
         sums = [s for s in (load_json(f) for f in sorted(glob.glob(os.path.join(lin_dir, "**", "*.summary.json"),
                                                                    recursive=True))) if s and s.get("set_id")]
         cis = gci.load_ci_dir(lin_dir)
-    best = rank_topologies(sums, cis)[1] if sums else {}
+    lrank, best = rank_topologies(sums, cis) if sums else ([], {})
+    lstatus = set_status(lrank)
     tl = split_timeline(best, cis)[0] if best else []
     date_splits(tl, a.mutation_rate, parse_range(a.mutation_rate_range), a.generation_time,
                 parse_range(a.generation_time_range), samp_year, a.threshold_year)
@@ -419,7 +513,12 @@ def lineage_dates(lin_dir, intro, a, samp_year):
     fmt = lambda y: f"{-y:,} BCE" if y < 0 else f"{y} CE"   # noqa: E731
     rows, notes = [], []
     for name, L in lineages.items():
-        r = by_lin.get(name) or {}
+        r = dict(by_lin.get(name) or {})
+        why_not = lstatus.get(r.get("set_id")) if r else None
+        if why_not:
+            # the fit exists but its optimum is not reproduced: report the raw numbers, read nothing from them
+            for k in ("p_after_threshold", "vs_threshold"):
+                r.pop(k, None)
         oldest = L.get("oldest_year")
         oldest = int(oldest) if str(oldest).lstrip("-").isdigit() else None
         row = {"lineage": name, "region": L.get("region"), "source": L.get("source", ""),
@@ -433,8 +532,12 @@ def lineage_dates(lin_dir, intro, a, samp_year):
             if k in r:
                 v = r[k]
                 row[k] = "" if isinstance(v, float) and not np.isfinite(v) else v
+        row["interpreted"] = ("" if not r else "no: " + "; ".join(why_not) if why_not else "yes")
         check = ""
-        if oldest is not None and "calendar_from" in r:
+        if why_not:
+            check = (f"arrived no later than {oldest} (oldest specimen); the fitted date is not interpreted"
+                     if oldest is not None else "fitted date not interpreted")
+        elif oldest is not None and "calendar_from" in r:
             if r["calendar_from"] > oldest:
                 check = (f"CONFLICT: the fitted date ({fmt(r['calendar_from'])} to {fmt(r['calendar_to'])}) is after "
                          f"the oldest specimen ({oldest}); the split is underestimated (museum specimens treated as "
@@ -448,6 +551,10 @@ def lineage_dates(lin_dir, intro, a, samp_year):
         row["check"] = check
         rows.append(row)
         src = f" from {L['source']}" if L.get("source") else ""
+        if why_not:
+            notes.append((f"Introduction dating: {name} ({L.get('n_samples')} samples{src}): NOT INTERPRETED — "
+                          + "; ".join(why_not) + f"; {check}.", "caveat"))
+            continue
         if r and "calendar_from" in r:
             when = (f"{r['years_low']:,.0f}–{r['years_high']:,.0f} years before sampling ({fmt(r['calendar_from'])} "
                     f"to {fmt(r['calendar_to'])})"
@@ -1455,6 +1562,52 @@ def load_clonality(qc_dir):
     return load_json(hits[0]) if hits else None
 
 
+def population_changes(path, qc):
+    """Population refinement applied to this run's population models (scripts/refine_populations.py) and the
+    related samples its QC removed. Returns (rows for population_refinement.tsv, verdict lines, html)."""
+    rows, notes = [], []
+    if path and os.path.exists(path):
+        rows = read_tsv(path)
+    rel_removed = [r for r in ((qc or {}).get("samples") or [])
+                   if r.get("status") == "removed" and str(r.get("reason", "")).startswith("related")]
+    if not rows and not rel_removed:
+        return [], [], ""
+    moved = [r for r in rows if r.get("action") == "relabelled"]
+    out = [r for r in rows if r.get("action") == "excluded"]
+    if rows:
+        new_pops = {}
+        for r in moved:
+            new_pops.setdefault(r["new_population"], []).append(r["sample"])
+        notes.append(("Population refinement applied (--population_refinement): GADMA, ψ/TDOA and the diversity cline "
+                      f"use refined populations; {len(moved)} sample(s) were placed in new populations and {len(out)} "
+                      "left out of these models. QC, structure and the introductions keep the original regions. "
+                      + " ".join(f"{p} = {', '.join(ss)}." for p, ss in new_pops.items())
+                      + (" Left out: " + "; ".join(f"{r['sample']} ({r['original_population']}: {r['reason']})"
+                                                   for r in out[:12]) + ("; …" if len(out) > 12 else "") + "."
+                         if out else ""), "caveat"))
+    if rel_removed:
+        notes.append(("Related samples removed by the QC (--remove_relatives; one of each related group is kept): "
+                      + "; ".join(f"{r['sample']} ({r.get('population', '')}: {r['reason']})" for r in rel_removed)
+                      + ".", "caveat"))
+    esc = html.escape
+    cols = ["sample", "original_population", "new_population", "action", "reason"]
+    body = "".join("<tr>" + "".join(f"<td>{esc(str(r.get(c, '')))}</td>" for c in cols) + "</tr>"
+                   for r in sorted(rows, key=lambda r: (r.get("action") == "unchanged", r.get("new_population", ""))))
+    h = ("<h2>Population changes in this run</h2><p class=\"sub\">Populations of the SFS models (GADMA, ψ/TDOA, "
+         "diversity cline) after --population_refinement; every sample stays in the QC, structure and introductions "
+         "under its original region. Also in population_refinement.tsv.</p>")
+    if rows:
+        h += ("<div class=\"card scroll\"><table><thead><tr>" + "".join(f"<th>{c}</th>" for c in cols)
+              + f"</tr></thead><tbody>{body}</tbody></table></div>")
+    if rel_removed:
+        h += ("<div class=\"card\"><p>Related samples removed by the QC: "
+              + esc("; ".join(f"{r['sample']} ({r['reason']})" for r in rel_removed)) + "</p></div>")
+    for r in rel_removed:
+        rows.append({"sample": r["sample"], "original_population": r.get("population", ""), "new_population": "",
+                     "action": "removed by QC", "reason": r.get("reason", "")})
+    return rows, notes, h
+
+
 def relatedness_notes(qs, mtests):
     """Related samples kept in the analysis, linked to founder events inferred for their population."""
     groups = (qs or {}).get("related_groups") or []
@@ -1563,6 +1716,20 @@ def write_tsv(path, rows):
         w = csv.DictWriter(fh, fieldnames=cols, delimiter="\t", restval="")
         w.writeheader()
         w.writerows(rows)
+
+
+def origin_ci_cells(ci, on_edge):
+    """The two '95% CI' cells of an origin row: the bootstrap interval, or why there is none."""
+    if not ci:
+        return "", ""
+    if on_edge or ci.get("degenerate"):
+        why = ("not estimable: the optimum is on the grid edge" if on_edge else
+               "not estimable: every bootstrap optimum is the same grid point")
+        fe = ci.get("bootstrap_on_grid_edge")
+        if fe is not None:
+            why += f" ({fe:.0%} of bootstrap optima on the edge)"
+        return why, why
+    return ci.get("lat"), ci.get("lon")
 
 
 def nearest_pop(pt, coords):
@@ -1693,9 +1860,9 @@ def build_html(ctx, outdir):
         f'<figure><img src="{b64(p)}" alt="{esc(t)}"><figcaption>{esc(t)}</figcaption></figure>'
         for t, p in ctx["figs"] if p)
     rank_rows = "".join(
-        "<tr>" + "".join(f"<td>{esc(str(r[k]) if r[k] is not None else 'NA')}</td>" for k in
+        "<tr>" + "".join(f"<td>{esc(str(r.get(k)) if r.get(k) is not None else 'NA')}</td>" for k in
                          ("set_id", "rank", "newick", "model_id", "ancestral_lineage", "criterion", "delta_score",
-                          "gadma_loglik", "converged", "repeats_at_best")) + "</tr>" for r in ctx["rank_rows"])
+                          "gadma_loglik", "converged", "repeats_at_best", "status")) + "</tr>" for r in ctx["rank_rows"])
     orig_rows = "".join(
         "<tr>" + "".join(f"<td>{esc(str(v))}</td>" for v in r.values()) + "</tr>" for r in ctx["origin_rows"])
     verdict = verdict_html(ctx["verdict"])
@@ -1732,7 +1899,7 @@ Arrows: splits of the best GADMA topology per population set (ancestral demes pl
 <h2>Origin estimates</h2><div class="card scroll"><table><thead><tr>{''.join(f'<th>{esc(k)}</th>' for k in (ctx['origin_rows'][0].keys() if ctx['origin_rows'] else []))}</tr></thead><tbody>{orig_rows}</tbody></table></div>
 {ctx.get("div_html", "")}
 <h2>GADMA fits ranked (topology × model)</h2>
-<div class="card scroll"><table><thead><tr><th>set</th><th>rank</th><th>topology</th><th>model</th><th>first label (ancestral lineage)</th><th>criterion</th><th>Δ</th><th>logL (GADMA)</th><th>converged</th><th>repeats at best</th></tr></thead><tbody>{rank_rows}</tbody></table></div>
+<div class="card scroll"><table><thead><tr><th>set</th><th>rank</th><th>topology</th><th>model</th><th>first label (ancestral lineage)</th><th>criterion</th><th>Δ</th><th>logL (GADMA)</th><th>converged</th><th>repeats at best</th><th>status</th></tr></thead><tbody>{rank_rows}</tbody></table></div>
 {ctx.get("ci_html", "")}
 {ctx.get("struct_html", "")}
 {ctx.get("sens_html", "")}
@@ -1791,11 +1958,18 @@ def main():
                     help="compare split dates with this year (e.g. a known introduction date); none = no comparison")
     ap.add_argument("--map-data", default=None, help="folder of Natural Earth shapefiles in cartopy's layout "
                     "(assets/natural_earth); maps then need no internet")
+    ap.add_argument("--min-repeats-agree", type=int, default=3,
+                    help="GADMA repeats (and at least a third of them) that must reach the best log-likelihood "
+                         "before a fit is interpreted")
+    ap.add_argument("--population-refinement", default=None,
+                    help="sample table from scripts/refine_populations.py (sample, original_population, "
+                         "new_population, action, reason): reported as the population changes of this run")
     ap.add_argument("--outdir", default=".")
     ap.add_argument("--version", action="version", version=VERSION)
     a = ap.parse_args()
-    global MAP_DATA
+    global MAP_DATA, MIN_REPEATS_AGREE
     MAP_DATA = a.map_data
+    MIN_REPEATS_AGREE = max(1, a.min_repeats_agree)
     os.makedirs(a.outdir, exist_ok=True)
     coords = read_coords(a.coords)
     set_plot_frame([c[1] for c in coords.values()])
@@ -1821,7 +1995,11 @@ def main():
         cis = gci.load_ci_dir(a.ci_dir)
     rank_rows, best = rank_topologies(summaries, cis) if summaries else ([], {})
     write_tsv(os.path.join(a.outdir, "topology_ranking.tsv"), rank_rows)
-    mtests = model_tests(rank_rows, summaries)
+    # sets whose fits have not converged (repeats disagree, or no optimum) are not interpreted: their
+    # topology, model tests, founder events, split times and dates are reported as data, not as findings
+    status = set_status(rank_rows)
+    best_ok = {sid: run for sid, run in best.items() if not status.get(sid)}
+    mtests = model_tests(rank_rows, summaries, status)
     write_tsv(os.path.join(a.outdir, "model_tests.tsv"), mtests)
     psi_sum = load_json(a.psi_prefix + "_summary.json") if a.psi_prefix else None
     psi_grid = read_tsv(a.psi_prefix + "_grid.tsv") if a.psi_prefix else []
@@ -1937,29 +2115,46 @@ def main():
             origin_rows.append({"evidence": "ψ / TDOA per specimen", "latitude": round(so["latitude"], 3),
                                 "longitude": round(so["longitude"], 3),
                                 "nearest_population": nearest_pop((so["latitude"], so["longitude"]), coords_o),
-                                "95% CI lat": (sp.get("bootstrap_origin_95ci") or {}).get("lat"),
-                                "95% CI lon": (sp.get("bootstrap_origin_95ci") or {}).get("lon"),
+                                "95% CI lat": origin_ci_cells(sp.get("bootstrap_origin_95ci") or {}, so.get("on_grid_edge"))[0],
+                                "95% CI lon": origin_ci_cells(sp.get("bootstrap_origin_95ci") or {}, so.get("on_grid_edge"))[1],
                                 "fit": f"SSR={so['ssr']:.3g}"})
     if psi_o:
         ci = psi_sum.get("bootstrap_origin_95ci") or {}
+        po = psi_sum["origin"]
+        ci_lat, ci_lon = origin_ci_cells(ci, po.get("on_grid_edge"))
         origin_rows.append({"evidence": "ψ / TDOA", "latitude": round(psi_o[0], 3), "longitude": round(psi_o[1], 3),
                             "nearest_population": nearest_pop(psi_o, coords_o),
-                            "95% CI lat": ci.get("lat"), "95% CI lon": ci.get("lon"),
-                            "fit": f"SSR={psi_sum['origin']['ssr']:.3g}"})
-        if psi_sum["origin"].get("on_grid_edge"):
-            verdict.append("WARNING: the ψ/TDOA optimum lies on the edge of the search grid. The origin is only "
-                           "constrained to one side (typical when populations are sampled along a line, or the "
-                           "origin is outside the sampled range). Increase --grid_margin and treat the point "
-                           "as a direction, not a location.", kind="caveat")
+                            "95% CI lat": ci_lat, "95% CI lon": ci_lon,
+                            "fit": f"SSR={po['ssr']:.3g}", "reading": "direction only" if po.get("on_grid_edge")
+                            else "location", "grid_margin_deg": po.get("grid_margin_used", "")})
+        if po.get("on_grid_edge"):
+            verdict.append("WARNING: the ψ/TDOA optimum lies on the edge of the search grid"
+                           + (f" even after widening it {po['grid_widenings']} time(s) to a {po['grid_margin_used']:g}° "
+                              "margin" if po.get("grid_widenings") else "")
+                           + ". The origin is only constrained to one side (typical when populations are sampled "
+                           "along a line, or the origin is outside the sampled range), so the point is a direction, "
+                           "not a location, and its bootstrap interval is not reported."
+                           + ("" if po.get("grid_widenings") else " Raise --grid_margin_max to search further."),
+                           kind="caveat")
+        elif po.get("grid_widenings"):
+            verdict.append(f"The ψ/TDOA optimum lay on the edge of the first search grid; widening the margin to "
+                           f"{po['grid_margin_used']:g}° brought it inside.", kind="note")
         verdict.append(f"ψ/TDOA over {', '.join(coords_o)} places the origin of spread at "
                        f"{psi_o[0]:.2f}, {psi_o[1]:.2f} (nearest: {nearest_pop(psi_o, coords_o)}).", kind="answer")
     if div_o:
         o = div_sum["origin"]
         if o.get("on_grid_edge"):
-            verdict.append("WARNING: the diversity-cline optimum lies on the edge of the search grid, so it constrains only the direction of the origin (common with linear sampling); increase --grid_margin.", kind="caveat")
+            verdict.append("WARNING: the diversity-cline optimum lies on the edge of the search grid"
+                           + (f" even after widening it to a {o['grid_margin_used']:g}° margin"
+                              if o.get("grid_widenings") else "")
+                           + ", so it constrains only the direction of the origin (common with linear sampling).",
+                           kind="caveat")
+        dci = ((div_sum.get("origin_uncertainty") or {}).get("bootstrap_origin_95ci")) or {}
+        d_lat, d_lon = origin_ci_cells(dci, o.get("on_grid_edge"))
         origin_rows.append({"evidence": "diversity cline", "latitude": round(div_o[0], 3), "longitude": round(div_o[1], 3),
-                            "nearest_population": nearest_pop(div_o, coords_o), "95% CI lat": "", "95% CI lon": "",
-                            "fit": f"r={o['r']:.2f}, R²={o['r2']:.2f}"})
+                            "nearest_population": nearest_pop(div_o, coords_o), "95% CI lat": d_lat, "95% CI lon": d_lon,
+                            "fit": f"r={o['r']:.2f}, R²={o['r2']:.2f}", "reading": "direction only"
+                            if o.get("on_grid_edge") else "location", "grid_margin_deg": o.get("grid_margin_used", "")})
         stat_txt = (" (diversity measured as π per callable bp, which counts invariant sites)"
                     if div_sum.get("cline_statistic") == "pi_per_callable_bp" else "")
         verdict.append(f"Diversity declines with distance from {div_o[0]:.2f}, {div_o[1]:.2f} "
@@ -1988,7 +2183,13 @@ def main():
                               "to find somewhere on the grid, so treat this origin as weak evidence." if weak else ""),
                            kind="caveat" if weak else "answer")
         if psi_o:
-            verdict.append(f"The two origin estimates are {haversine(*psi_o, *div_o):.0f} km apart.", kind="answer")
+            d_km = haversine(*psi_o, *div_o)
+            both_edge = (psi_sum.get("origin") or {}).get("on_grid_edge") and o.get("on_grid_edge")
+            if both_edge and d_km < 1:
+                verdict.append("The two origin estimates fall on the same grid-edge point: that is where both "
+                               "searches stop, not independent agreement on a location.", kind="caveat")
+            else:
+                verdict.append(f"The two origin estimates are {d_km:.0f} km apart.", kind="answer")
     origin_nearest = {}
     if psi_o:
         origin_nearest["ψ/TDOA"] = nearest_pop(psi_o, coords_o)
@@ -2010,6 +2211,18 @@ def main():
             v = pb.get(r_["population"])
             r_["pi_per_callable_bp"] = f"{v:.4g}" if v is not None else ""
     for sid, run in best.items():
+        if status.get(sid):
+            # no topology, model-test, founder or origin reading until the optimum is reproduced
+            rc_ = run.get("repeat_convergence") or {}
+            gap = (cis.get(run.get("run_id") or "") or {}).get("refit", {}).get("loglik_improvement")
+            verdict.append(
+                f"{sid}: NOT INTERPRETED — " + "; ".join(status[sid]) + ". Its topology ranking, model tests, "
+                "founder sizes and split times are listed in the tables as raw fit output only, not as findings"
+                + (f" (re-optimisation moved the best fit by {gap:.0f} logL, more than many topology differences)"
+                   if gap and gap > 1 else "")
+                + f". Rerun with more repeats (--gadma_repeats, now {rc_.get('n_repeats', '?')}) or longer runs "
+                  "(--gadma_stuck_generations) until the repeats agree.", kind="caveat")
+            continue
         rr = [r for r in rank_rows if r["set_id"] == sid]
         sup = ""
         unconverged = any(r.get("converged") == "NO" for r in rr)
@@ -2084,7 +2297,7 @@ def main():
         verdict.append(f"Too few bootstrap spectra for the number of model parameters in {len(insufficient)} fit(s) "
                        "(need >= 3x the parameters): CIs there are unstable — rerun with a larger --n_bootstrap "
                        "(200 recommended for 1,2,2 models).", kind="caveat")
-    for sid, run in best.items():
+    for sid, run in best_ok.items():
         c = cis.get(run.get("run_id") or f"{run['set_id']}__{run['order_id']}")
         if c and c.get("parameters"):
             pr = [r for r in c["parameters"] if np.isfinite(r.get("ci_fold_width", np.nan))]
@@ -2118,6 +2331,11 @@ def main():
     verdict.extend(clonality_notes(clon, mtests))
     if qc and qc["summary"]:
         verdict.extend(relatedness_notes(qc["summary"], mtests), kind="caveat")
+    pc_rows, pc_notes, pc_html = population_changes(a.population_refinement, qc)
+    for n_, k_ in pc_notes:
+        verdict.append(n_, kind=k_)
+    if pc_rows:
+        write_tsv(os.path.join(a.outdir, "population_refinement.tsv"), pc_rows)
     if clon and clon.get("populations"):
         write_tsv(os.path.join(a.outdir, "clonality_rbard.tsv"),
                   [{k: v for k, v in r.items()} for r in clon["populations"]])
@@ -2125,7 +2343,11 @@ def main():
         if cf:
             figs.append(("Multilocus LD per population (r̄d between unlinked loci): clonality, selfing or substructure "
                          "above ~0.05", cf))
-    tl_rows, tl_checks = split_timeline(best, cis) if best else ([], [])
+    tl_rows = split_timeline(best, cis)[0] if best else []
+    # cross-set comparisons only between interpreted sets
+    tl_checks = split_timeline(best_ok, cis)[1] if best_ok else []
+    for r_ in tl_rows:
+        r_["interpreted"] = "yes" if not status.get(r_["set_id"]) else "no (fit not converged)"
     import datetime as _dt
     samp_year, samp_note = a.sampling_year, ""
     if not samp_year:
@@ -2140,12 +2362,23 @@ def main():
             samp_note = (f"Dates count back from {samp_year} (no collection years available); set --sampling_year "
                          "to your specimens' median collection year.")
     museum, museum_notes = load_museum_bias(a.ci_dir)
-    dating_notes = date_splits(tl_rows, a.mutation_rate, parse_range(a.mutation_rate_range), a.generation_time,
+    tl_ok = [r_ for r_ in tl_rows if r_["interpreted"] == "yes"]
+    tl_no = [r_ for r_ in tl_rows if r_["interpreted"] != "yes"]
+    dating_notes = date_splits(tl_ok, a.mutation_rate, parse_range(a.mutation_rate_range), a.generation_time,
                                parse_range(a.generation_time_range), samp_year, a.threshold_year, samp_note,
                                museum=museum)
+    # unconverged sets: dates still go into split_timeline.tsv (marked interpreted = no), but no verdict lines
+    date_splits(tl_no, a.mutation_rate, parse_range(a.mutation_rate_range), a.generation_time,
+                parse_range(a.generation_time_range), samp_year, a.threshold_year, samp_note, museum=museum)
     for n_, k_ in museum_notes:
         verdict.append(n_, kind=k_)
     verdict.extend(dating_notes)
+    if tl_no and not tl_ok:
+        verdict.append("No split is dated in this summary: no population set has a converged fit (see the NOT "
+                       "INTERPRETED lines). The raw dates are in split_timeline.tsv, marked interpreted = no.",
+                       kind="caveat")
+        if samp_note and a.mutation_rate:
+            verdict.append(samp_note, kind="note")
     write_tsv(os.path.join(a.outdir, "split_timeline.tsv"), tl_rows)
     lin_rows, lin_notes = lineage_dates(a.lineage_dir, intro, a, samp_year)
     for n_, k_ in lin_notes:
@@ -2154,21 +2387,38 @@ def main():
     write_tsv(os.path.join(a.outdir, "split_timeline_checks.tsv"), tl_checks)
     # do the sets' best topologies fit into one rooted tree (and their times into its nesting)?
     trio_rows, trio_sum, trio_order = [], {}, []
-    if len(best) > 1:
+    trio_why = ""
+    if len(best_ok) > 1:
         sets_in = []
-        for sid, run in best.items():
+        for sid, run in best_ok.items():
             rr = sorted([r for r in rank_rows if r["set_id"] == sid], key=lambda r: r["rank"])
             alt = next((r for r in rr if r["newick"] != run.get("newick") and r.get("delta_score") is not None), None)
             sets_in.append({"set_id": sid, "newick": run.get("newick", ""),
                             "support": float(alt["delta_score"]) if alt else None})
-        trio_rows, trio_sum, trio_order = tcons.check(sets_in, tl_rows)
+        trio_rows, trio_sum, trio_order = tcons.check(sets_in, tl_ok)
         if trio_sum.get("n_triplets"):
-            verdict.append("Cross-set consistency: " + trio_sum["verdict"], kind="answer")
+            verdict.append("Cross-set consistency: " + trio_sum["verdict"]
+                           + (f" (only the {len(best_ok)} of {len(best)} sets with converged fits are compared)"
+                              if len(best_ok) < len(best) else ""), kind="answer")
+        if not trio_order:
+            trio_why = ("the best topologies do not combine into one rooted tree, so there is no nesting to "
+                        "check the times against" if trio_sum.get("compatible") is False else
+                        "no pair of comparable divergence times from different sets shares a nesting in the "
+                        "combined tree")
+    elif len(best) > 1:
+        trio_why = (f"{len(best_ok)} of {len(best)} population sets have converged fits; the cross-set checks "
+                    "need at least two")
+        verdict.append("Cross-set consistency not checked: " + trio_why + ".", kind="caveat")
+    elif best:
+        trio_why = "a single population set: nothing to compare across sets"
     write_tsv(os.path.join(a.outdir, "trio_consistency.tsv"), trio_rows)
-    write_tsv(os.path.join(a.outdir, "trio_time_order.tsv"), trio_order)
-    if len({r["set_id"] for r in tl_rows}) > 1:
-        figs.append(("Divergence times of population pairs in the best fit of each set (bars: 95% CI)",
-                     fig_timeline(tl_rows, a.outdir)))
+    # an empty table says why rather than being an empty file
+    write_tsv(os.path.join(a.outdir, "trio_time_order.tsv"), trio_order or (
+        [{"younger_pair": "", "younger_set": "", "younger_time": "", "older_pair": "", "older_set": "",
+          "older_time": "", "status": "not checked: " + trio_why}] if trio_why else []))
+    if len({r["set_id"] for r in tl_ok}) > 1:
+        figs.append(("Divergence times of population pairs in the best fit of each set with a converged fit "
+                     "(bars: 95% CI)", fig_timeline(tl_ok, a.outdir)))
     for c_ in tl_checks:
         verdict.append(f"Divergence {c_['pair'].replace('|', '–')} fitted in sets {c_['sets']}: {c_['verdict']}.", kind="answer")
     abs_runs = [r for r in best.values() if r.get("units_mode") == "absolute" and r.get("genome_callable_length")]
@@ -2359,8 +2609,9 @@ def main():
         mt = [{**t, "delta": (f"{t['delta'] * 100:.1f}% of source" if t["test"] == "founder" else t["delta"])}
               for t in mtests]
         model_html = table("Model tests on the best topology (Δ = score of alternative − best; founder = "
-                           "founding size as % of source)", mt,
-                           ["set_id", "test", "best_model", "alternative", "delta", "support_for_best"], 60)
+                           "founding size as % of source, present_vs_source = present size / source size)", mt,
+                           ["set_id", "test", "best_model", "alternative", "delta", "present_vs_source", "at_bound",
+                            "support_for_best"], 60)
     ci_html = model_html
     if trio_rows:
         ci_html += ("<h3>Do the population sets agree?</h3><div class=\"card\"><p>"
@@ -2399,7 +2650,7 @@ def main():
     build_html({"figs": figs, "rank_rows": rank_rows, "origin_rows": origin_rows, "verdict": verdict,
                 "struct_html": struct_html, "ci_html": ci_html, "sens_html": sens_html,
                 "run_label": a.run_label, "div_html": div_html,
-                "qc_html": qc_html(qc),
+                "qc_html": pc_html + qc_html(qc),
                 "mapdata": mapdata}, a.outdir)
     kinds = classify_all(verdict)
     order = [k for k, _ in VERDICT_SECTIONS]
