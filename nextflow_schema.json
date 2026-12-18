@@ -687,6 +687,12 @@
                     "type": "boolean",
                     "default": false,
                     "description": "Leave samples flagged as mixed or contaminated (allele-balance check) out of every analysis of this run. Default: report them only."
+                },
+                "max_sample_missing_old": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 1,
+                    "description": "Missingness cap for specimens collected before --old_sample_year (needs collection years: --sample_years or the samplesheet's year column). Unset: --max_sample_missing applies to every sample. A sample with almost no calls (missing near 1) contributes nothing at any cap."
                 }
             }
         },

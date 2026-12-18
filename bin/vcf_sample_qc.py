@@ -327,6 +327,9 @@ def main():
     ap.add_argument("--outgroup", default=None)
     ap.add_argument("--ploidy", choices=["auto", "1", "2", "haploid", "diploid"], default="auto")
     ap.add_argument("--max-sample-missing", type=float, default=0.5)
+    ap.add_argument("--max-sample-missing-old", type=float, default=None,
+                    help="missingness cap for specimens collected before --old-year (needs --sample-years); "
+                         "default: --max-sample-missing")
     ap.add_argument("--clone-correct", action="store_true")
     ap.add_argument("--clone-threshold", type=float, default=0.005)
     ap.add_argument("--relatedness-threshold", type=float, default=0.35,
@@ -407,10 +410,24 @@ def main():
         warnings.append(f"--exclude_before {a.exclude_before}: {n_old} older specimen(s) removed"
                         + (f"; {unknown} specimen(s) with unknown year kept" if unknown else "") + ".")
 
-    # missingness filter
+    # missingness filter; old specimens may have their own, looser cap (--max-sample-missing-old)
+    old_cap = a.max_sample_missing_old if a.max_sample_missing_old is not None else a.max_sample_missing
+    n_kept_by_old_cap = []
     for s in names:
-        if rows[s]["status"] == "keep" and miss[s] > a.max_sample_missing:
-            rows[s]["status"], rows[s]["reason"] = "removed", f"missing {miss[s]:.2f} > {a.max_sample_missing}"
+        y = yrs.get(s)
+        is_old = y is not None and y < a.old_year and pm.get(s) != a.outgroup
+        cap = old_cap if is_old else a.max_sample_missing
+        if rows[s]["status"] == "keep" and miss[s] > cap:
+            rows[s]["status"], rows[s]["reason"] = "removed", f"missing {miss[s]:.2f} > {cap}" + (
+                " (old-specimen cap)" if is_old and cap != a.max_sample_missing else "")
+        elif rows[s]["status"] == "keep" and is_old and miss[s] > a.max_sample_missing:
+            n_kept_by_old_cap.append(s)
+    if n_kept_by_old_cap:
+        warnings.append(f"{len(n_kept_by_old_cap)} specimen(s) collected before {a.old_year} kept under the old-specimen "
+                        f"missingness cap ({old_cap}; others: {a.max_sample_missing}): "
+                        + ", ".join(f"{s} ({miss[s]:.2f} missing)" for s in n_kept_by_old_cap)
+                        + ". They add few genotypes each; the old-specimen sensitivity analysis shows whether "
+                          "the results depend on them.")
 
     idx = {s: i for i, s in enumerate(names)}
     cand = [s for s in names if rows[s]["status"] == "keep" and pm.get(s) != a.outgroup]
@@ -515,8 +532,8 @@ def main():
         warnings.append(f"{len(old_removed)} of {len(old)} specimen(s) collected before {a.old_year} removed by the "
                         "sample QC: " + ", ".join(f"{s} ({rows[s]['reason']})" for s in old_removed[:8])
                         + ("…" if len(old_removed) > 8 else "")
-                        + ". Old specimens carry the temporal signal; for missingness, consider a higher "
-                          "--max_sample_missing or more sequencing of these samples.")
+                        + ". Old specimens carry the temporal signal; for missingness, consider a looser cap for old "
+                          "specimens only (--max_sample_missing_old) or more sequencing of these samples.")
 
     counts = defaultdict(int)
     for s in ing_keep:

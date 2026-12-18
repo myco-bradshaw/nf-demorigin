@@ -183,7 +183,7 @@ This gives the genome-wide **callable length** for absolute units. With `--input
 
 **2. Sample QC** (`VCF_SAMPLE_QC`):
 - **Popmap check.** VCF samples missing from the popmap are dropped and reported; popmap samples missing from the VCF are listed.
-- **Missingness.** Samples above `--max_sample_missing 0.5` are removed.
+- **Missingness.** Samples above `--max_sample_missing 0.5` are removed. Old specimens (collected before `--old_sample_year`, from `--sample_years` or the samplesheet) can get a looser cap with `--max_sample_missing_old` (say 0.9), so the few that carry the temporal signal are not lost to missingness alone. Samples kept that way are listed in the QC warnings, and the old-specimen sensitivity analysis shows whether results depend on them. A sample with almost no calls (missing near 1) adds nothing at any cap.
 - **Clone correction.** Pairwise distances are computed on 20,000 random SNPs. Samples within `--clone_threshold 0.005` are grouped into multilocus genotypes, and the one with the least missing data is kept.
   - Distances use **transversions only** when there are ≥ 2,000 of them, so C→T damage in a museum specimen does not separate it from its modern clone.
   - When a low-coverage pair shares fewer than 500 sites in the subsample, it is re-scored on all sites. Pairs still under 500 shared sites are listed as unresolved (`clone_pairs_unresolved`), not silently passed.
@@ -743,6 +743,7 @@ PopA,42.36,-71.06
 | `--sample_ploidy` | – | `sample,ploidy` table marking haploid samples among diploid ones (reads route: samplesheet `ploidy` column) |
 | `--skip_qc` | false | true only if the VCF is already filtered |
 | `--max_sample_missing`, `--clone_threshold` | 0.5, 0.005 | sample QC; see above |
+| `--max_sample_missing_old` | – | looser missingness cap for specimens collected before `--old_sample_year` |
 | `--relatedness_threshold`, `--remove_relatives` | 0.35, false | flag (and optionally thin) related samples within populations; see above |
 | `--museum_bias_refit` | times | `MUSEUM_BIAS` refits the times only, or `all` parameters |
 | `--thin_window` | `10kb` | LD-thinned SNP set for ADMIXTURE, PCA, TreeMix and clonality. The SFS uses every SNP, so GADMA is told the SNPs are linked and ranks its models by CLAIC from the block-bootstrap spectra (`--linked_snps` overrides). With `--thin_all` the thinned set goes into the SFS too, and GADMA treats it as unlinked (AIC). Topology ranking uses the Godambe CLAIC either way when fits converge |

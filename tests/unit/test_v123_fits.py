@@ -155,3 +155,40 @@ def test_cline_per_bp_for_refined_populations(tmp_path):
     s = json.load(open(f"{out}_summary.json"))
     assert s["cline_statistic"] == "pi_per_callable_bp" and s.get("cline_statistic_note")
     assert all(np.isfinite(v["pi_per_callable_bp"]) for v in s["per_pop"].values())
+
+
+def test_old_specimens_get_their_own_missingness_cap(tmp_path):
+    """--max-sample-missing-old: old specimens above the general cap are kept (and listed), others are not."""
+    import gzip
+    T = os.path.join(ROOT, "tests", "data")
+    # bcftools stats -s - (PSC lines) written from the VCF: hom-ref, hom-alt, het and missing per sample
+    names, cnt = None, None
+    with gzip.open(os.path.join(T, "raw.vcf.gz"), "rt") as fh:
+        for line in fh:
+            if line.startswith("#CHROM"):
+                names = line.rstrip("\n").split("\t")[9:]
+                cnt = {s: [0, 0, 0, 0] for s in names}
+            elif not line.startswith("#"):
+                for s, g in zip(names, line.rstrip("\n").split("\t")[9:]):
+                    gt = g.split(":")[0].replace("|", "/")
+                    k = 3 if "." in gt else 0 if gt == "0/0" else 1 if gt in ("1/1",) else 2
+                    cnt[s][k] += 1
+    stats = tmp_path / "stats.txt"
+    stats.write_text("".join(f"PSC\t0\t{s}\t{c[0]}\t{c[1]}\t{c[2]}\t0\t0\t0\t10.0\t0\t0\t0\t{c[3]}\n"
+                             for s, c in cnt.items()))
+    # P2_29 misses ~70% of its genotypes: removed at the general cap 0.5, kept when old with a 0.9 cap
+    def run(old_year_of_p2, extra):
+        yrs = tmp_path / f"years{old_year_of_p2}.csv"
+        yrs.write_text("sample,year\n" + "".join(f"{s},{old_year_of_p2 if s == 'P2_29' else 2000}\n" for s in names))
+        out = tmp_path / f"qc{old_year_of_p2}"
+        r = subprocess.run([sys.executable, os.path.join(BIN, "vcf_sample_qc.py"), "--vcf",
+                            os.path.join(T, "raw.vcf.gz"), "--popmap", os.path.join(T, "popmap.txt"), "--stats", stats,
+                            "--outgroup", "OUT", "--sample-years", yrs, "--max-sample-missing", "0.5", *extra,
+                            "--outdir", out], capture_output=True, text=True)
+        assert r.returncode == 0, r.stderr[-2000:]
+        import csv
+        return {x["sample"]: x for x in csv.DictReader(open(out / "sample_qc.tsv"), delimiter="\t")}
+    assert cnt["P2_29"][3] > 0
+    assert run(1900, [])["P2_29"]["status"] == "removed"                                  # no old cap
+    assert run(1900, ["--max-sample-missing-old", "0.9"])["P2_29"]["status"] != "removed"  # old: looser cap
+    assert run(2000, ["--max-sample-missing-old", "0.9"])["P2_29"]["status"] == "removed"  # not old: general cap
