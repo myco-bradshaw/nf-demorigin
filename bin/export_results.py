@@ -130,6 +130,8 @@ SHEET_DOCS = {
                          {"ancestral_lineage": "first GADMA label = first-diverging lineage",
                           "claic": "shown only where valid (converged fit, positive Godambe penalty)",
                           "n_parameters": "parameters of the model; n_parameters_estimable: those not at a constraint",
+                          "model_shape": "size dynamics of each deme's epochs and the migration rates: why fits of one "
+                                         "structure have different parameter counts",
                           "repeats_agree": "enough GADMA repeats reach the best log-likelihood",
                           "loglik_recomputed": "log-likelihood of the best model recomputed with moments",
                           "delta_loglik": "difference from the best topology in the set"}),
@@ -163,7 +165,13 @@ SHEET_DOCS = {
                                   "(one --sequence_length; not comparable)",
                     "effective_sequence_length": "callable length x sfs_site_fraction passed to GADMA"}),
     "Goodness_of_fit": ("How well each set's best model reproduces the SFS: Anscombe residuals (good: <= 1% of cells "
-                        "beyond +-3; poor: > 5%) and observed/expected singletons per population.", {}),
+                        "beyond +-3; poor: > 5%) and observed/expected singletons per population; residuals by "
+                        "region of the spectrum and the polarization check.",
+                        {"misfit_pattern": "region where the model misses most, and its usual cause",
+                         "<region>_mean_residual": "> 0: more SNPs observed than the model expects",
+                         "p_misid_post_hoc": "share of misassigned ancestral alleles, demography held at its fit",
+                         "polarization_signal": "strong: folding removes most of the misfit, or a sizeable share "
+                                                "improves the fit clearly"}),
     "Repeat_parameters": ("Among GADMA repeats that reach the best likelihood: each reported quantity per repeat and "
                           "its fold range (max/min). > 1.25 for a time or size = likelihood ridge.", {}),
     "Introductions": ("Separate lineages per region on the sample tree (neighbour joining on allele-sharing distance, "

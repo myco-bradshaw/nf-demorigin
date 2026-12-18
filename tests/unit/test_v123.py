@@ -113,10 +113,10 @@ def test_report_lists_population_changes(tmp_path):
 def test_status_needs_repeats_and_optimum():
     import make_report as mr
     mr.MIN_REPEATS_AGREE = 3
-    ok = {"repeat_convergence": {"n_repeats": 10, "n_at_best": 4}}
+    ok = {"repeat_convergence": {"n_repeats": 30, "n_at_best": 3}}
     assert mr.run_status(ok, {"convergence": {"converged": True}}) == []
-    few = {"repeat_convergence": {"n_repeats": 10, "n_at_best": 3}}          # need max(3, ceil(10/3)) = 4
-    assert mr.run_status(few, {}) and "need 4" in mr.run_status(few, {})[0]
+    few = {"repeat_convergence": {"n_repeats": 10, "n_at_best": 2}}
+    assert mr.run_status(few, {}) and "need 3" in mr.run_status(few, {})[0]
     assert mr.run_status(ok, {"convergence": {"converged": False}})          # Godambe: not at an optimum
     # re-optimisation that reached an optimum (Godambe CIs at the re-optimised point) counts as converged
     assert mr.run_status(ok, {"convergence": {"converged": False}, "refit": {"method": "Godambe (re-optimised)"}}) == []

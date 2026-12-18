@@ -250,7 +250,14 @@ workflow DEMORIGIN {
     ch_psi = channel.value([])
     ch_div = channel.value([])
     if (!params.skip_origin && !params.pilot) {
-        ORIGIN_INFERENCE ( PREPARE_DATA.out.vcf, ch_popmap_model, ch_coords, ch_per_bp )
+        // refined populations -> their original regions: the cline divides each one's diversity by its region's
+        // callable length (callable bp are counted per original population)
+        def pop_region = refine ? sample_pop.collect { sp -> [refine.containsKey(sp[0]) ? refine[sp[0]] : sp[1], sp[1]] }
+                                            .findAll { it[0] }.unique() : []
+        ch_pop_region = pop_region
+            ? channel.of(pop_region.collect { "${it[0]}\t${it[1]}" }.join('\n') + '\n').collectFile(name: 'pop_region.tsv').first()
+            : channel.value([])
+        ORIGIN_INFERENCE ( PREPARE_DATA.out.vcf, ch_popmap_model, ch_coords, ch_per_bp, ch_pop_region )
         ch_psi      = ORIGIN_INFERENCE.out.psi.ifEmpty([])
         ch_div      = ORIGIN_INFERENCE.out.diversity.ifEmpty([])
         ch_versions = ch_versions.mix(ORIGIN_INFERENCE.out.versions)

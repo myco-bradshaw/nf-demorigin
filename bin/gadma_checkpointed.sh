@@ -126,6 +126,7 @@ if [ -n "$ck" ]; then
     fi
     rm -rf "$ck/gadma" "$ck/gadma.tmp" "$ck/gadma.old" "$ck/history" "$ck/fingerprint" "$ck/runtime_seconds" "$ck/n_resumes"
     if [ "$keep_finished" = "true" ]; then
+        mkdir -p "$ck"      # a fit shorter than one checkpoint interval never created it
         rm -rf "$ck/finished.tmp"
         if cp -r "$out" "$ck/finished.tmp" 2>/dev/null; then
             rm -rf "$ck/finished"

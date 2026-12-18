@@ -42,6 +42,30 @@ def find_best_yaml(d, criterion):
 ANSI = re.compile(r"\x1b\[[0-9;]*m")
 
 
+def misid_fitted(path):
+    """True when the GADMA fit has an ancestral-misidentification parameter (p_misid).
+
+    GADMA 2.0.3 accepts 'Ancestral state misid error: True' but does not add the parameter to the
+    structure models this pipeline fits (StructureDemographicModel never creates p_misid), so those fits
+    use the unfolded spectrum without one. Every step that compares the model with the data must then use
+    the unfolded spectrum too; folding it, as if misidentification had been fitted, puts them on another
+    likelihood surface than the one GADMA optimised. Looks for p_misid in the model code and GADMA.log of
+    a GADMA output folder (or in one file)."""
+    if not path:
+        return False
+    if os.path.isfile(path):
+        files = [path]
+    else:
+        files = (glob.glob(os.path.join(path, "*_code.py")) + glob.glob(os.path.join(path, "GADMA.log")))
+    for f in files:
+        try:
+            if "p_misid" in open(f, errors="replace").read():
+                return True
+        except OSError:
+            continue
+    return False
+
+
 def _last_table(txt, heading):
     """Rows of the last 'All best by ... models' table: (run, loglik, score)."""
     i = txt.rfind(heading)
@@ -487,6 +511,109 @@ def recompute_ll(g, fs_path, pops, fold=False):
         return None, f"{type(e).__name__}: {e}", None
 
 
+# Regions of a (joint) SFS, by the cells' derived (or, folded, minor) allele counts. Where a model misses
+# points to the cause: rare-variant cells to genotyping error, damage or recent size change; near-fixed
+# derived cells to misassigned ancestral alleles; shared intermediate cells to hidden structure, pooled
+# lineages or gene flow the model lacks.
+REGIONS = ("singletons", "private", "shared low-frequency", "shared intermediate", "high-frequency derived")
+
+
+def cell_regions(shape, folded):
+    """Region label of every cell of a spectrum of this shape (arrays of sample size + 1 per population)."""
+    ns = [n - 1 for n in shape]
+    N = sum(ns)
+    lab = np.empty(shape, dtype=object)
+    for idx in np.ndindex(*shape):
+        c = sum(idx)
+        f = c / N if N else 0
+        npop = sum(1 for i in idx if i > 0)
+        if c == 1:
+            r = "singletons"
+        elif not folded and f >= 0.8:
+            r = "high-frequency derived"
+        elif npop <= 1:
+            r = "private"
+        elif f <= 0.2:
+            r = "shared low-frequency"
+        else:
+            r = "shared intermediate"
+        lab[idx] = r
+    return lab
+
+
+def region_residuals(resid, folded):
+    """Per region: cells, share with |residual| > 3, and mean residual (> 0: more SNPs observed than the
+    model expects). moments' Anscombe residuals are model minus data, so the sign is turned round here."""
+    arr = -np.ma.filled(np.ma.masked_invalid(np.ma.asarray(resid)).astype(float), np.nan)
+    lab = cell_regions(arr.shape, folded)
+    out = {}
+    for r in REGIONS:
+        v = arr[(lab == r) & np.isfinite(arr)]
+        if v.size:
+            out[r] = {"cells": int(v.size), "fraction_abs_gt3": float(np.mean(np.abs(v) > 3)),
+                      "mean_residual": float(np.mean(v))}
+    return out
+
+
+def misfit_pattern(regions, folded):
+    """One line naming where the model misses most and what that usually means."""
+    bad = sorted(((v["fraction_abs_gt3"], r, v["mean_residual"]) for r, v in regions.items()
+                  if v["cells"] >= 3), reverse=True)
+    if not bad or bad[0][0] <= 0.05:
+        return "no region stands out"
+    f, r, m = bad[0]
+    side = "more SNPs than the model expects" if m > 0 else "fewer SNPs than the model expects"
+    why = {"singletons": "genotyping error or DNA damage (excess) or a recent size change the model lacks",
+           "private": "drift or a bottleneck in one population the model does not capture, or samples that "
+                      "belong to another population",
+           "shared low-frequency": "recent gene flow, or structure within the pooled populations",
+           "shared intermediate": "hidden structure: pooled lineages, admixture or gene flow the model lacks",
+           "high-frequency derived": "misassigned ancestral alleles (polarization error)" if m > 0 else
+                                     "a model that drifts too many alleles to high frequency"}[r]
+    return (f"{r}: {f:.0%} of its cells off by > 3, {side} — usually {why}"
+            + ("" if not folded else " (folded spectrum: polarization cannot be judged)"))
+
+
+def polarization_check(model, data):
+    """Ancestral-allele polarization of an unfolded fit. A share p of misassigned ancestral states mixes
+    the spectrum with its mirror image, (1 - p) x model + p x reversed model; p is estimated here with the
+    demography held at its fitted values (GADMA 2.0.3 does not fit it for structure models). Reports p, the
+    log-likelihood gain, and the misfit left after folding (which removes polarization altogether)."""
+    import moments
+    from scipy.optimize import minimize_scalar
+    if data.folded:
+        return {"checked": False, "reason": "the spectrum is folded"}
+    rev = moments.Numerics.reverse_array(model)
+
+    def nll(p):
+        m = (1 - p) * model + p * rev
+        return -float(moments.Inference.ll_multinom(m, data))
+    ll0 = -nll(0.0)
+    opt = minimize_scalar(nll, bounds=(0.0, 0.5), method="bounded", options={"xatol": 1e-5})
+    p_hat, ll1 = float(opt.x), -float(opt.fun)
+    if ll1 < ll0:
+        p_hat, ll1 = 0.0, ll0
+
+    def f_gt3(m, d):
+        rr = moments.Inference.Anscombe_Poisson_residual(moments.Inference.optimally_scaled_sfs(m, d), d)
+        r = np.ma.compressed(np.ma.masked_invalid(rr))
+        r = r[np.isfinite(r)]
+        return float(np.mean(np.abs(r) > 3)) if r.size else None
+    unf = f_gt3(model, data)
+    fol = f_gt3(model.fold(), data.fold())
+    mis = f_gt3((1 - p_hat) * model + p_hat * rev, data)
+    gain = ll1 - ll0
+    strong = (p_hat >= 0.02 and gain > max(10.0, 0.005 * abs(ll0))) or (unf and fol is not None and fol < 0.5 * unf)
+    weak = p_hat >= 0.005 and gain > 1.0
+    return {"checked": True, "p_misid": p_hat, "loglik_gain": gain,
+            "fraction_abs_gt3_unfolded": unf, "fraction_abs_gt3_folded": fol, "fraction_abs_gt3_with_misid": mis,
+            "signal": "strong" if strong else "weak" if weak else "none",
+            "note": ("folding removes most of the misfit, or a sizeable misassigned share improves the fit: "
+                     "ancestral alleles are probably misassigned for part of the SNPs" if strong else
+                     "a small misassigned share improves the fit slightly" if weak else
+                     "no sign that misassigned ancestral alleles cause the misfit")}
+
+
 def goodness_of_fit(model, data, pops, out_prefix):
     """Anscombe residuals of the data against the optimally scaled model SFS, summary statistics, and
     two figures: observed vs expected marginal SFS per population (easy to read), and moments'
@@ -502,7 +629,17 @@ def goodness_of_fit(model, data, pops, out_prefix):
     stats = {"n_cells": int(r.size),
              "rms_residual": float(np.sqrt(np.mean(r ** 2))) if r.size else None,
              "max_abs_residual": float(np.max(np.abs(r))) if r.size else None,
-             "fraction_abs_gt3": float(np.mean(np.abs(r) > 3)) if r.size else None}
+             "fraction_abs_gt3": float(np.mean(np.abs(r) > 3)) if r.size else None,
+             "spectrum": "folded" if data.folded else "unfolded"}
+    try:
+        stats["regions"] = region_residuals(resid, bool(data.folded))
+        stats["misfit_pattern"] = misfit_pattern(stats["regions"], bool(data.folded))
+    except Exception as e:  # diagnostics never stop the summary
+        stats["regions_error"] = f"{type(e).__name__}: {e}"
+    try:
+        stats["polarization"] = polarization_check(model, data)
+    except Exception as e:
+        stats["polarization"] = {"checked": False, "reason": f"{type(e).__name__}: {e}"}
     # marginal 1D spectra: where in the frequency spectrum does the model miss?
     k = len(pops)
     fig, axes = plt.subplots(1, k, figsize=(3.2 * k, 3.0), squeeze=False)
@@ -599,6 +736,8 @@ def main():
         if len(f) >= 13:   # share of SNPs kept by site-quality filters, and whether it scaled L
             res["site_quality_snp_survival"] = float(f[11])
             res["site_quality_scaling_applied"] = f[12] == "1"
+        if len(f) >= 14:   # GADMA batches run until the repeats agree (gadma_batches.py)
+            res["gadma_repeat_batches"] = int(f[13])
     res["units_mode"] = mode
     try:
         tr = repeat_traces(a.gadma_dir, tol=max(1.0, REPEAT_TOL * abs(res.get("logLL_model_loglik") or 0)))
@@ -631,6 +770,11 @@ def main():
     res["scaled_units"] = mode == "relative"
     res["newick"] = graph_to_newick(g, set(extant))
     res["demes"], res["splits"], res["migrations"] = summarise_graph(g, set(extant))
+    # misid requested (--misid) but not in the fit (GADMA 2.0.3): compare on the unfolded spectrum
+    res["ancestral_misid_requested"] = bool(a.misid)
+    res["ancestral_misid_fitted"] = misid_fitted(a.gadma_dir)
+    a.misid = a.misid and res["ancestral_misid_fitted"]
+    res["ancestral_misid"] = a.misid
     ll, err, md = recompute_ll(g, a.fs, [p for p in pops if p in extant], fold=a.misid)
     if md is not None:
         try:

@@ -407,7 +407,8 @@ def main():
     ap.add_argument("--bootstrap-dir", required=True)
     ap.add_argument("--pops", required=True, help="comma-separated sampled demes, in SFS order")
     ap.add_argument("--fold", action="store_true",
-                    help="fold data, bootstraps and model (use when GADMA estimated ancestral misidentification)")
+                    help="fold data, bootstraps and model when the fit has an ancestral-misidentification parameter "
+                         "(checked in the model code; GADMA 2.0.3 structure models have none, so nothing is folded)")
     ap.add_argument("--eps", type=float, default=0.01, help="step in log-parameter space")
     ap.add_argument("--cpus", type=int, default=1, help="parallel model evaluations")
     ap.add_argument("--out", required=True)
@@ -420,7 +421,13 @@ def main():
         write_outputs(a.out, res, [])
         print(res["error"], file=sys.stderr)
         return
-    g, data, boots = load(demes_path, a.fs, a.bootstrap_dir, a.fold)
+    # fold only when the fit has a misidentification parameter (not the case with GADMA 2.0.3's structure
+    # models): otherwise the curvature and gradient would be those of another likelihood than GADMA optimised
+    sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
+    import summarize_gadma as sg
+    misid_in_fit = sg.misid_fitted(a.gadma_dir or os.path.dirname(demes_path))
+    fold = bool(a.fold and misid_in_fit)
+    g, data, boots = load(demes_path, a.fs, a.bootstrap_dir, fold)
     pops = a.pops.split(",")
     ns = [n - 1 for n in data.shape]
     d0 = g.asdict()
@@ -428,7 +435,8 @@ def main():
     u0 = np.log([p["value"] for p in params])
     res = {"version": VERSION, "n_bootstrap": len(boots), "method": "Godambe (Coffman et al. 2016)",
            "time_units": g.time_units, "fixed_reference": "ancestral (root) size",
-           "folded_for_ci": bool(a.fold or data.folded), "demes_source": os.path.basename(demes_path)}
+           "folded_for_ci": bool(fold or data.folded), "ancestral_misid_requested": bool(a.fold),
+           "ancestral_misid_fitted": misid_in_fit, "demes_source": os.path.basename(demes_path)}
     ev = Evaluator(d0, params, pops, ns, data.folded, a.cpus)
     try:
         r, rows = godambe(ev, params, u0, data, boots, a.eps)

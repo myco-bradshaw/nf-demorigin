@@ -183,6 +183,10 @@ def rank_topologies(summaries, cis=None):
                 # constraint is dropped from the second count; it is not a smaller model)
                 "n_parameters": (n_est + len(c.get("dropped") or [])) if n_est is not None else None,
                 "n_parameters_estimable": n_est,
+                # why fits of one structure differ in parameter count: GADMA picks each epoch's size dynamics
+                # (constant: 1 size; linear / exponential: 2), and a migration rate estimated as 0 is not in
+                # the exported model at all
+                "model_shape": model_shape(r),
                 "converged": "" if conv is None else ("yes" if conv else "NO"),
                 "repeats_at_best": f"{rc.get('n_at_best', rc.get('n_within_1pct'))}/{rc['n_repeats']}" if rc else "",
                 "repeats_agree": "" if not (rc and rc.get("n_repeats")) else
@@ -195,20 +199,36 @@ def rank_topologies(summaries, cis=None):
     return rows, best
 
 
-# A fit is interpreted only once its optimum is reproduced: at least this many GADMA repeats (and at least a
-# third of them) reach the best log-likelihood. Set from --min-repeats-agree.
+def model_shape(run):
+    """Size dynamics of every epoch and the migration rates of a fit, e.g.
+    'ancestral constant; P0 linear+linear; P1 constant | 2 migration rates'."""
+    demes_ = run.get("demes") or []
+    if not demes_:
+        return ""
+    parts = []
+    for d in demes_:
+        fns = [ep.get("size_function", "constant") for ep in d.get("epochs") or []]
+        parts.append(f"{d['name']} {'+'.join(fns) if fns else '?'}")
+    mig = [m for m in run.get("migrations") or [] if (m.get("rate") or 0) > 0]
+    pul = [m for m in run.get("migrations") or [] if m.get("pulse_proportion")]
+    return "; ".join(parts) + f" | {len(mig)} migration rate(s)" + (f", {len(pul)} pulse(s)" if pul else "")
+
+
+# A fit is interpreted only once its optimum is reproduced: at least this many independent GADMA repeats
+# reach the best log-likelihood. Set from --min-repeats-agree. (A count, not a share: the GADMA module adds
+# batches of repeats until it is met, and a share would rise with every batch.)
 MIN_REPEATS_AGREE = 3
 
 
 def repeats_needed(n):
-    """Repeats that must reach the best log-likelihood out of n."""
-    return min(n, max(MIN_REPEATS_AGREE, -(-n // 3)))
+    """Repeats that must reach the best log-likelihood (n repeats were run)."""
+    return MIN_REPEATS_AGREE
 
 
 def run_status(run, c=None):
     """Why a GADMA fit cannot be interpreted yet; [] when it can.
 
-    * the optimum is not reproduced: fewer than repeats_needed(n) repeats reach the best log-likelihood
+    * the optimum is not reproduced: fewer than --min-repeats-agree repeats reach the best log-likelihood
       (within the tolerance of summarize_gadma), or GADMA ran a single repeat, which cannot show it;
     * the Godambe check says the reported best model is not at a likelihood optimum, and no re-optimisation
       reached one (a refit whose CIs are Godambe at the re-optimised point counts as converged)."""
@@ -267,14 +287,17 @@ FOUNDER_GROWTH = 1.5   # later / founding size needed to call a small founding s
 FOUNDER_BOUND_HI, FOUNDER_BOUND_LO = 99.0, 0.0105   # founding size / source at GADMA's size bounds (100, 0.01)
 
 
-def model_tests(rank_rows, summaries, status=None):
+def model_tests(rank_rows, summaries, status=None, cis=None):
     """Structured comparisons within each set, holding the topology fixed at the best one:
     each alternative structure / migration setting vs the best fit, plus whether the
     preferred topology is the same under every model.
 
     status ({set_id: [reasons]}, from set_status): a set with reasons is not interpreted, so its
-    support_for_best reads 'unresolved' instead of a strength."""
+    support_for_best reads 'unresolved' instead of a strength.
+    cis ({run_id: CI dict}): founder rows take the adjusted likelihood-ratio test of GADMA_CI_REFIT
+    (refit 'founder_tests'), which compares the fit with one holding the population at one size since the split."""
     status = status or {}
+    cis = cis or {}
     out = []
     by_set = {}
     for r in rank_rows:
@@ -310,10 +333,11 @@ def model_tests(rank_rows, summaries, status=None):
                             "best_model": mid, "alternative": sub[1]["newick"],
                             "delta": sub[1]["delta_score"] - sub[0]["delta_score"],
                             "support_for_best": support(sub[1]["delta_score"] - sub[0]["delta_score"])})
-        # founder events in the best fit. No model test is run here: a founding size is a parameter value,
-        # and only a fit without the size change (a size-change test) says whether the data need it.
+        # founder events in the best fit. A founding size is a parameter value; whether the data need the size
+        # change comes from the founder test (adjusted LRT against a constant-size fit, GADMA_CI_REFIT)
         sb = summ.get(b["run_id"]) or {}
         has_size_test = any(t["set_id"] == sid and t["test"] == "size-change test" for t in out)
+        ftests = {f["deme"]: f for f in ((cis.get(b["run_id"]) or {}).get("refit") or {}).get("founder_tests") or []}
         for sp in sb.get("splits", []):
             if sp.get("founder_ratio") is not None and sp["child"] in sb.get("population_order", []) + [
                     d["name"] for d in sb.get("demes", []) if not d["extant"]]:
@@ -332,11 +356,28 @@ def model_tests(rank_rows, summaries, status=None):
                             # founding small and growing at least 1.5-fold afterwards (None: older summaries)
                             "grew": None if gr is None else gr >= FOUNDER_GROWTH,
                             "at_bound": bound,
-                            "support_for_best": ("unresolved (fits not converged / repeats disagree)" if unresolved
-                                                 else "see the size-change test" if has_size_test
-                                                 else "untested: fit a model without the size change "
-                                                      "(--model_structures) to test it")})
+                            "lrt_D_adjusted": (ftests.get(sp["child"]) or {}).get("D_adjusted"),
+                            "lrt_p": (ftests.get(sp["child"]) or {}).get("p_value"),
+                            "support_for_best": founder_support(ftests.get(sp["child"]), unresolved, has_size_test,
+                                                                gr)})
     return out
+
+
+def founder_support(ft, unresolved, has_size_test, growth):
+    """support_for_best of a founder row."""
+    if unresolved:
+        return "unresolved (fits not converged / repeats disagree)"
+    if ft and ft.get("p_value") is not None:
+        p = ft["p_value"]
+        return (f"size change supported (adjusted LRT p = {p:.2g})" if p < 0.05 else
+                f"not supported (adjusted LRT p = {p:.2g}): one size since the split fits as well")
+    if ft and ft.get("error"):
+        return f"test failed: {ft['error']}"
+    if growth is not None and abs(growth - 1) < 1e-6:
+        return "no size change in this model (constant size after the split)"
+    if has_size_test:
+        return "see the size-change test"
+    return "untested: run the CI refit step (--ci_refit) for the founder test"
 
 
 def place_demes(run, coords, origin):
@@ -1392,8 +1433,16 @@ def fig_traces(run, outdir):
 
 
 def fit_quality(best):
-    """Goodness of fit of the best model of each set, from the Anscombe residuals."""
+    """Goodness of fit of the best model of each set, from the Anscombe residuals: overall, by region of
+    the spectrum (where the model misses), and the polarization check (summarize_gadma.py)."""
     rows, notes = [], []
+    req = [r for r in best.values() if r.get("ancestral_misid_requested") and not r.get("ancestral_misid_fitted")]
+    if req:
+        notes.append("Ancestral misidentification was requested (--ancestral_misid) but the GADMA fits have no "
+                     "misidentification parameter: GADMA 2.0.3 ignores the setting for the structure models used "
+                     "here. Fits, residuals, CIs and refits therefore all use the unfolded spectrum (earlier "
+                     "versions folded it in the steps after GADMA, comparing the model with data it was not fitted "
+                     "to). The polarization check in goodness_of_fit.tsv estimates the misassigned share afterwards.")
     for sid, run in best.items():
         g = run.get("goodness_of_fit")
         if not g:
@@ -1404,9 +1453,29 @@ def fit_quality(best):
         row = {"set_id": sid, "topology": run.get("newick", ""), "model_id": run.get("model_id", ""),
                "cells": g.get("n_cells"), "rms_residual": g.get("rms_residual"),
                "max_abs_residual": g.get("max_abs_residual"), "fraction_abs_residual_gt3": f3, "fit": lvl}
+        row["spectrum"] = g.get("spectrum", "")
+        row["misfit_pattern"] = g.get("misfit_pattern", "")
+        for reg, v in (g.get("regions") or {}).items():
+            k = reg.replace(" ", "_").replace("-", "_")
+            row[f"{k}_fraction_gt3"] = v.get("fraction_abs_gt3")
+            row[f"{k}_mean_residual"] = v.get("mean_residual")
+        pol = g.get("polarization") or {}
+        if pol.get("checked"):
+            row.update({"p_misid_post_hoc": pol.get("p_misid"), "misid_loglik_gain": pol.get("loglik_gain"),
+                        "fraction_gt3_folded": pol.get("fraction_abs_gt3_folded"),
+                        "fraction_gt3_with_misid": pol.get("fraction_abs_gt3_with_misid"),
+                        "polarization_signal": pol.get("signal")})
         for p, m in (g.get("marginal") or {}).items():
             row[f"{p}_singletons_obs_over_exp"] = m.get("singleton_obs_over_exp")
         rows.append(row)
+        if g.get("misfit_pattern") and lvl in ("poor", "moderate"):
+            notes.append(f"{sid}: where the model misses — {g['misfit_pattern']} (goodness_of_fit.tsv, by region).")
+        if pol.get("signal") == "strong":
+            notes.append(f"{sid}: polarization — {pol['note']}: about {pol['p_misid']:.1%} of SNPs look misassigned "
+                         f"(logL gain {pol['loglik_gain']:.0f}); |residual| > 3 in "
+                         f"{pol['fraction_abs_gt3_unfolded']:.0%} of cells unfolded, "
+                         f"{pol['fraction_abs_gt3_folded']:.0%} folded. Check the outgroup polarization "
+                         "(Ancestral_alleles sheet) or fit the folded spectrum (--ancestral none).")
         if lvl == "poor":
             notes.append(f"{sid}: the best model fits the SFS poorly ({f3 * 100:.0f}% of cells have |residual| > 3; "
                          "expected < 1% for a good fit, a few % with linked SNPs). Every candidate is then wrong in "
@@ -1959,8 +2028,7 @@ def main():
     ap.add_argument("--map-data", default=None, help="folder of Natural Earth shapefiles in cartopy's layout "
                     "(assets/natural_earth); maps then need no internet")
     ap.add_argument("--min-repeats-agree", type=int, default=3,
-                    help="GADMA repeats (and at least a third of them) that must reach the best log-likelihood "
-                         "before a fit is interpreted")
+                    help="GADMA repeats that must reach the best log-likelihood before a fit is interpreted")
     ap.add_argument("--population-refinement", default=None,
                     help="sample table from scripts/refine_populations.py (sample, original_population, "
                          "new_population, action, reason): reported as the population changes of this run")
@@ -1999,7 +2067,7 @@ def main():
     # topology, model tests, founder events, split times and dates are reported as data, not as findings
     status = set_status(rank_rows)
     best_ok = {sid: run for sid, run in best.items() if not status.get(sid)}
-    mtests = model_tests(rank_rows, summaries, status)
+    mtests = model_tests(rank_rows, summaries, status, cis)
     write_tsv(os.path.join(a.outdir, "model_tests.tsv"), mtests)
     psi_sum = load_json(a.psi_prefix + "_summary.json") if a.psi_prefix else None
     psi_grid = read_tsv(a.psi_prefix + "_grid.tsv") if a.psi_prefix else []
@@ -2155,7 +2223,9 @@ def main():
                             "nearest_population": nearest_pop(div_o, coords_o), "95% CI lat": d_lat, "95% CI lon": d_lon,
                             "fit": f"r={o['r']:.2f}, R²={o['r2']:.2f}", "reading": "direction only"
                             if o.get("on_grid_edge") else "location", "grid_margin_deg": o.get("grid_margin_used", "")})
-        stat_txt = (" (diversity measured as π per callable bp, which counts invariant sites)"
+        stat_txt = ((" (diversity measured as π per callable bp, which counts invariant sites"
+                     + ("; refined populations divided by their original region's callable bp"
+                        if div_sum.get("cline_statistic_note") else "") + ")")
                     if div_sum.get("cline_statistic") == "pi_per_callable_bp" else "")
         verdict.append(f"Diversity declines with distance from {div_o[0]:.2f}, {div_o[1]:.2f} "
                        f"(r = {o['r']:.2f}){stat_txt}; {'consistent with' if o['r'] < -0.5 else 'only weak support for'} "
@@ -2271,10 +2341,15 @@ def main():
                                    "size can change after the split (e.g. --model_structures 1,2,2) and a size-change "
                                    "test that supports it.", kind="note")
                 else:
+                    sup = t.get("support_for_best", "")
                     verdict.append(f"{sid}: founder event {t['alternative']}: founding size {t['delta'] * 100:.1f}% of the "
                                    "source population"
                                    + (f", growing {t['growth_after_founding']:.1f}-fold since" if t.get("growth_after_founding") else "")
-                                   + " (a bottleneck if well below 100% and supported by the model test).", kind="answer")
+                                   + (f" — {sup}" if sup.startswith(("size change supported", "not supported")) else
+                                      " (a bottleneck if well below 100% and supported by the founder test; "
+                                      f"{sup})")
+                                   + ("" if not t.get("at_bound") else f"; {t['at_bound']}, so the value is not estimated")
+                                   + ".", kind="answer")
         topo_by_model = {}
         for r in rr:
             topo_by_model.setdefault(r["model_id"], r["newick"])
@@ -2611,7 +2686,7 @@ def main():
         model_html = table("Model tests on the best topology (Δ = score of alternative − best; founder = "
                            "founding size as % of source, present_vs_source = present size / source size)", mt,
                            ["set_id", "test", "best_model", "alternative", "delta", "present_vs_source", "at_bound",
-                            "support_for_best"], 60)
+                            "lrt_p", "support_for_best"], 60)
     ci_html = model_html
     if trio_rows:
         ci_html += ("<h3>Do the population sets agree?</h3><div class=\"card\"><p>"

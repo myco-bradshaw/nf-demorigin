@@ -798,6 +798,33 @@ def cmd_diversity(a):
                     per_bp[row["population"]] = float(row["pi_per_callable_bp"])
                 except (KeyError, ValueError, TypeError):
                     pass
+    # Refined populations (--population_refinement) have no row in that table: callable bp are counted per
+    # original population. Then every cline population gets the same statistic from this VCF: per-site
+    # diversity summed over its SNPs / callable bp of its original region (a subset of a region's samples
+    # is callable at least wherever the region is, so this is a close, slightly low bound).
+    summary_bp_note = ""
+    if getattr(a, "pop_region", None) and any(p not in per_bp for p in pops):
+        region = {}
+        with open(a.pop_region) as fh:
+            for line in fh:
+                f = line.split()
+                if len(f) >= 2:
+                    region[f[0]] = f[1]
+        cbp = {}
+        if getattr(a, "per_bp", None):
+            with open(a.per_bp) as fh:
+                for row in csv.DictReader(fh, delimiter="\t"):
+                    try:
+                        cbp[row["population"]] = float(row["callable_bp"])
+                    except (KeyError, ValueError, TypeError):
+                        pass
+        per_bp = {}
+        for p in pops:
+            cb = cbp.get(region.get(p, p))
+            if cb:
+                per_bp[p] = float(per_block[p][0].sum()) / cb
+        summary_bp_note = ("refined populations: per-site diversity summed over this VCF's SNPs / callable bp of "
+                           "each population's original region")
     for p in pops:
         H[p]["pi_per_callable_bp"] = per_bp.get(p, float("nan"))
     with open(a.out + "_by_pop.tsv", "w") as fh:
@@ -819,6 +846,8 @@ def cmd_diversity(a):
     use_bp = bool(pops_c) and all(np.isfinite(per_bp.get(p, float("nan"))) for p in pops_c)
     stat = "pi_per_callable_bp" if use_bp else "He_snp_mean"
     summary["cline_statistic"] = stat
+    if summary_bp_note and use_bp:
+        summary["cline_statistic_note"] = summary_bp_note
     summary["method"] = ("diversity (π per callable bp)-distance cline + Tajima's D" if use_bp
                          else summary["method"])
     if len(pops_c) >= 3:
@@ -891,6 +920,8 @@ def main():
             p.add_argument("--block-bp", type=int, default=1000000, help="genomic block length for the cline bootstrap")
             p.add_argument("--bootstrap", type=int, default=100, help="block-bootstrap replicates of the cline origin")
             p.add_argument("--seed", type=int, default=42)
+            p.add_argument("--pop-region", default=None,
+                           help="population<TAB>original region: refined populations take their region's callable bp")
             p.add_argument("--per-bp", default=None,
                            help="genotype_qc_populations.tsv: fit the cline on pi per callable bp when every "
                                 "cline population has it (counts invariant sites, comparable across coverage)")

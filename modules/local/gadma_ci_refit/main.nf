@@ -33,6 +33,7 @@ process GADMA_CI_REFIT {
         --criterion ${params.model_criterion} \\
         ${params.ancestral != 'none' && params.ancestral_misid ? '--fold' : ''} \\
         --bootstraps ${params.ci_refit_bootstraps} --maxiter ${params.ci_refit_maxiter} \\
+        ${params.founder_tests ? '--founder-tests' : ''} \\
         --cpus \${DEMORIGIN_CPUS:-1} \\
         --store "${store}"
 

@@ -360,7 +360,18 @@
                     "type": "integer",
                     "default": 3,
                     "minimum": 1,
-                    "description": "GADMA repeats (and at least a third of them) that must reach the best log-likelihood before a fit's topology, model tests, founder sizes and dates are interpreted in the report."
+                    "description": "Independent GADMA repeats that must reach the best log-likelihood (within max(1, 0.1% of |logL|)) before a fit's topology, model tests, founder sizes and dates are interpreted. The GADMA step adds batches of repeats until this many agree (--gadma_max_repeats)."
+                },
+                "gadma_max_repeats": {
+                    "type": "integer",
+                    "default": 30,
+                    "minimum": 1,
+                    "description": "While fewer than --min_repeats_agree repeats reach the best log-likelihood, the GADMA step runs further batches of --gadma_repeats (same settings, fresh random starts, each checkpointed) and merges them, up to this many repeats in all. Set it to --gadma_repeats to turn the extra batches off."
+                },
+                "founder_tests": {
+                    "type": "boolean",
+                    "default": true,
+                    "description": "In the CI refit step (--ci_refit), test every size change after a split (founder events) in each set's best model: refit with the population held at one size since the split and compare with an adjusted likelihood-ratio test (Coffman et al. 2016). Results fill support_for_best of the founder rows in model_tests.tsv."
                 }
             }
         },

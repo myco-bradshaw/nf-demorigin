@@ -88,7 +88,8 @@ def test_converged_set_interpreted(tmp_path):
         run_script("make_report.py", "--summaries", *gadma, "--psi-prefix", "psi", "--div-prefix", "diversity",
                    "--qc-dir", "qc", "--ci-dir", "ci", "--popmap", "popmap_qc.txt", "--coords", "coords.csv",
                    "--mutation-rate", "0.0000001", "--mutation-rate-range", "0.00000005,0.0000002",
-                   "--generation-time-range", "0.5,2", "--threshold-year", "1492", "--outdir", tmp_path / "out")
+                   "--generation-time-range", "0.5,2", "--threshold-year", "1492", "--min-repeats-agree", "2",
+                   "--outdir", tmp_path / "out")
     finally:
         os.chdir(cwd)
     rows = list(csv.DictReader(open(tmp_path / "out" / "summary_verdicts.tsv"), delimiter="\t"))

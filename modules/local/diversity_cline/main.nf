@@ -10,6 +10,7 @@ process DIVERSITY_CLINE {
     path popmap
     path coords
     path per_bp     // genotype_qc_populations.tsv (pi per callable bp, --input route) or []
+    path pop_region, stageAs: 'pop_region.tsv'   // refined population -> original region (--population_refinement) or []
 
     output:
     tuple val(meta), path("diversity_*"), emit: results
@@ -22,7 +23,7 @@ process DIVERSITY_CLINE {
     demorigin_tools.py diversity \\
         --vcf ${vcf} --popmap ${popmap} --coords ${coords} ${outgroup} --ploidy ${params.ploidy} \\
         --grid-step ${params.grid_step} --grid-margin ${params.grid_margin} --grid-margin-max ${params.grid_margin_max} \\
-        ${opops} ${per_bp ? "--per-bp ${per_bp}" : ''} \\
+        ${opops} ${per_bp ? "--per-bp ${per_bp}" : ''} ${pop_region ? '--pop-region pop_region.tsv' : ''} \\
         --block-bp ${params.psi_block_bp} --bootstrap ${params.psi_bootstrap} --seed ${params.seed} \\
         --out diversity
 
