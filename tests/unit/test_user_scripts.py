@@ -282,3 +282,22 @@ def test_gadma_image_can_compile_dadi():
     for f in ("demorigin-gadma.def", "Dockerfile.gadma"):
         s = open(os.path.join(cdir, f)).read()
         assert "gcc libc6-dev" in s and s.index("gcc libc6-dev") < s.index("micromamba install"), f
+
+
+def test_cpu_count_reaches_containers():
+    # Steps that read DEMORIGIN_CPUS get it from beforeScript, on the compute node. Containers start with a
+    # cleared environment, so every engine must pass it in; before 1.21.1 it did not, and GADMA, its CIs,
+    # the CI refits and MUSEUM_BIAS ran on 1 CPU under Singularity (a 20-refit task took over 5 days).
+    import glob
+    import re
+    users = []
+    for f in glob.glob(os.path.join(ROOT, "modules", "local", "*", "main.nf")):
+        s = open(f).read()
+        if "DEMORIGIN_CPUS" in s:
+            users.append(f)
+            assert 'beforeScript { "export DEMORIGIN_CPUS=${task.cpus}" }' in s, f
+    assert len(users) >= 4
+    cfg = open(os.path.join(ROOT, "nextflow.config")).read()
+    for engine in ("docker", "singularity", "apptainer"):
+        m = re.search(rf"^{engine}\.envWhitelist\s*=\s*'([^']*)'", cfg, re.M)
+        assert m and "DEMORIGIN_CPUS" in m.group(1).split(","), engine

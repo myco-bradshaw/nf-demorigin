@@ -378,3 +378,12 @@ From a review of the methodology and code:
   - the report's dating and oldest-specimen checks on those fits;
   - a stub lineage set in the stub runs;
   - unit tests for the lineage definition, sources, year bounds and relabelled popmap.
+
+## 1.21.1 (2026-12-15)
+- **Container runs used 1 CPU in GADMA, GADMA_CI, GADMA_CI_REFIT and MUSEUM_BIAS.**
+  - Cause: these steps read their CPU count from `DEMORIGIN_CPUS`. `beforeScript` sets it on the compute node, kept out of the task script so `--max_cpus` does not change the task hash. But Docker, Singularity and Apptainer start with a cleared environment, so the variable never reached the container, and the scripts fell back to 1.
+  - Effects: GADMA ran its repeats one after another (`Number of processes: 1`). The CI refits fitted 20 bootstrap spectra serially; on the *P. cubensis* data, one refit task ran over 5 days on 1 of its 16 CPUs.
+  - Fix: `nextflow.config` now sets `docker.envWhitelist`, `singularity.envWhitelist` and `apptainer.envWhitelist` to `DEMORIGIN_CPUS`. Results are unchanged; only speed.
+  - Cache-safe: the setting is not part of the task hash, so `-resume` keeps every finished task. A test task run without and then with it was cached on the second run. GADMA's checkpoint fingerprint already ignores the process count, so finished fits are still reused.
+  - Existing run folders on 1.21.0 or older: add the three `envWhitelist` lines to the run's `demorigin.config` instead.
+  - Tested with a stand-in `singularity` that passes only what Nextflow hands it, as the real one does: the task saw `DEMORIGIN_CPUS=1` before the fix and the task's CPUs after it. A unit test checks that every module reading `DEMORIGIN_CPUS` sets it in `beforeScript`, and that all three engines pass it in.
