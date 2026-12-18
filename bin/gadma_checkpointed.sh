@@ -27,7 +27,12 @@ set -uo pipefail
 params=$1; out=$2; ck=$3; interval=$4; keep_finished=$5; shift 5
 
 gv=$(gadma --version 2>/dev/null | tail -1)
-fp=$( { grep -Ev '^(Number of processes|Input data|Directory with bootstrap|Output directory):' "$params"; echo "gadma $gv"; cat "$@"; } | md5sum | cut -d' ' -f1)
+# GADMA runs through gadma_patched.py, which makes 'Ancestral state misid error: True' work for structure models.
+# Fits that ask for it differ from unpatched ones, so the patch is part of their fingerprint (only theirs:
+# other fits are unchanged and keep their checkpoints).
+patch=""
+grep -qiE '^Ancestral state misid error:[[:space:]]*True' "$params" && patch=$(gadma_patched.py --patch-id)
+fp=$( { grep -Ev '^(Number of processes|Input data|Directory with bootstrap|Output directory):' "$params"; echo "gadma $gv $patch"; cat "$@"; } | md5sum | cut -d' ' -f1)
 
 # ---- a finished result for exactly these inputs: reuse it
 if [ -n "$ck" ] && [ -f "$ck/finished_fingerprint" ] && [ "$(cat "$ck/finished_fingerprint")" = "$fp" ] && [ -d "$ck/finished" ]; then
@@ -95,7 +100,7 @@ record() {
     echo "$n_res" > "$ck/n_resumes"
 }
 
-gadma -p "$params" "${resume[@]}" &
+gadma_patched.py -p "$params" "${resume[@]}" &
 gpid=$!
 # GADMA runs its repeats in worker processes: stop them with it, or they keep computing as orphans
 stop_gadma() { kill -TERM $(pgrep -P "$gpid" 2>/dev/null) "$gpid" 2>/dev/null; }

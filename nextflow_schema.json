@@ -396,6 +396,15 @@
                     "default": 20,
                     "description": "Years between the oldest and newest dated specimen needed to test for temporal signal."
                 },
+                "temporal_old_min_depth": {
+                    "type": [
+                        "number",
+                        "null"
+                    ],
+                    "default": null,
+                    "minimum": 0,
+                    "description": "Read depth (FORMAT/DP, else summed AD) below which genotypes of specimens collected before --old_sample_year are left out of the temporal-signal test. The test always checks whether derived share follows read depth; this floor tests whether a slope survives on well-covered genotypes."
+                },
                 "generation_time_range": {
                     "type": "string",
                     "pattern": "^[0-9.eE+-]+,[0-9.eE+-]+$",

@@ -134,6 +134,42 @@ def build(d0, params, logvals):
     return demes.Builder.fromdict(d).resolve()
 
 
+MISID_MAX = 0.5   # beyond half, "misidentified" and "correct" swap roles
+
+
+def misid_parameter(p):
+    """The ancestral-misidentification share as a free parameter (no refs in the graph: applied to the spectrum)."""
+    return {"kind": "misid", "value": float(p), "refs": [], "desc": ["ancestral misidentification (p_misid)"]}
+
+
+def model_spectrum(d0, params, logvals, pops, ns, folded=False):
+    """Expected spectrum: the graph with these log-parameters, then any p_misid applied, then folded if asked."""
+    import moments
+    m = moments.Spectrum.from_demes(build(d0, params, logvals), sampled_demes=pops, sample_sizes=ns)
+    for p, lv in zip(params, logvals):
+        if p["kind"] == "misid":
+            q = min(float(np.exp(lv)), MISID_MAX)
+            m = (1 - q) * m + q * moments.Numerics.reverse_array(m)
+    return m.fold() if folded else m
+
+
+def misid_setup(gadma_dir, demes_path, requested):
+    """How the fit's ancestral misidentification is handled: (fold, p_misid or None, fields for the result).
+    GADMA's p_misid (gadma_patched.py) becomes a free parameter on the unfolded spectrum. A fit with p_misid
+    whose value cannot be read is folded instead; a fit without one (requested or not) uses the spectrum as is."""
+    sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
+    import summarize_gadma as sg
+    fitted = bool(requested and sg.misid_fitted(gadma_dir or os.path.dirname(demes_path)))
+    p = sg.misid_estimate(demes_path) if fitted else None
+    fold = bool(fitted and p is None)
+    info = {"ancestral_misid_requested": bool(requested), "ancestral_misid_fitted": fitted, "p_misid": p,
+            "ancestral_misid_handling": ("p_misid a free parameter, unfolded spectrum" if p is not None and p > 1e-6
+                                         else "p_misid fitted at 0: none applied" if p is not None
+                                         else "folded (p_misid value not found)" if fold
+                                         else "none")}
+    return fold, (p if p is not None and p > 1e-6 else None), info
+
+
 # --------------------------------------------------------------------------- model evaluation
 # Workers are forked after _CTX is set, so they inherit the graph, parameters and sample sizes.
 _CTX = {}
@@ -146,7 +182,6 @@ def _timeout(signum, frame):
 def _eval_one(u):
     """Expected spectrum at log-parameters u, or the exception (invalid graph, or, with _CTX['eval_timeout'],
     an evaluation slower than that many seconds: extreme parameters can make moments integrate for hours)."""
-    import moments
     import signal
     limit = _CTX.get("eval_timeout")
     old = None
@@ -157,9 +192,8 @@ def _eval_one(u):
         except ValueError:          # not the main thread: no time limit
             limit = None
     try:
-        m = moments.Spectrum.from_demes(build(_CTX["d0"], _CTX["params"], np.asarray(u)),
-                                        sampled_demes=_CTX["pops"], sample_sizes=_CTX["ns"])
-        return m.fold() if _CTX["folded"] else m
+        return model_spectrum(_CTX["d0"], _CTX["params"], np.asarray(u), _CTX.get("pops"), _CTX.get("ns"),
+                              _CTX.get("folded", False))
     except Exception as e:  # invalid graph after perturbation, or the time limit
         return e
     finally:
@@ -407,8 +441,8 @@ def main():
     ap.add_argument("--bootstrap-dir", required=True)
     ap.add_argument("--pops", required=True, help="comma-separated sampled demes, in SFS order")
     ap.add_argument("--fold", action="store_true",
-                    help="fold data, bootstraps and model when the fit has an ancestral-misidentification parameter "
-                         "(checked in the model code; GADMA 2.0.3 structure models have none, so nothing is folded)")
+                    help="the fit was asked for ancestral misidentification: GADMA's p_misid becomes a free parameter "
+                         "(unfolded spectrum); a fit with p_misid whose value cannot be read is folded instead")
     ap.add_argument("--eps", type=float, default=0.01, help="step in log-parameter space")
     ap.add_argument("--cpus", type=int, default=1, help="parallel model evaluations")
     ap.add_argument("--out", required=True)
@@ -421,22 +455,19 @@ def main():
         write_outputs(a.out, res, [])
         print(res["error"], file=sys.stderr)
         return
-    # fold only when the fit has a misidentification parameter (not the case with GADMA 2.0.3's structure
-    # models): otherwise the curvature and gradient would be those of another likelihood than GADMA optimised
-    sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
-    import summarize_gadma as sg
-    misid_in_fit = sg.misid_fitted(a.gadma_dir or os.path.dirname(demes_path))
-    fold = bool(a.fold and misid_in_fit)
+    # the likelihood GADMA optimised: with its p_misid as a parameter, or (value unknown) folded
+    fold, p_mis, mis_info = misid_setup(a.gadma_dir, demes_path, a.fold)
     g, data, boots = load(demes_path, a.fs, a.bootstrap_dir, fold)
     pops = a.pops.split(",")
     ns = [n - 1 for n in data.shape]
     d0 = g.asdict()
     params = free_parameters(d0)
+    if p_mis is not None and not data.folded:
+        params.append(misid_parameter(p_mis))
     u0 = np.log([p["value"] for p in params])
     res = {"version": VERSION, "n_bootstrap": len(boots), "method": "Godambe (Coffman et al. 2016)",
            "time_units": g.time_units, "fixed_reference": "ancestral (root) size",
-           "folded_for_ci": bool(fold or data.folded), "ancestral_misid_requested": bool(a.fold),
-           "ancestral_misid_fitted": misid_in_fit, "demes_source": os.path.basename(demes_path)}
+           "folded_for_ci": bool(fold or data.folded), **mis_info, "demes_source": os.path.basename(demes_path)}
     ev = Evaluator(d0, params, pops, ns, data.folded, a.cpus)
     try:
         r, rows = godambe(ev, params, u0, data, boots, a.eps)

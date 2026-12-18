@@ -314,7 +314,11 @@ def main():
     out["time_units"] = "generations"
     import moments
     data = moments.Spectrum.from_file(fsf)
-    folded = bool((a.fold and sg.misid_fitted(gdir)) or data.folded)   # fold only for a fitted misid
+    # the simulated spectra are polarised without error, so a fitted p_misid needs no counterpart here; fold
+    # only when the fit has p_misid but its value cannot be read (as GADMA_CI), or the data are folded
+    fold_mis, _p, mis_info = gc.misid_setup(gdir, yml, a.fold)
+    out.update(mis_info)
+    folded = bool(fold_mis or data.folded)
     pops = [p for p in run["population_order"] if p in {d.name for d in g.demes if d.end_time == 0}]
     ns = [n - 1 for n in data.shape]
     pm = read_popmap(a.popmap)

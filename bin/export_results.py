@@ -175,7 +175,9 @@ SHEET_DOCS = {
                         "region of the spectrum and the polarization check.",
                         {"misfit_pattern": "region where the model misses most, and its usual cause",
                          "<region>_mean_residual": "> 0: more SNPs observed than the model expects",
-                         "p_misid_post_hoc": "share of misassigned ancestral alleles, demography held at its fit",
+                         "p_misid_fitted": "share of misassigned ancestral alleles fitted by GADMA with the demography",
+                         "p_misid_post_hoc": "share of misassigned ancestral alleles estimated after the fit, demography "
+                                             "held at its values (on top of p_misid_fitted, when there is one)",
                          "polarization_signal": "strong: folding removes most of the misfit, or a sizeable share "
                                                 "improves the fit clearly"}),
     "Repeat_parameters": ("Among GADMA repeats that reach the best likelihood: each reported quantity per repeat and "
@@ -515,6 +517,12 @@ def main():
                      f"with GADMA v{v('gadma')}" + (f" using the moments v{v('moments')} engine" if has("moments") else "")
                      + (f"; best models were exported as demes graphs (demes v{v('demes')}) and their "
                         "likelihoods recomputed with moments for topology comparison" if has("demes") else "") + ".")
+    _pp = run.get("params") or {}
+    if has("gadma") and str(_pp.get("ancestral_misid", "")).lower() == "true" \
+            and str(_pp.get("ancestral", "none")) != "none":
+        parts.append("The share of SNPs with misidentified ancestral alleles was estimated jointly with each model "
+                     "(GADMA's p_misid; GADMA 2.0.3 ignores this option for structure models, which the pipeline "
+                     "corrects), and applied to the expected spectrum in all later likelihood calculations.")
     if any(r["used_by"].find("GADMA_CI") >= 0 for r in sw_rows):
         parts.append("Parameter 95% confidence intervals and the composite-likelihood AIC used to rank models were "
                      "computed with the Godambe information from block-bootstrapped spectra (Coffman et al. 2016).")

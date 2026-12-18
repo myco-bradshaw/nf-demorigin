@@ -438,3 +438,15 @@ General-purpose release: any organism, any populations, any cluster, chosen at r
   - `split_timeline.tsv` and `lineage_dates.tsv` gain `dating_rate`.
 - The temporal rate counts only SNPs that pass the callable-length rules (per-population call rate, `--max_missing`). Its callable length is cut to the share of sites where the ancestral state is known. With `--scale_length_by_site_filters` it is corrected for SNPs lost to site-quality filters. The within-population randomisation uses refined populations when `--population_refinement` is given.
 - Unchanged: runs that give `--mutation_rate` keep their task hashes for GADMA, CIs and summaries; the report is re-run.
+
+## 1.25.0 (2026-12-18)
+- **Fixed: GADMA now fits ancestral misidentification.** Stock GADMA 2.0.3 ignores `Ancestral state misid error: True` for structure models; `p_misid` was never created. GADMA now runs through `bin/gadma_patched.py`, which keeps the request on the model and leaves the rest of GADMA unchanged. On a spectrum with 8% misassigned SNPs, the patched fit estimated `p_misid` = 0.081 and recovered the split time; the unpatched fit halved it.
+- **Downstream steps use the fitted `p_misid`.** It is read from GADMA's model code. Steps changed:
+  - `GADMA_SUMMARIZE`: the recomputed likelihood applies `p_misid` and matches GADMA's. The polarization check reports the fitted share and any left over.
+  - `GADMA_CI` and `GADMA_CI_REFIT`: `p_misid` is a Godambe parameter with its own interval, bounded below 0.5 in refits; founder tests keep it.
+  - `MUSEUM_BIAS`: no longer folds.
+  - All of these use the unfolded spectrum. Folding remains only for a fit whose `p_misid` value can't be read.
+  - Report: a note listing the fitted shares; `p_misid_fitted` in `goodness_of_fit.tsv`.
+- **Checkpoints.** The patch is part of the checkpoint fingerprint of fits that ask for misidentification, so unpatched checkpoints are refitted rather than reused. Other fits keep their checkpoints. The refit algorithm version is now 3, so stored refits are recomputed.
+- **Temporal signal: read-depth check.** Derived share is regressed on year and log mean depth (block bootstrap). If depth, not time, explains the slope, there is no clock. `--temporal_old_min_depth` leaves out low-depth genotypes of specimens collected before `--old_sample_year`. `temporal_signal_samples.tsv` gains `mean_depth`, `old` and `genotypes_masked_low_depth`. The report notes any depth effect.
+

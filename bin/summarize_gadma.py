@@ -45,12 +45,11 @@ ANSI = re.compile(r"\x1b\[[0-9;]*m")
 def misid_fitted(path):
     """True when the GADMA fit has an ancestral-misidentification parameter (p_misid).
 
-    GADMA 2.0.3 accepts 'Ancestral state misid error: True' but does not add the parameter to the
-    structure models this pipeline fits (StructureDemographicModel never creates p_misid), so those fits
-    use the unfolded spectrum without one. Every step that compares the model with the data must then use
-    the unfolded spectrum too; folding it, as if misidentification had been fitted, puts them on another
-    likelihood surface than the one GADMA optimised. Looks for p_misid in the model code and GADMA.log of
-    a GADMA output folder (or in one file)."""
+    Stock GADMA 2.0.3 accepts 'Ancestral state misid error: True' but does not add the parameter to the
+    structure models this pipeline fits (StructureDemographicModel never creates p_misid); the pipeline runs
+    GADMA through gadma_patched.py, which fixes that. Fits without the parameter use the unfolded spectrum
+    without one, and every step that compares the model with the data must then do the same. Looks for
+    p_misid in the model code and GADMA.log of a GADMA output folder (or in one file)."""
     if not path:
         return False
     if os.path.isfile(path):
@@ -64,6 +63,36 @@ def misid_fitted(path):
         except OSError:
             continue
     return False
+
+
+def misid_estimate(model_path):
+    """GADMA's fitted p_misid for one model, or None: read from the moments (or dadi) model code that GADMA
+    writes beside the demes YAML (`<stem>_moments_code.py`: `..., p_misid = params` and `p0 = [...]`)."""
+    if not model_path:
+        return None
+    stem = re.sub(r"_demes_code(\.py)?\.yml$", "", model_path)
+    for code in (stem + "_moments_code.py", stem + "_dadi_code.py"):
+        try:
+            txt = open(code, errors="replace").read()
+        except OSError:
+            continue
+        names = re.search(r"^\s*([A-Za-z_][\w, ]*)=\s*params\s*$", txt, re.M)
+        p0 = re.search(r"^p0\s*=\s*\[([^\]]*)\]", txt, re.M)
+        if not (names and p0):
+            continue
+        keys = [k.strip() for k in names.group(1).split(",") if k.strip()]
+        vals = [float(v) for v in p0.group(1).split(",") if v.strip()]
+        if "p_misid" in keys and len(keys) == len(vals):
+            return vals[keys.index("p_misid")]
+    return None
+
+
+def apply_misid(model, p):
+    """Expected spectrum with a share p of SNPs polarised the wrong way (as GADMA and moments apply it)."""
+    import moments
+    if not p:
+        return model
+    return (1 - p) * model + p * moments.Numerics.reverse_array(model)
 
 
 def _last_table(txt, heading):
@@ -440,7 +469,8 @@ def repeat_parameter_agreement(d, fs_path, pops, fold, tol):
             continue
         extant = [x.name for x in g.demes if x.end_time == 0]
         sampled = [p for p in pops if p in extant]
-        ll, _, _ = recompute_ll(g, fs_path, sampled, fold=fold)
+        p = misid_estimate(y) if fold else None
+        ll, _, _ = recompute_ll(g, fs_path, sampled, fold=fold and p is None, misid=p)
         if ll is None:
             continue
         info, splits, migs = summarise_graph(g, set(extant))
@@ -490,9 +520,10 @@ def repeat_parameter_agreement(d, fs_path, pops, fold, tol):
     return out
 
 
-def recompute_ll(g, fs_path, pops, fold=False):
-    """moments log-likelihood of the demes graph. fold=True when GADMA also fitted ancestral misidentification,
-    which the demes graph does not carry: folding removes its effect, as in GADMA_CI."""
+def recompute_ll(g, fs_path, pops, fold=False, misid=None):
+    """moments log-likelihood of the demes graph. misid: GADMA's fitted p_misid, which the demes graph does
+    not carry, applied to the model spectrum. fold=True (a fitted misid whose value is not known) folds both
+    instead, which removes its effect."""
     try:
         import moments
     except ImportError:
@@ -501,7 +532,9 @@ def recompute_ll(g, fs_path, pops, fold=False):
         data = moments.Spectrum.from_file(fs_path)
         ns = [int(n) - 1 for n in data.shape]
         model = moments.Spectrum.from_demes(g, sampled_demes=pops, sample_sizes=ns)
-        if fold and not data.folded:
+        if misid and not data.folded:
+            model = apply_misid(model, misid)
+        elif fold and not data.folded:
             data = data.fold()
         if data.folded:
             model = model.fold()
@@ -574,10 +607,10 @@ def misfit_pattern(regions, folded):
             + ("" if not folded else " (folded spectrum: polarization cannot be judged)"))
 
 
-def polarization_check(model, data):
+def polarization_check(model, data, fitted=None):
     """Ancestral-allele polarization of an unfolded fit. A share p of misassigned ancestral states mixes
     the spectrum with its mirror image, (1 - p) x model + p x reversed model; p is estimated here with the
-    demography held at its fitted values (GADMA 2.0.3 does not fit it for structure models). Reports p, the
+    demography held at its fitted values (for fits without p_misid; with one, the fitted value is reported and any share left on top of it). Reports p, the
     log-likelihood gain, and the misfit left after folding (which removes polarization altogether)."""
     import moments
     from scipy.optimize import minimize_scalar
@@ -603,6 +636,16 @@ def polarization_check(model, data):
     fol = f_gt3(model.fold(), data.fold())
     mis = f_gt3((1 - p_hat) * model + p_hat * rev, data)
     gain = ll1 - ll0
+    if fitted is not None:
+        # the model already carries GADMA's p_misid: p_hat is any misassignment left on top of it
+        left = p_hat >= 0.01 and gain > max(10.0, 0.005 * abs(ll0))
+        return {"checked": True, "p_misid": fitted, "p_misid_source": "fitted by GADMA",
+                "p_misid_extra": p_hat, "loglik_gain": gain,
+                "fraction_abs_gt3_unfolded": unf, "fraction_abs_gt3_folded": fol, "fraction_abs_gt3_with_misid": mis,
+                "signal": "fitted",
+                "note": (f"GADMA fitted p_misid = {fitted:.3f}"
+                         + (f"; a further {p_hat:.1%} improves the fit by {gain:.1f} log-likelihood units, so the "
+                            "fit has not settled on p_misid" if left else "; no misassignment left beyond it"))}
     strong = (p_hat >= 0.02 and gain > max(10.0, 0.005 * abs(ll0))) or (unf and fol is not None and fol < 0.5 * unf)
     weak = p_hat >= 0.005 and gain > 1.0
     return {"checked": True, "p_misid": p_hat, "loglik_gain": gain,
@@ -614,7 +657,7 @@ def polarization_check(model, data):
                      "no sign that misassigned ancestral alleles cause the misfit")}
 
 
-def goodness_of_fit(model, data, pops, out_prefix):
+def goodness_of_fit(model, data, pops, out_prefix, misid=None):
     """Anscombe residuals of the data against the optimally scaled model SFS, summary statistics, and
     two figures: observed vs expected marginal SFS per population (easy to read), and moments'
     joint-SFS comparison (2- or 3-population panels with residual maps)."""
@@ -637,7 +680,7 @@ def goodness_of_fit(model, data, pops, out_prefix):
     except Exception as e:  # diagnostics never stop the summary
         stats["regions_error"] = f"{type(e).__name__}: {e}"
     try:
-        stats["polarization"] = polarization_check(model, data)
+        stats["polarization"] = polarization_check(model, data, fitted=misid)
     except Exception as e:
         stats["polarization"] = {"checked": False, "reason": f"{type(e).__name__}: {e}"}
     # marginal 1D spectra: where in the frequency spectrum does the model miss?
@@ -770,15 +813,20 @@ def main():
     res["scaled_units"] = mode == "relative"
     res["newick"] = graph_to_newick(g, set(extant))
     res["demes"], res["splits"], res["migrations"] = summarise_graph(g, set(extant))
-    # misid requested (--misid) but not in the fit (GADMA 2.0.3): compare on the unfolded spectrum
+    # misid requested (--misid): GADMA's p_misid goes onto the model spectrum (unfolded data). Requested but not
+    # in the fit (stock GADMA 2.0.3): unfolded spectrum, no misid. In the fit but its value unreadable: folded.
     res["ancestral_misid_requested"] = bool(a.misid)
     res["ancestral_misid_fitted"] = misid_fitted(a.gadma_dir)
     a.misid = a.misid and res["ancestral_misid_fitted"]
     res["ancestral_misid"] = a.misid
-    ll, err, md = recompute_ll(g, a.fs, [p for p in pops if p in extant], fold=a.misid)
+    p_mis = misid_estimate(y) if a.misid else None
+    res["p_misid"] = p_mis
+    fold_ll = bool(a.misid and p_mis is None)
+    ll, err, md = recompute_ll(g, a.fs, [p for p in pops if p in extant], fold=fold_ll, misid=p_mis)
     if md is not None:
         try:
-            res["goodness_of_fit"] = goodness_of_fit(md[0], md[1], [p for p in pops if p in extant], a.out)
+            res["goodness_of_fit"] = goodness_of_fit(md[0], md[1], [p for p in pops if p in extant], a.out,
+                                                     misid=p_mis)
         except Exception as e:
             res["goodness_of_fit_error"] = f"{type(e).__name__}: {e}"
     try:
@@ -788,7 +836,8 @@ def main():
     except Exception as e:
         res["repeat_parameters_error"] = f"{type(e).__name__}: {e}"
     res["loglik_recomputed"] = ll
-    res["loglik_recomputed_basis"] = "folded SFS (misid not in demes graph)" if a.misid else "SFS as fitted"
+    res["loglik_recomputed_basis"] = ("unfolded SFS, model with GADMA's p_misid" if p_mis is not None else
+                                      "folded SFS (misid value not found)" if fold_ll else "SFS as fitted")
     if err:
         res["loglik_recompute_error"] = err
     try:
