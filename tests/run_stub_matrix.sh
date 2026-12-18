@@ -87,7 +87,7 @@ run ok "" test --sample_ploidy "$root/sample_ploidy.csv" --mutation_rate 0.00000
 # no --mutation_rate: the default rate, the temporal-signal step and each --dating_rate
 run ok "" test --callable_length 40000000 --generation_time_range 0.5,2 --sample_years "$here/tests/data/sample_years.csv"
 run ok "" test --callable_length 40000000 --dating_rate temporal --sample_years "$here/tests/data/sample_years.csv"
-run ok "" test --mutation_rate_default null --temporal_signal false --sample_years "$here/tests/data/sample_years.csv"
+run ok "" test --mutation_rate_default 0 --temporal_signal false --sample_years "$here/tests/data/sample_years.csv"
 run fail "dating_rate" test --dating_rate sometimes
 # Nextflow's strict syntax (the future default parser): the calling route with lanes and libraries
 NXF_SYNTAX_PARSER=v2 run ok "" test_calling --pop_sets auto

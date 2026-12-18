@@ -349,7 +349,8 @@
                         "null"
                     ],
                     "default": 2e-08,
-                    "description": "Mutation rate per site per generation used when --mutation_rate is not given (Baranova et al. 2015, Schizophyllum commune parent-offspring sequencing). GADMA fits in generations with it; the report re-dates with the temporal-signal rate or the default range. Set to null for relative units."
+                    "description": "Mutation rate per site per generation used when --mutation_rate is not given (Baranova et al. 2015, Schizophyllum commune parent-offspring sequencing). GADMA fits in generations with it; the report re-dates with the temporal-signal rate or the default range. Set to 0 for relative units.",
+                    "minimum": 0
                 },
                 "mutation_rate_default_range": {
                     "type": [
