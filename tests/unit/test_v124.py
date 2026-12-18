@@ -135,4 +135,4 @@ def test_default_rate_range_is_consistent():
     schema = json.load(open(os.path.join(ROOT, "nextflow_schema.json")))
     props = {k: v for d in schema["$defs"].values() for k, v in d["properties"].items()}
     assert props["mutation_rate_default"]["default"] == mu
-    assert props["mutation_rate_default_range"]["default"] == f"{lo:g},{hi:g}".replace("3.7e-09", "3.7e-9").replace("4.1e-08", "4.1e-8")
+    assert [float(x) for x in props["mutation_rate_default_range"]["default"].split(",")] == [lo, hi]

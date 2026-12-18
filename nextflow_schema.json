@@ -357,9 +357,9 @@
                         "string",
                         "null"
                     ],
-                    "default": "3.7e-9,4.1e-8",
+                    "default": "3.6e-9,4.1e-8",
                     "pattern": "^[0-9.eE+-]+,[0-9.eE+-]+$",
-                    "description": "Range used with the default rate, 'lo,hi' per site per generation: the upper end is the Baranova et al. 2015 95% upper bound; the lower end scales 2e-8 by the per-cell-division ratio of Marasmius oreades to Schizophyllum commune (Hiltunen et al. 2019; Bezmenova et al. 2020)."
+                    "description": "Range used with the default rate, 'lo,hi' per site per generation. Upper end: the 95% upper bound of Baranova et al. 2015. Lower end: the Marasmius oreades rate per year (7.25e-9 per site per year; Hiltunen et al. 2019) over a 0.5-year generation."
                 },
                 "dating_rate": {
                     "type": "string",
