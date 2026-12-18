@@ -25,7 +25,7 @@ process GADMA_SUMMARIZE {
         --final-structure ${meta.final_structure ?: 'default'} ${meta.no_migrations ? '--no-migrations' : ''} \\
         --criterion ${params.model_criterion} ${gt} \\
         ${params.ancestral != 'none' && params.ancestral_misid ? '--misid' : ''} \\
-        ${params.mutation_rate && (params.sequence_length || params.callable_length || params.input) ? '' : '--scaled-units'} \\
+        ${(params.mutation_rate ?: params.mutation_rate_default) && (params.sequence_length || params.callable_length || params.input) ? '' : '--scaled-units'} \\
         --out ${meta.id}.summary
 
     cat <<-END_VERSIONS > versions.yml

@@ -51,6 +51,8 @@ CITATIONS = {
     "bamutil": "Jun G., Wing M.K., Abecasis G.R. & Kang H.M. (2015) An efficient and scalable analysis framework for variant extraction and refinement from population-scale DNA sequence data. Genome Res 25:918–925.",
     "nj": "Saitou N. & Nei M. (1987) The neighbor-joining method: a new method for reconstructing phylogenetic trees. Mol Biol Evol 4:406–425.",
     "fstats": "Patterson N. et al. (2012) Ancient admixture in human history. Genetics 192:1065–1093.",
+    "tempest": "Rambaut A., Lam T.T., Max Carvalho L. & Pybus O.G. (2016) Exploring the temporal structure of heterochronous sequences using TempEst (formerly Path-O-Gen). Virus Evol 2:vew007.",
+    "baranova": "Baranova M.A. et al. (2015) Extraordinary genetic diversity in a wood decay mushroom. Mol Biol Evol 32:2775–2783.",
     "tajima": "Tajima F. (1989) Statistical method for testing the neutral mutation hypothesis by DNA polymorphism. Genetics 123:585–595.",
 }
 
@@ -120,6 +122,10 @@ SHEET_DOCS = {
     "Psi_specimen_pairs": ("ψ for every specimen pair within origin_pops.", {}),
     "Psi_specimen_points": ("Specimens used in per-specimen ψ, with mean signed ψ (lower = nearer origin).", {}),
     "Origin_estimates": ("Origin point from each line of evidence, with bootstrap 95% CI where available.", {}),
+    "Temporal_signal": ("Molecular clock from the specimens' collection years (TEMPORAL_SIGNAL): slope of the "
+                        "derived-allele share (transversions) on year, its block-bootstrap 95% CI, date-randomisation "
+                        "p values, the rate per site per year (or its upper bound) and whether the ends of the "
+                        "mutation rate / generation time range are ruled out.", {}),
     "Population_refinement": ("Population changes of this run's population models (--population_refinement from "
                               "scripts/refine_populations.py) and related samples removed by the QC.",
                               {"new_population": "population in GADMA, psi/TDOA and the cline (empty = left out)",
@@ -547,6 +553,17 @@ def main():
                          "(the population most of their samples shared most drift with) as a two-population GADMA "
                          "model with a founding epoch after the split, dating each introduction, and compared with "
                          "the oldest collection year of their specimens.")
+    if any(r["used_by"].find("TEMPORAL_SIGNAL") >= 0 for r in sw_rows):
+        parts.append("Temporal signal in the collection years of the specimens was tested by regressing each specimen's "
+                     "share of derived alleles at polarised transversion SNPs on its collection year (root-to-tip "
+                     "regression, cf. Rambaut et al. 2016), with a 95% block-bootstrap interval for the slope and "
+                     "date-randomisation tests over all specimens and within populations; the slope, scaled by "
+                     "polarised SNPs per callable site, gives the substitution rate per site per year.")
+    _p = run.get("params") or {}
+    mu_def = str(_p.get("mutation_rate_default") or "")
+    if has("gadma") and str(_p.get("mutation_rate") or "") in ("", "null", "None") and mu_def not in ("", "null", "None"):
+        parts.append(f"No mutation rate was given; models were fitted with {mu_def} per site per generation, the "
+                     "parent-offspring estimate for Schizophyllum commune (Baranova et al. 2015).")
     if any(r["used_by"].find("PSI_ORIGIN") >= 0 for r in sw_rows):
         parts.append("Directionality of spread was estimated with the ψ statistic and a time-difference-of-arrival "
                      "origin search (Peter & Slatkin 2013).")
@@ -565,7 +582,7 @@ def main():
         for k in refs:
             fh.write(f"- {CITATIONS[k]}\n")
         for k in ("nextflow", "bcftools", "gadma", "moments", "dadi", "demes", "godambe", "build", "psi", "cline", "tajima", "rbard", "king", "nj", "fstats",
-                  "numpy", "scipy", "matplotlib"):
+                  "tempest", "baranova", "numpy", "scipy", "matplotlib"):
             fh.write(f"- {CITATIONS[k]}\n")
 
     # ---------------- workbook ----------------
@@ -598,6 +615,7 @@ def main():
     sheets["Psi_specimen_pairs"] = read_tsv(find(dirs, "psi_specimen_pairs.tsv"))
     sheets["Psi_specimen_points"] = read_tsv(find(dirs, "psi_specimen_points.tsv"))
     sheets["Origin_estimates"] = read_tsv(find([a.report_dir], "origin_estimates.tsv"))
+    sheets["Temporal_signal"] = read_tsv(find([a.report_dir], "temporal_signal.tsv"))
     sheets["Population_refinement"] = read_tsv(find([a.report_dir], "population_refinement.tsv"))
     sheets["Topology_ranking"] = read_tsv(find([a.report_dir], "topology_ranking.tsv"))
     sheets["Model_tests"] = read_tsv(find([a.report_dir], "model_tests.tsv"))

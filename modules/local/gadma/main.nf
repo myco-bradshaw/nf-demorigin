@@ -67,10 +67,13 @@ process GADMA {
     //   With --input and no length given, the genome-wide callable length comes from the GVCFs (CALLABLE_SITES).
     //   Absolute units also scale L by the SFS's snp_subsample: thinning / transversions-only drop SNPs but no
     //   invariant sites, so the spectrum stands for that much less of the callable genome.
+    //   The rate is --mutation_rate, else --mutation_rate_default (a published Agaricomycete estimate; the report
+    //   re-dates with the temporal-signal rate or the rate range, so only the time scale of the fit depends on it).
     def auto_L = params.input && !params.callable_length && !params.sequence_length
-    def units_mode = (params.mutation_rate && (params.callable_length || auto_L)) ? 'absolute' :
-                     (params.mutation_rate && params.sequence_length) ? 'fixed' : 'relative'
-    def mu    = units_mode == 'relative' ? '1e-08' : params.mutation_rate
+    def mu_eff = params.mutation_rate ?: params.mutation_rate_default
+    def units_mode = (mu_eff && (params.callable_length || auto_L)) ? 'absolute' :
+                     (mu_eff && params.sequence_length) ? 'fixed' : 'relative'
+    def mu    = units_mode == 'relative' ? '1e-08' : mu_eff
     def lgen  = units_mode == 'absolute' ? params.callable_length : 100000000
     if (params.generation_time) {
         lines << "Time for generation: ${params.generation_time}"

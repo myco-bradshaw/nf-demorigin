@@ -427,3 +427,14 @@ General-purpose release: any organism, any populations, any cluster, chosen at r
 - Unit tests pass on both the CI-pinned versions (Python 3.11, moments 1.3.1) and current ones: 144 (9 new for this part).
 - `gadma_checkpointed.sh`: a fit shorter than one checkpoint interval never created its checkpoint folder, so `--gadma_keep_finished` could not store it; the folder is now created before storing.
 - **`--max_sample_missing_old`**: a looser missingness cap for specimens collected before `--old_sample_year` (needs collection years). Samples kept only by it are listed in the QC warnings; the old-specimen warning now suggests it.
+
+## 1.24.0 (2026-12-18)
+- **New step: temporal signal** (`TEMPORAL_SIGNAL`, `bin/temporal_signal.py`; runs with `--sample_years` and polarised alleles). For each specimen it measures the derived-allele share at transversion SNPs and regresses it on collection year. It reports the slope with a 95% block-bootstrap interval, two date-randomisation tests (all specimens; within populations), the substitution rate per site per year (or its upper bound), and whether the fast or slow end of the mutation-rate / generation-time range is ruled out. Outputs go to `temporal_signal/`, `report/temporal_signal.tsv` and the sheet `Temporal_signal`.
+- **New: a default mutation rate.** Without `--mutation_rate`, GADMA fits with `--mutation_rate_default` 2.0e-8 per site per generation (*Schizophyllum commune*, Baranova et al. 2015). Dates use `--mutation_rate_default_range` 3.6e-9–4.1e-8. Runs with a `--callable_length` (or `--input`) and no rate now give times in generations instead of relative units. `--mutation_rate_default 0` restores the old behaviour. The report says when the default was used.
+- **New: `--dating_rate`** (auto / temporal / given) chooses which rate dates the splits.
+  - auto: the temporal-signal rate when the specimens give a clock (years = t × μ_GADMA / rate; no generation time). Otherwise the rate range, with draws faster than the specimens allow removed.
+  - temporal: the temporal-signal rate only.
+  - given: the ranges alone.
+  - `split_timeline.tsv` and `lineage_dates.tsv` gain `dating_rate`.
+- The temporal rate counts only SNPs that pass the callable-length rules (per-population call rate, `--max_missing`). Its callable length is cut to the share of sites where the ancestral state is known. With `--scale_length_by_site_filters` it is corrected for SNPs lost to site-quality filters. The within-population randomisation uses refined populations when `--population_refinement` is given.
+- Unchanged: runs that give `--mutation_rate` keep their task hashes for GADMA, CIs and summaries; the report is re-run.

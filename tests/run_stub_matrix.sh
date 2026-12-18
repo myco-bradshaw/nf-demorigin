@@ -65,7 +65,7 @@ awk 'BEGIN{OFS="\t"; print "sample","original_population","new_population","acti
 { cat "$here/tests/data/coords.csv"; echo "P1_L1,40.8,-97.0"; echo "P1_L2,41.5,-96.0"; } > "$root/refine_coords.csv"
 # --- must succeed
 run ok "" test
-run ok "" test --population_refinement "$root/refine_samples.tsv" --pop_coords "$root/refine_coords.csv" --pop_sets auto --remove_relatives
+run ok "" test --population_refinement "$root/refine_samples.tsv" --pop_coords "$root/refine_coords.csv" --pop_sets auto --remove_relatives --sample_years "$here/tests/data/sample_years.csv" --scale_length_by_site_filters
 run ok "" test --skip_qc --thin_window null --ploidy haploid --transversions_only
 run ok "" test --pilot
 run ok "" test --model_structures '1,1,1;1,2,2' --test_migration --mutation_rate 0.00000001 --callable_length 40000000
@@ -84,6 +84,11 @@ run ok "" test_calling --input "$root/made.tsv"
 run ok "" test_calling --input "$root/ploidy.csv"
 run ok "" test --sample_ploidy "$root/sample_ploidy.csv" --skip_qc
 run ok "" test --sample_ploidy "$root/sample_ploidy.csv" --mutation_rate 0.00000001 --callable_length 40000000 --generation_time 1 --sample_years "$here/tests/data/sample_years.csv"
+# no --mutation_rate: the default rate, the temporal-signal step and each --dating_rate
+run ok "" test --callable_length 40000000 --generation_time_range 0.5,2 --sample_years "$here/tests/data/sample_years.csv"
+run ok "" test --callable_length 40000000 --dating_rate temporal --sample_years "$here/tests/data/sample_years.csv"
+run ok "" test --mutation_rate_default 0 --temporal_signal false --sample_years "$here/tests/data/sample_years.csv"
+run fail "dating_rate" test --dating_rate sometimes
 # Nextflow's strict syntax (the future default parser): the calling route with lanes and libraries
 NXF_SYNTAX_PARSER=v2 run ok "" test_calling --pop_sets auto
 NXF_SYNTAX_PARSER=v2 run ok "" test --pop_sets auto

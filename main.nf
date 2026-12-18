@@ -71,8 +71,14 @@ workflow {
     if (params.mutation_rate && !params.callable_length && !params.sequence_length && !params.input)
         log.warn "--mutation_rate is set but neither --callable_length nor --sequence_length: GADMA times will be in " +
                  "relative units (comparable across sets) and the mutation rate is not used. Add --callable_length for generations."
-    if (params.callable_length && !params.mutation_rate)
+    if (params.callable_length && !params.mutation_rate && !params.mutation_rate_default)
         log.warn "--callable_length has no effect without --mutation_rate (times stay in relative units)."
+    if (!params.mutation_rate && params.mutation_rate_default && (params.callable_length || params.input))
+        log.info "No --mutation_rate: GADMA uses the default ${params.mutation_rate_default} per site per generation " +
+                 "(Schizophyllum commune parent-offspring estimate). Dates use the temporal-signal rate if the dated " +
+                 "specimens give a clock, else the range ${params.mutation_rate_default_range}."
+    if (!(params.dating_rate in ['auto', 'temporal', 'given']))
+        error "--dating_rate must be auto, temporal or given (got '${params.dating_rate}')"
     if (params.callable_length && params.sequence_length)
         log.warn "Both --callable_length and --sequence_length given: using --callable_length (per-set lengths, comparable times)."
     if (params.sequence_length && params.mutation_rate && !params.callable_length)

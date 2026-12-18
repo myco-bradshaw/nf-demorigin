@@ -32,7 +32,7 @@ process MUSEUM_BIAS {
     museum_bias.py \\
         --summaries ${summaries} ${cis_arg} --gadma-dirs ${gadma_dirs} --fs ${fs} \\
         --popmap ${popmap} --years ${years} \\
-        --generation-time ${g} --mutation-rate ${params.mutation_rate} \\
+        --generation-time ${g} --mutation-rate ${params.mutation_rate ?: params.mutation_rate_default} \\
         --recombination-rate ${params.museum_bias_recombination_rate} \\
         --reps ${params.museum_bias_reps} --sim-bp ${params.museum_bias_sim_bp} --maxiter ${params.museum_bias_maxiter} --refit-params ${params.museum_bias_refit} \\
         --ploidy ${params.ploidy in ['haploid', '1'] ? 1 : 2} ${haploid ? "--haploid ${haploid}" : ''} \\
