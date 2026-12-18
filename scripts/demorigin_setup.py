@@ -29,7 +29,7 @@ import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 PIPELINE = os.path.dirname(HERE)
-CLARK_PARTITIONS = ("day-long-cpu", "week-long-cpu", "bio")
+CLARK_PARTITIONS = ("day-long-cpu", "week-long-cpu", "bio")   # defaults of the tiered SLURM scheme
 sys.path.insert(0, HERE)
 import make_samplesheet as ms  # noqa: E402
 
@@ -358,11 +358,27 @@ def populations_of(P):
     return set()
 
 
+def selected_populations(P, pops):
+    """The populations the run analyses: --populations (a comma list here) or all; the outgroup is always kept."""
+    sel = P.get("populations")
+    if not sel:
+        return set(pops)
+    return {x.strip() for x in str(sel).split(",") if x.strip()} | ({P["outgroup_pop"]} if P.get("outgroup_pop") else set())
+
+
 def validate(P, problems):
-    pops = populations_of(P)
+    allpops = populations_of(P)
     og = P.get("outgroup_pop")
+    pops = selected_populations(P, allpops)
+    unknown = sorted(pops - allpops)
+    if unknown and allpops:
+        problems.error(f"--populations: unknown population(s) {', '.join(unknown)} "
+                       f"(present: {', '.join(sorted(allpops))})")
+    pops &= allpops or pops
+    if len(pops - {og}) < 2 and allpops:
+        problems.error("fewer than 2 ingroup populations selected")
     if og and og not in pops:
-        problems.error(f"outgroup population '{og}' is not among the populations ({', '.join(sorted(pops))})")
+        problems.error(f"outgroup population '{og}' is not among the populations ({', '.join(sorted(allpops))})")
     ingroup = pops - {og}
     if P.get("pop_coords"):
         cp = read_coords_pops(P["pop_coords"])
@@ -404,13 +420,16 @@ def write_config(path, A, env, run_dir):
     lines = [f"// written by demorigin_setup.py ({VERSION}); use with -c {os.path.basename(path)}", ""]
     lines.append(f"workDir = '{A['work_dir']}'")
     lines.append("")
-    if A["executor"] == "slurm" and A.get("slurm_scheme") == "clark":
-        # a copy the user can edit: partitions, per-job CPUs / memory / time, retry tiers
-        tiered = os.path.join(run_dir, "clark_slurm.config")
+    if A["executor"] == "slurm" and A.get("slurm_scheme") == "tiered":
+        # a copy the user can edit: per-job CPUs / memory / time, retry tiers, ceilings
+        tiered = os.path.join(run_dir, "slurm_tiered.config")
         if not os.path.exists(tiered):
-            shutil.copy(os.path.join(PIPELINE, "conf", "clark_slurm.config"), tiered)
+            shutil.copy(os.path.join(PIPELINE, "conf", "slurm_tiered.config"), tiered)
         opts = A.get("slurm_options") or ""
-        lines += [f"includeConfig '{tiered}'", ""]
+        lines += [f"includeConfig '{tiered}'", "",
+                  "// partitions (short, long, unlimited) and the hours each tier may run",
+                  f"params.slurm_queues = '{A['slurm_queues']}'",
+                  f"params.slurm_hours  = '{A['slurm_hours']}'", ""]
         if opts:
             lines += ["process {", f"    clusterOptions = '{opts}'", "}"]
         lines += [f"executor.queueSize = {A.get('slurm_queue_size', 100)}"]
@@ -488,13 +507,13 @@ cd "$(dirname "$0")"
 """)
     if A["executor"] == "slurm":
         acct = A.get("slurm_options") or ""
-        clark = A.get("slurm_scheme") == "clark"
-        # tiered scheme: the head job sits on 'bio' (no time limit), as clark_slurm.config assumes
-        head_queue = "bio" if clark else A.get("slurm_queue")
+        tiered = A.get("slurm_scheme") == "tiered"
+        # tiered scheme: the head job sits on the unlimited partition, as slurm_tiered.config assumes
+        head_queue = A["slurm_queues"].split(",")[2].strip() if tiered else A.get("slurm_queue")
         write_script(os.path.join(run_dir, "submit_slurm.sh"), f"""#!/usr/bin/env bash
 # head job: Nextflow itself needs little (1 CPU, 4-8 GB) but must outlive every task it submits
 #SBATCH --job-name=demorigin
-#SBATCH --cpus-per-task={2 if clark else 1}
+#SBATCH --cpus-per-task={2 if tiered else 1}
 #SBATCH --mem=8G
 #SBATCH --time={A.get('head_job_time', '7-00:00:00')}
 #SBATCH --output=demorigin_head_%j.log
@@ -598,7 +617,7 @@ def main():
         make = ask.yesno("make_tables", "make the samplesheet and coordinates from a metadata table + a reads folder?",
                          default=True, help="Answer n if you already have a samplesheet.")
     og = ask.ask("outgroup_pop", "population name of the outgroup samples in your data (blank: none)", default="",
-                 help="Outgroup samples (e.g. the African lineage) polarise the alleles for ψ and the unfolded "
+                 help="Outgroup samples (a sister species or a distant lineage) polarise the alleles for ψ and the unfolded "
                       "spectrum. Give them their own population, e.g. OUTGROUP.")
     if og:
         P["outgroup_pop"] = og
@@ -646,7 +665,19 @@ def main():
                                "among diploid ones (e.g. monokaryotic cultures), keep auto/diploid and mark them in "
                                "a ploidy column of the metadata (or --sample_ploidy).")
 
-    pops = populations_of(P)
+    allpops = populations_of(P)
+    print(f"\n--- populations  (in your data: {', '.join(sorted(allpops)) or '?'})")
+    sel = ask.ask("populations", "populations to analyse, comma-separated (blank: all; the outgroup is always kept)",
+                  "", check=lambda v: None if not v or not allpops or set(x.strip() for x in str(v).split(",")
+                                                                           if x.strip()) <= allpops
+                  else "unknown population(s): " + ", ".join(sorted(set(x.strip() for x in str(v).split(","))
+                                                                     - allpops)))
+    if sel:
+        P["populations"] = ",".join(x.strip() for x in str(sel).split(",") if x.strip())
+    ex_s = ask.ask("exclude_samples", "samples to leave out, comma-separated or a file of names (blank: none)", "")
+    if ex_s:
+        P["exclude_samples"] = ex_s
+    pops = selected_populations(P, allpops) & (allpops or selected_populations(P, allpops))
     print(f"\n--- models  (populations: {', '.join(sorted(pops)) or '?'})")
     ingroup = sorted(pops - {og})
     default_sets = "auto" if len(ingroup) > 3 else ""
@@ -682,6 +713,11 @@ def main():
                      kind="int")
         if sy:
             P["sampling_year"] = sy
+        ty = ask.ask("dating_threshold_year", "a year to compare the split dates with, e.g. a known "
+                     "introduction date (blank: none)", kind="int",
+                     help="The report then gives, for each split, the probability that it is after this year.")
+        if ty:
+            P["dating_threshold_year"] = ty
 
     print("\n--- software")
     eng = env["engines"]
@@ -720,29 +756,51 @@ def main():
     ex = ask.ask("executor", "where tasks run", "slurm" if env["slurm"] else "local", choices=["local", "slurm"])
     scheme = "single"
     if ex == "slurm":
-        tiers = all(t in env.get("partitions", []) for t in CLARK_PARTITIONS)
-        scheme = ask.ask("slurm_scheme", "partitions: one for every job, or the tiered Clark scheme "
-                         "(day-long-cpu / week-long-cpu / bio, by job length, moving up on retry)",
-                         "clark" if tiers else "single", choices=["single", "clark"])
+        parts = env.get("partitions", [])
+        tiers = all(t in parts for t in CLARK_PARTITIONS)
+        if ask.given.get("slurm_scheme") == "clark":     # answers files from before 1.22.0
+            ask.given["slurm_scheme"] = "tiered"
+        scheme = ask.ask("slurm_scheme", "partitions: one for every job, or tiered (short / long / unlimited "
+                         "partitions by job length, moving up a tier on retry)",
+                         "tiered" if tiers else "single", choices=["single", "tiered"],
+                         help=(f"Partitions here: {', '.join(parts)}. " if parts else "")
+                         + "Tiered needs three partitions: a short one for most jobs, a long one for the GADMA "
+                           "fits, and one with no (or a very long) time limit for the head job and last retries.")
         A["slurm_scheme"] = scheme
+        if scheme == "tiered":
+            def three(v, kind):
+                xs = [x.strip() for x in str(v).split(",")]
+                if len(xs) != 3 or not all(xs):
+                    return "three values, comma-separated"
+                if kind == "int" and not all(x.isdigit() and int(x) > 0 for x in xs):
+                    return "three whole numbers of hours"
+                return None
+            A["slurm_queues"] = ask.ask("slurm_queues", "partitions short,long,unlimited",
+                                        ",".join(CLARK_PARTITIONS), check=lambda v: three(v, "str"))
+            A["slurm_hours"] = ask.ask("slurm_hours", "hours each may run, just under its limit (short,long,"
+                                       "unlimited; 1440 = 60 days)", "23,143,1440",
+                                       check=lambda v: three(v, "int"))
+            missing = [q for q in str(A["slurm_queues"]).split(",") if parts and q.strip() not in parts]
+            if missing:
+                print(f"  note: not among this cluster's partitions: {', '.join(missing)}")
         if scheme == "single":
             A["slurm_queue"] = ask.ask("slurm_queue", "SLURM partition (blank: the default)", "")
         A["slurm_options"] = ask.ask("slurm_options", "extra sbatch options, e.g. --account=mylab (blank: none)", "")
         A["slurm_queue_size"] = ask.ask("slurm_queue_size", "max jobs queued at once",
-                                        100 if scheme == "clark" else 50, kind="int", check=positive)
+                                        100 if scheme == "tiered" else 50, kind="int", check=positive)
         A["head_job_time"] = ask.ask("head_job_time", "time limit of the Nextflow head job",
-                                     "90-00:00:00" if scheme == "clark" else "7-00:00:00")
+                                     "90-00:00:00" if scheme == "tiered" else "7-00:00:00")
         cpus_d, mem_d, time_d = 16, "64.GB", "72.h"
     else:
         cpus_d = env["cpus"]
         mem = env.get("memory_gb") or 8
         mem_d = f"{max(2, int(mem * 0.9 - 1))}.GB"
         time_d = "72.h"
-    if scheme == "clark":
-        # clark_slurm.config sets each job's resources and the per-task ceilings; values in
+    if scheme == "tiered":
+        # slurm_tiered.config sets each job's resources and the per-task ceilings; values in
         # params.json would override its ceilings, so none are written there
         A["max_cpus"], A["max_memory"] = 62, "1000.GB"
-        print("  resources: set per job in clark_slurm.config (edit that file to change them)")
+        print("  resources: set per job in slurm_tiered.config (edit that file to change them)")
     else:
         A["max_cpus"] = P["max_cpus"] = ask.ask("max_cpus", "most CPUs one task may use", cpus_d, kind="int",
                                                 check=positive)

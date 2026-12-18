@@ -87,6 +87,16 @@ run fail "a gvcf row must be the sample's only row" test_calling --input "$root/
 run fail "rows disagree on is_historical" test_calling --input "$root/hist_disagree.csv"
 run fail "some samples are marked diploid" test --ploidy haploid --sample_ploidy "$root/diploid_only.csv"
 
+# --- population selection (1.22.0)
+printf 'population,include,latitude,longitude,role,origin\nP0,yes,40.0,-100.0,ingroup,yes\nP1,no,40.8,-97.0,ingroup,no\nP2,yes,41.6,-94.0,ingroup,yes\nP3,,42.4,-91.0,ingroup,yes\nP4,no,43.2,-88.0,ingroup,no\nOUT,yes,,,outgroup,no\n' > "$root/pops.csv"
+printf 'P0\nP2\nP4\n' > "$root/pops.txt"
+run ok "" test --populations 'P0,P2,P4' --pop_sets 'P0,P2,P4'
+run ok "" test --populations "$root/pops.txt" --exclude_samples 'P0_0,P2_1' --pop_sets 'P0,P2,P4'
+run ok "" test --populations "$root/pops.csv" --pop_coords false --origin_pops 'P0,P2,P3' --pop_sets 'P0,P2,P3'
+run ok "" test_calling --populations 'P0,P1'
+run fail "which no sample has" test --populations 'P0,P9'
+run fail "--origin_pops" test --populations "$root/pops.csv" --pop_coords false --pop_sets 'P0,P2,P3'
+
 echo
 echo "$((n - fails)) of $n cases passed"
 [ $fails -eq 0 ]

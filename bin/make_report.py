@@ -87,7 +87,7 @@ def style(ax):
     ax.yaxis.label.set_color(INK)
 
 
-# Maps: populations spanning the antimeridian (Fiji at 178 E with the Americas) are drawn on one continuous
+# Maps: populations spanning the antimeridian (e.g. Fiji at 178 E with the Americas) are drawn on one continuous
 # frame centred on PLOT_C (0 unless their shortest longitude arc crosses 180). px() gives a longitude in that
 # frame (relative to PLOT_C, in [-180, 180)); with PLOT_C = 0 it changes nothing.
 PLOT_C = 0.0
@@ -328,7 +328,7 @@ def map_features(ext):
     if MAP_DATA:
         cartopy.config["pre_existing_data_dir"] = os.path.abspath(MAP_DATA)
     socket.setdefaulttimeout(20)          # a firewall that drops packets must not hang the report
-    # 1:50m for regional maps (small islands such as the Antilles), 1:110m for continental ones
+    # 1:50m for regional maps (small islands are drawn), 1:110m for continental ones
     scale = "50m" if max(ext[1] - ext[0], ext[3] - ext[2]) < 60 else "110m"
     spec = [(("physical", "land"), {"facecolor": "#f3f4f6", "edgecolor": "none"}),
             (("physical", "ocean"), {"facecolor": "#e6eef5", "edgecolor": "none"}),
@@ -450,7 +450,8 @@ def lineage_dates(lin_dir, intro, a, samp_year):
         src = f" from {L['source']}" if L.get("source") else ""
         if r and "calendar_from" in r:
             when = (f"{r['years_low']:,.0f}–{r['years_high']:,.0f} years before sampling ({fmt(r['calendar_from'])} "
-                    f"to {fmt(r['calendar_to'])}); P(after {a.threshold_year}) = {r['p_after_threshold']:.2f}")
+                    f"to {fmt(r['calendar_to'])})"
+                    + (f"; P(after {a.threshold_year}) = {r['p_after_threshold']:.2f}" if "p_after_threshold" in r else ""))
         elif r:
             when = (f"split time {r['split_time']:.4g} {r.get('time_units') or ''}".rstrip()
                     + (f" (95% CI {r['ci95_low']:.4g}–{r['ci95_high']:.4g})"
@@ -967,14 +968,15 @@ def parse_range(text):
     return (min(lo, hi), max(lo, hi))
 
 
-def date_splits(tl_rows, mu=None, mu_range=None, g=None, g_range=None, sampling_year=None, threshold_year=1492,
+def date_splits(tl_rows, mu=None, mu_range=None, g=None, g_range=None, sampling_year=None, threshold_year=None,
                 sampling_note="", n_draws=20000, seed=42, museum=None):
     """Date absolute-unit split times with the uncertainty of the rates, by Monte Carlo.
 
     Each draw takes the split time from its fitted 95% CI (log-normal, so the CI is its central 95%; the
     point estimate when there is no CI), a mutation rate and a generation time log-uniformly from their
     ranges (fixed values without ranges). Times in generations scale as 1/rate; years = generations x
-    generation time. Reports the central 95% of the dates, their median, and P(after threshold_year).
+    generation time. Reports the central 95% of the dates, their median, and, with a threshold year (e.g. a
+    known introduction or settlement date), P(after threshold_year).
     Fit problems (fit_issues) are stated with every date. Returns verdict lines; edits rows in place."""
     notes = []
     if not tl_rows or not mu:
@@ -1009,9 +1011,10 @@ def date_splits(tl_rows, mu=None, mu_range=None, g=None, g_range=None, sampling_
         if sampling_year:
             cal = sampling_year - years
             r["calendar_from"], r["calendar_to"] = (int(round(x)) for x in np.percentile(cal, [2.5, 97.5]))
-            p = float(np.mean(cal >= threshold_year))
-            r["p_after_threshold"] = p
-            r["vs_threshold"] = "after" if p >= 0.95 else ("before" if p <= 0.05 else "uncertain")
+            if threshold_year is not None:
+                p = float(np.mean(cal >= threshold_year))
+                r["p_after_threshold"] = p
+                r["vs_threshold"] = "after" if p >= 0.95 else ("before" if p <= 0.05 else "uncertain")
         # corrected for museum sampling times (MUSEUM_BIAS): divide by a draw of the replicate bias; the
         # simulation counts time back from the most recent collection, so the dates do too
         mb = (museum or {}).get((r["set_id"], r["pair"]))
@@ -1026,10 +1029,11 @@ def date_splits(tl_rows, mu=None, mu_range=None, g=None, g_range=None, sampling_
                 calc = ref - yc
                 r["calendar_from_corrected"], r["calendar_to_corrected"] = (
                     int(round(x)) for x in np.percentile(calc, [2.5, 97.5]))
-                pc = float(np.mean(calc >= threshold_year))
-                r["p_after_threshold_corrected"] = pc
-                r["vs_threshold_corrected"] = "after" if pc >= 0.95 else ("before" if pc <= 0.05 else "uncertain")
-    dated = [r for r in tl_rows if "p_after_threshold" in r]
+                if threshold_year is not None:
+                    pc = float(np.mean(calc >= threshold_year))
+                    r["p_after_threshold_corrected"] = pc
+                    r["vs_threshold_corrected"] = "after" if pc >= 0.95 else ("before" if pc <= 0.05 else "uncertain")
+    dated = [r for r in tl_rows if "calendar_from" in r]
     if not dated:
         if any(r.get("units_mode") == "absolute" for r in tl_rows) and gl is None:
             notes.append("Split times are in generations; give --generation_time (or --generation_time_range) "
@@ -1039,28 +1043,32 @@ def date_splits(tl_rows, mu=None, mu_range=None, g=None, g_range=None, sampling_
               (f", generation time {gl:g}–{gh:g} y" if g_range else f", generation time {gl:g} y (fixed)")
     fmt = lambda y: f"{-y:,} BCE" if y < 0 else f"{y} CE"   # noqa: E731
     for r in dated:
-        p = r["p_after_threshold"]
-        what = {"after": f"consistent with a separation after {threshold_year} (human-mediated window)",
-                "before": f"older than {threshold_year}: not a post-{threshold_year} human-mediated separation",
-                "uncertain": f"the data do not decide whether this separation is after {threshold_year}"}[r["vs_threshold"]]
+        p = r.get("p_after_threshold")
         issues = r.get("fit_issues", "")
-        if issues:   # do not state a conclusion the fit cannot carry
-            what = f"would read as: {what} — but only if the fit were reliable"
+        verdict_txt = ""
+        if p is not None:
+            what = {"after": f"after {threshold_year}",
+                    "before": f"before {threshold_year}",
+                    "uncertain": f"the data do not decide whether this separation is before or after {threshold_year}"
+                    }[r["vs_threshold"]]
+            if issues:   # do not state a conclusion the fit cannot carry
+                what = f"would read as: {what} — but only if the fit were reliable"
+            verdict_txt = f"; P(after {threshold_year}) = {p:.2f} — {what}"
         notes.append(f"{r['set_id']}: split {r['pair'].replace('|', '–')} dated {r['years_low']:,.0f}–"
                      f"{r['years_high']:,.0f} years before sampling (median {r['years_median']:,.0f}; "
-                     f"{fmt(r['calendar_from'])} to {fmt(r['calendar_to'])}); P(after {threshold_year}) = {p:.2f} — "
-                     f"{what}. [{rng_txt}"
+                     f"{fmt(r['calendar_from'])} to {fmt(r['calendar_to'])}){verdict_txt}. [{rng_txt}"
                      + ("" if r["dating_includes_ci"] else "; no fitted CI, point estimate only") + "]"
                      + (f" WARNING: {issues}, so this date is less certain than its range." if issues else ""))
-        if "p_after_threshold_corrected" in r:
+        if "years_low_corrected" in r and "calendar_from_corrected" in r:
             b = r["museum_bias"]
+            pc_txt = (f"; P(after {threshold_year}) = {r['p_after_threshold_corrected']:.2f} (uncorrected {p:.2f})"
+                      if "p_after_threshold_corrected" in r else "")
             how = ("look older than it is" if b > 1.02 else "look younger than it is" if b < 0.98 else "barely move")
             notes.append(f"{r['set_id']}: split {r['pair'].replace('|', '–')} corrected for collection times: treating the "
                          f"museum specimens as contemporary makes this split {how} (bias ×{b:.2f}, parametric "
                          f"bootstrap with the real collection years). Corrected: {r['years_low_corrected']:,.0f}–"
                          f"{r['years_high_corrected']:,.0f} years before the latest collection "
-                         f"({fmt(r['calendar_from_corrected'])} to {fmt(r['calendar_to_corrected'])}); "
-                         f"P(after {threshold_year}) = {r['p_after_threshold_corrected']:.2f} (uncorrected {p:.2f}).")
+                         f"({fmt(r['calendar_from_corrected'])} to {fmt(r['calendar_to_corrected'])}){pc_txt}.")
     if not (mu_range and g_range):
         notes.append("Dates use a single mutation rate and/or generation time, so their ranges hold sampling noise "
                      "only. Give --mutation_rate_range and --generation_time_range: rate uncertainty usually "
@@ -1779,7 +1787,8 @@ def main():
     ap.add_argument("--generation-time", type=float, default=None, help="years (the value GADMA used)")
     ap.add_argument("--generation-time-range", default=None, help="lo,hi years")
     ap.add_argument("--sampling-year", type=int, default=None, help="calendar year the dates count back from")
-    ap.add_argument("--threshold-year", type=int, default=1492, help="split dates are compared with this year")
+    ap.add_argument("--threshold-year", type=int, default=None,
+                    help="compare split dates with this year (e.g. a known introduction date); none = no comparison")
     ap.add_argument("--map-data", default=None, help="folder of Natural Earth shapefiles in cartopy's layout "
                     "(assets/natural_earth); maps then need no internet")
     ap.add_argument("--outdir", default=".")
@@ -2183,7 +2192,7 @@ def main():
             else:
                 verdict.append(f"The site-quality filters (QUAL / GATK hard filters) removed {lost:.1%} of SNPs but no invariant "
                                f"sites. If those SNPs were real, population sizes and split times are up to {lost:.1%} too small "
-                               "(dates too recent, i.e. biased toward a recent, human-mediated split); "
+                               "(dates too recent, i.e. biased toward a recent split); "
                                "--scale_length_by_site_filters corrects for it.",
                                kind="caveat" if lost >= 0.05 else "note")
     if tl_rows and not all(r["comparable"] for r in tl_rows):

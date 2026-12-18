@@ -33,10 +33,19 @@
                 },
                 "pop_coords": {
                     "type": "string",
-                    "description": "CSV with header population,latitude,longitude (decimal degrees).",
+                    "description": "CSV with header population,latitude,longitude (decimal degrees). Not needed when the --populations table has latitude and longitude columns.",
                     "format": "file-path",
                     "exists": true,
                     "schema": "assets/schema_coords.json"
+                },
+                "populations": {
+                    "type": "string",
+                    "description": "Populations to analyse; the others in the popmap or samplesheet are ignored (with --input their samples are not mapped either). The outgroup population is always kept. Either a comma-separated list ('PopA,PopB,PopC'), a file with one name per line, or a table (.csv/.tsv) with a header holding 'population' and optionally include (yes/no), latitude, longitude, role (ingroup/outgroup) and origin (yes/no). Coordinates in the table replace --pop_coords; its outgroup and origin columns must match --outgroup_pop and --origin_pops (scripts/demorigin_setup.py sets them from the table).",
+                    "help_text": "Template: assets/populations_template.csv. Population names must match the popmap / samplesheet exactly; a name no sample has stops the run with the list of names present."
+                },
+                "exclude_samples": {
+                    "type": "string",
+                    "description": "Samples to leave out of every analysis: a comma-separated list or a file with one sample name per line (first column; a 'sample' header is skipped). With --input they are not mapped either."
                 },
                 "outdir": {
                     "type": "string",
@@ -46,7 +55,6 @@
                 }
             },
             "required": [
-                "pop_coords",
                 "outdir"
             ]
         },
@@ -340,8 +348,7 @@
                 },
                 "dating_threshold_year": {
                     "type": "integer",
-                    "default": 1492,
-                    "description": "Each dated split is reported as entirely after, entirely before, or spanning this year (1492: start of the window for human-mediated transfer to the Americas)."
+                    "description": "Optional year to compare split dates with (for example a known introduction, settlement or trade date). Each dated split then gets P(after this year) and is reported as after, before, or undecided. Unset: dates are reported without a comparison."
                 }
             }
         },
@@ -770,6 +777,16 @@
                     "type": "boolean",
                     "default": true,
                     "description": "Keep each finished GADMA fit in the checkpoint directory, keyed by its inputs and GADMA version; a task re-run with identical inputs (e.g. after changing --max_cpus or cleaning the work directory) reuses it instead of fitting again."
+                },
+                "slurm_queues": {
+                    "type": "string",
+                    "description": "Tiered SLURM config only (conf/slurm_tiered.config): the short, long and unlimited partitions, comma-separated.",
+                    "help_text": "Most jobs go to the first, GADMA fits to the second, and anything killed for time or memory moves up a tier. Clark University's partitions are the defaults set in that file."
+                },
+                "slurm_hours": {
+                    "type": "string",
+                    "description": "Tiered SLURM config only: the hours each tier may run, comma-separated (e.g. '23,143,1440'), just under each partition's limit.",
+                    "pattern": "^\\s*\\d+\\s*,\\s*\\d+\\s*,\\s*\\d+\\s*$"
                 }
             }
         },

@@ -160,7 +160,8 @@ def simulate(cfg, name, sc, rep, outdir, seed):
     truth = {"scenario": name, "replicate": rep, "description": sc.get("description", ""),
              "root": root_of(ing_events, ingroup), "events": sc["events"], "ingroup": ingroup,
              "focal_pair": [a, b], "focal_split_years": t_focal,
-             "focal_after_threshold": (year0 - t_focal) >= int(cfg["threshold_year"]),
+             "focal_after_threshold": ((year0 - t_focal) >= int(cfg["threshold_year"])
+                                      if cfg.get("threshold_year") is not None else None),
              "bottleneck_pop": bott["pop"] if bott else None,
              "bottleneck_founder_fraction": (bott["founder"] / float(sc["sizes"][bott["pop"]])) if bott else None,
              "n_snps": n_snps, "callable_length": gen["chromosomes"] * gen["length"],
@@ -185,7 +186,9 @@ def cmd_simulate(a):
                     "--pop_coords", os.path.join(d, "coords.csv"), "--sample_years", os.path.join(d, "sample_years.csv"),
                     "--ancestral", "outgroup", "--outgroup_pop", cfg.get("outgroup", "OUT"),
                     "--pop_sets", "auto", "--callable_length", str(t["callable_length"]),
-                    "--sampling_year", str(cfg["sampling_year"]), "--dating_threshold_year", str(cfg["threshold_year"]),
+                    "--sampling_year", str(cfg["sampling_year"]),
+                    *(["--dating_threshold_year", str(cfg["threshold_year"])]
+                      if cfg.get("threshold_year") is not None else []),
                     "--skip_structure", "--outdir", os.path.join(d, "results"), "-ansi-log", "false"]
             for key in ("mutation_rate", "mutation_rate_range", "generation_time", "generation_time_range"):
                 if an.get(key) is not None:
@@ -235,7 +238,7 @@ def score(rep_dir):
     a, b = t["focal_pair"]
     ps = [float(r["p_after_threshold"]) for r in read_tsv(os.path.join(res, "split_timeline.tsv"))
           if set(r["pair"].split("|")) == {a, b} and r.get("p_after_threshold") not in (None, "")]
-    if ps:
+    if ps and t["focal_after_threshold"] is not None:
         p = sum(ps) / len(ps)
         row["focal_p_after"] = p
         call = "after" if p >= 0.95 else "before" if p <= 0.05 else "uncertain"

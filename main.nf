@@ -15,7 +15,7 @@ include { DEMORIGIN } from './workflows/demorigin'
 workflow {
     main:
     if (params.help) {
-        log.info "Usage: nextflow run . -profile <docker|singularity|conda|wave> (--vcf pops.vcf.gz --popmap popmap.txt | --input samplesheet.csv --reference ref.fa) --pop_coords coords.csv --outdir results"
+        log.info "Usage: nextflow run . -profile <docker|singularity|conda|wave> (--vcf pops.vcf.gz --popmap popmap.txt | --input samplesheet.csv --reference ref.fa) (--pop_coords coords.csv | --populations populations.csv) --outdir results"
         log.info "See README.md and nextflow_schema.json for all options; scripts/demorigin_setup.py writes a ready-to-run folder,"
         log.info "and scripts/make_samplesheet.py builds the samplesheet / popmap from a metadata table."
         exit(0)

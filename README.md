@@ -1,6 +1,6 @@
 # demorigin
 
-Demographic modelling with **GADMA2** plus inference of the **geographic origin and spread** of a species, starting from a **raw** population VCF (QC is built in) — or from reads/BAMs, which it maps and genotypes with **GATK4** first (`--input`). Built to the nf-core layout (modules / subworkflows / workflows, `nextflow_schema.json` with nf-schema, `conf/base.config` resource labels, `conf/modules.config` publishing, `versions.yml` per module, `-profile test`, stubs).
+Demographic modelling with **GADMA2** plus inference of the **geographic origin and spread** of any species (fungi, plants, animals; haploid, diploid or mixed), for the populations you choose, starting from a **raw** population VCF (QC is built in) — or from reads/BAMs, which it maps and genotypes with **GATK4** first (`--input`). Built to the nf-core layout (modules / subworkflows / workflows, `nextflow_schema.json` with nf-schema, `conf/base.config` resource labels, `conf/modules.config` publishing, `versions.yml` per module, `-profile test`, stubs).
 
 ```
 samplesheet (--input) ─► FASTP ─► BWAMEM2 ─► MARKDUPLICATES ─► [historical: DAMAGE_MASK] ─► HAPLOTYPECALLER ─► JOINT_GENOTYPING ─┐
@@ -13,6 +13,50 @@ VCF ────┴──────────────┬─► BUILD_SFS
                         ├─► PSI_ORIGIN  (ψ + TDOA, block bootstrap) ├─► REPORT ─► demorigin_report.html + figures
                         └─► DIVERSITY_CLINE (He ~ distance)        ─┘
 ```
+
+## Adapting to your data
+
+Nothing in the pipeline is tied to one organism or study. What you supply:
+
+| You supply | How | Notes |
+|---|---|---|
+| Genotypes | `--vcf` (any caller) or `--input` reads/BAMs + `--reference` | haploid, diploid, or haploid samples among diploid ones (`--sample_ploidy`) |
+| Which sample is in which population | `--popmap` (VCF route) or the samplesheet's `population` column | any population names |
+| **Which populations to analyse** | `--populations 'A,B,C'`, a file of names, or a populations table | default: all; the outgroup is always kept |
+| Samples to leave out | `--exclude_samples 'S1,S2'` or a file | e.g. a failed library, without editing the popmap |
+| Where each population is | `--pop_coords` or the populations table | population centroids, decimal degrees |
+| An outgroup (optional) | `--outgroup_pop`, or `--outgroup_genomes` | polarises alleles; without one the spectra are folded |
+| Where the origin may be | `--origin_pops` or the table's `origin` column | e.g. the native range; default all |
+| Dating (optional) | `--mutation_rate`, `--generation_time`, ranges | `--dating_threshold_year` compares each split with a year that matters to your question (none by default) |
+| Your cluster (optional) | `-c conf/slurm_tiered.config` with `--slurm_queues`, `--slurm_hours` | or `-profile slurm` with one partition |
+
+The quickest start is `python3 scripts/demorigin_setup.py`, which lists the populations it finds in your data and asks which to use; or copy **`assets/params_template.yml`**, fill it in, and run with `-params-file`.
+
+**Choosing populations at run time.** The same data can be analysed for different questions without editing any input file:
+
+```bash
+nextflow run demorigin -profile singularity -params-file my_params.yml --populations 'Asia,Oceania,Americas'
+nextflow run demorigin -profile singularity -params-file my_params.yml --populations focal_pops.txt --outdir results_focal
+```
+
+- Unselected samples drop out before QC; on the reads route they are not even mapped. Population names are checked against the data, and an unknown name stops the run with the list of names present.
+- At least two ingroup populations must remain. `--pop_sets`, `--origin_pops` and `--sample_coords` should name only selected populations.
+- The log lists the populations analysed and those left out.
+
+**A populations table** (`assets/populations_template.csv`) keeps everything about the populations in one file and replaces `--pop_coords`:
+
+```
+population,include,latitude,longitude,role,origin
+PopA,yes,13.75,100.50,ingroup,yes
+PopB,yes,-27.47,153.03,ingroup,yes
+PopC,yes,18.47,-66.11,ingroup,no
+PopD,no,40.71,-74.01,ingroup,no
+OUTGROUP,yes,,,outgroup,no
+```
+
+- `include`: `no` leaves a population out (blank = yes). Only `population` is required; column names are case-insensitive (`pop`, `lat`, `lon` also work).
+- `role` and `origin` are checked against `--outgroup_pop` and `--origin_pops`: give those too (the error message names the exact values), so the table and the run settings cannot disagree.
+- Run with `--populations populations.csv --pop_coords false`, or set `pop_coords: null` in the params file.
 
 ## Why three lines of evidence
 
@@ -33,7 +77,7 @@ The report then checks agreement: is the population nearest the ψ origin also G
 Give a samplesheet and the reference instead of `--vcf`/`--popmap`:
 
 ```bash
-nextflow run demorigin/ -profile conda --input samples.csv --reference cubensis.fa --pop_coords coords.csv ...
+nextflow run demorigin/ -profile conda --input samples.csv --reference genome.fa --pop_coords coords.csv ...
 ```
 
 ```
@@ -89,7 +133,7 @@ CUB050,Asia,,,,,2018,,gvcf/CUB050.g.vcf.gz,
    - Too few reads to measure a profile: 3 bp for historical samples, 0 for the others.
    - A number instead of `auto` masks that many bases in historical samples only.
    - The masks used are listed in the report. The VCF-level damage proxy and `--transversions_only` remain available on top.
-7. `HAPLOTYPECALLER` per sample in GVCF mode (the sample's `ploidy`, else `--ploidy haploid` → ploidy 1, otherwise 2; *P. cubensis* fruiting bodies are dikaryotic, so diploid calling is the default), with base/mapping quality ≥ 20.
+7. `HAPLOTYPECALLER` per sample in GVCF mode (the sample's `ploidy`, else `--ploidy haploid` → ploidy 1, otherwise 2; dikaryotic fungal tissue is called as diploid), with base/mapping quality ≥ 20.
 8. `JOINT_GENOTYPING`: GenomicsDBImport over all contigs (small contigs packed into shared partitions, so fragmented assemblies work) and GenotypeGVCFs, in one job.
 
 The cohort VCF then goes through the normal **VCF QC**. Its GATK hard filters (QD < 2, FS > 60, MQ < 40, SOR > 3, MQRankSum < −12.5, ReadPosRankSum < −8; `--gatk_hard_filters`), QUAL, depth and genotype masking apply exactly as they would to a VCF you called yourself. The report gets a "Read mapping and variant calling" section (per-sample table, damage-profile and depth plots), and the workbook a `Read_mapping` sheet.
@@ -230,8 +274,8 @@ Separate images keep pinned toolchains apart (GADMA needs numpy < 2, which confl
 ```bash
 bash containers/build_singularity.sh images/            # or name the ones you need: ... images/ python gadma tools
 nextflow run . -profile singularity \
-    --python_container images/demorigin-python-1.21.1.sif --gadma_container images/demorigin-gadma-1.21.1.sif \
-    --tools_container images/demorigin-tools-1.21.1.sif --calling_container images/demorigin-calling-1.21.1.sif ...
+    --python_container images/demorigin-python-1.22.0.sif --gadma_container images/demorigin-gadma-1.22.0.sif \
+    --tools_container images/demorigin-tools-1.22.0.sif --calling_container images/demorigin-calling-1.22.0.sif ...
 ```
 
 - The images are built from the definition files `containers/demorigin-*.def`, which use the same environment recipes as the Dockerfiles. Docker is not involved at any point.
@@ -244,13 +288,13 @@ nextflow run . -profile singularity \
 ### Docker
 
 ```bash
-docker build -f containers/Dockerfile       -t demorigin-python:1.21.1 containers/
-docker build -f containers/Dockerfile.gadma -t demorigin-gadma:1.21.1  containers/
-docker build -f containers/Dockerfile.tools -t demorigin-tools:1.21.1  containers/
-docker build -f containers/Dockerfile.calling -t demorigin-calling:1.21.1 containers/   # only for --input
-nextflow run . -profile docker --python_container demorigin-python:1.21.1 \
-    --gadma_container demorigin-gadma:1.21.1 --tools_container demorigin-tools:1.21.1 ...
-# with --input, add: --calling_container demorigin-calling:1.21.1
+docker build -f containers/Dockerfile       -t demorigin-python:1.22.0 containers/
+docker build -f containers/Dockerfile.gadma -t demorigin-gadma:1.22.0  containers/
+docker build -f containers/Dockerfile.tools -t demorigin-tools:1.22.0  containers/
+docker build -f containers/Dockerfile.calling -t demorigin-calling:1.22.0 containers/   # only for --input
+nextflow run . -profile docker --python_container demorigin-python:1.22.0 \
+    --gadma_container demorigin-gadma:1.22.0 --tools_container demorigin-tools:1.22.0 ...
+# with --input, add: --calling_container demorigin-calling:1.22.0
 ```
 
 Rebuild the images when you update the pipeline: the GADMA image needs msprime and tskit for `MUSEUM_BIAS` (since 1.14), and an older image fails there. `scripts/demorigin_setup.py` writes `build_containers.sh` with the current tags.
@@ -321,23 +365,26 @@ Put `slurm_options` in a config or params file, as shown, rather than on the com
 
 **Nextflow 26.04 and later** read command-line values as text with their new syntax parser: `--max_cpus 4` arrives as `"4"`, and `--pilot false` would count as true. The pipeline stops with a message naming such options. Either run with `NXF_SYNTAX_PARSER=v1`, as the scripts written by `demorigin_setup.py` do, or put numbers and true/false in the params file (JSON or YAML keeps their type). Text options such as `--outdir` are unaffected.
 
-**Several partitions (tiered by job length).** `conf/clark_slurm.config` sends each job to a partition by how long it runs and moves a job killed for time or memory up one tier on retry, with more memory and time. It is written for Clark University's cluster; edit the partition names for another one.
+**Several partitions (tiered by job length).** `conf/slurm_tiered.config` sends each job to a partition by how long it runs and moves a job killed for time or memory up one tier on retry, with more memory and time. Name your cluster's three partitions and the hours each may run:
 
-| Partition | Limit | Jobs |
+| Tier | Jobs | Default (Clark University) |
 |---|---|---|
-| `day-long-cpu` | 24 h | everything by default: read processing, calling, QC, SFS, structure, origin, report |
-| `week-long-cpu` | 6 days | every GADMA fit, the CI bootstrap refits, the museum-bias refit; first retry of day jobs |
-| `bio` | none | the Nextflow head job (2 CPUs); later retries of everything |
+| short | everything by default: read processing, calling, QC, SFS, structure, origin, report | `day-long-cpu`, 23 h |
+| long | every GADMA fit, the CI bootstrap refits, the museum-bias refit; first retry of short jobs | `week-long-cpu`, 143 h |
+| unlimited | the Nextflow head job (2 CPUs); later retries of everything | `bio`, 1440 h |
 
 ```bash
-nextflow run demorigin -profile singularity -c conf/clark_slurm.config -params-file params.json -resume
+sinfo -o "%P %l %m %c"      # your partitions: time limit, MB and CPUs per node
+nextflow run demorigin -profile singularity -c conf/slurm_tiered.config -params-file params.json \
+    --slurm_queues 'short,long,unlimited' --slurm_hours '11,47,720' -resume
 ```
 
-- It sets CPUs, memory and time per job, and the per-task ceilings (`max_cpus` 62, `max_memory` 1000 GB, `max_time` 90 d). Keep `max_*` out of the params file, which would override those ceilings.
-- Jobs outside `bio` ask for at most 120 GB, to fit a 128 GB node. Jobs on `bio` ask for at most 62 CPUs, leaving room for the head job within the 64-core per-user limit.
-- GADMA fits checkpoint, so a fit stopped at the 6-day limit resumes on `bio` rather than restarting. They keep `--gadma_max_retries` retries (default 3).
+- Set each tier's hours just under its partition's limit so SLURM accepts the request. A single-partition cluster can use the same name three times.
+- It sets CPUs, memory and time per job, and the per-task ceilings (`max_cpus` 62, `max_memory` 1000 GB, `max_time` 90 d). Edit `resourceLimits` and these ceilings for your nodes, and keep `max_*` out of the params file, which would override them.
+- Jobs outside the unlimited tier ask for at most 120 GB, to fit a 128 GB node. Jobs ask for at most 62 CPUs, leaving room for the head job within a 64-core per-user limit.
+- GADMA fits checkpoint, so a fit stopped at the long tier's limit resumes on the unlimited one rather than restarting. They keep `--gadma_max_retries` retries (default 3).
 - Exit codes 175–177 are also retried, as well as 104 and 130–145.
-- The setup script writes all of this when you choose the `clark` partition scheme: a copy of the file in the run folder, a `demorigin.config` that includes it, and a head job on `bio`. It offers that scheme by default when `sinfo` lists all three partitions.
+- The setup script writes all of this when you choose the `tiered` scheme: it asks for the three partitions and their hours, copies the file to the run folder, writes a `demorigin.config` that includes it with your values, and puts the head job on the unlimited partition. It offers the scheme by default when `sinfo` lists Clark's three partitions. `conf/clark_slurm.config` still works and now just includes the tiered file.
 
 Run Nextflow itself inside `screen`/`tmux` or a small long-running job. GADMA jobs ask for `--gadma_repeats` CPUs each. Set `--max_time` to your partition's limit: with checkpoints, a fit longer than the limit simply continues in its next attempt.
 
@@ -369,10 +416,10 @@ Split times in absolute units come from one mutation rate (and one generation ti
 
 ```
 --mutation_rate 0.00000001 --mutation_rate_range '0.000000005,0.00000002' \
---generation_time 1 --generation_time_range '0.5,2' --dating_threshold_year 1492
+--generation_time 1 --generation_time_range '0.5,2' --dating_threshold_year 1800   # optional
 ```
 
-- **Reported:** the central 95% of the dates in years before sampling and in calendar years, their median, and **P(after threshold)**. The verdict says after (P ≥ 0.95), before (P ≤ 0.05), or "the data do not decide".
+- **Reported:** the central 95% of the dates in years before sampling and in calendar years, their median, and, with `--dating_threshold_year` (e.g. a known introduction or settlement date), **P(after threshold)**. The verdict then says after (P ≥ 0.95), before (P ≤ 0.05), or "the data do not decide". Without a threshold year the dates are reported without a comparison.
 - **Sampling year:** dates count back from `--sampling_year`, or by default from the **median collection year** of the analysed specimens (from `--sample_years` or the samplesheet), otherwise from the run's year.
 - **Fit quality is stated with every date.** A date gets a ⚠ and a plain WARNING when:
   - the best model is not at a likelihood optimum;
@@ -385,7 +432,7 @@ Split times in absolute units come from one mutation rate (and one generation ti
 
 ### Museum specimens and the dates (`MUSEUM_BIAS`)
 
-GADMA, like every spectrum method that runs on moments or dadi, treats all samples as collected at one time. Specimens collected decades before the modern ones carry less of the drift, mutation and splitting that happened since. With specimens spanning a century and an introduction a few hundred years old, the fitted split can move by a sizeable fraction, enough to change which side of 1492 it falls on.
+GADMA, like every spectrum method that runs on moments or dadi, treats all samples as collected at one time. Specimens collected decades before the modern ones carry less of the drift, mutation and splitting that happened since. With specimens spanning a century and an introduction a few hundred years old, the fitted split can move by a sizeable fraction, enough to change which side of a threshold year it falls on.
 
 For the best model of each set, `MUSEUM_BIAS` runs a **parametric bootstrap with your sampling design**:
 1. **Simulate.** msprime simulates `--museum_bias_reps` (20) spectra under the fitted model. Each analysed sample is placed at its own collection time: (latest collection year − year) / generation time, in generations. Projection and folding match the data.
@@ -547,7 +594,7 @@ bash demorigin_run/run_demorigin.sh          # or: sbatch demorigin_run/submit_s
 
 The setup script needs only Python 3.8+. It:
 1. **Checks the machine:** Java 17+, Nextflow 24.04+, conda/mamba, Docker, Singularity/Apptainer, SLURM, CPUs, memory and free disk, with an install hint for anything missing (`--check` does only this).
-2. **Asks about the run:** VCF or reads; the metadata table (it builds the samplesheet or popmap and the coordinates from it, see below); outgroup; ploidy; population sets; mutation rate, generation time and callable length; software profile; local or SLURM (one partition, or the tiered Clark scheme); resource caps; output and work folders. Defaults are shown in brackets.
+2. **Asks about the run:** VCF or reads; the metadata table (it builds the samplesheet or popmap and the coordinates from it, see below); outgroup; ploidy; population sets; mutation rate, generation time and callable length; which populations to analyse and any samples to leave out; software profile; local or SLURM (one partition, or three tiered partitions you name); resource caps; output and work folders. Defaults are shown in brackets.
 3. **Checks the inputs against each other:** every ingroup population has coordinates; the outgroup and `--pop_sets` names exist; the samplesheet passes the pipeline's own rules; popmap names are in the VCF.
 4. **Writes a run folder:**
    - `params.json` (every choice; edit and re-run);
@@ -627,7 +674,7 @@ sample_02  PopA
 og_01      OUTGROUP
 ```
 
-**`--pop_coords`** — CSV with a header:
+**`--pop_coords`** — CSV with a header (or put the coordinates in a `--populations` table instead):
 ```
 population,latitude,longitude
 PopA,42.36,-71.06
@@ -638,6 +685,8 @@ PopA,42.36,-71.06
 | Parameter | Default | Notes |
 |---|---|---|
 | `--input` | – | Samplesheet for GATK4 calling from reads/BAMs (needs `--reference`) instead of `--vcf` |
+| `--populations` | all | Populations to analyse: `'A,B,C'`, a file of names, or a populations table (see *Adapting to your data*) |
+| `--exclude_samples` | – | Samples to leave out: `'S1,S2'` or a file, one name per line |
 | `--min_read_length`, `--historical_min_read_length` | 36, 30 | fastp minimum lengths |
 | `--damage_mask_bp`, `--damage_mask_threshold`, `--damage_mask_max` | auto, 0.01, 10 | Read-end masking before calling: per-sample damage tail (auto) or a fixed count for historical samples (0 = off) |
 | `--exclude_mixed` | false | Leave flagged mixed/contaminated samples out of this run's analyses |
@@ -669,7 +718,7 @@ PopA,42.36,-71.06
 | `--museum_bias_refit` | times | `MUSEUM_BIAS` refits the times only, or `all` parameters |
 | `--thin_window` | `10kb` | LD-thinned SNP set for ADMIXTURE, PCA, TreeMix and clonality. The SFS uses every SNP, so GADMA is told the SNPs are linked and ranks its models by CLAIC from the block-bootstrap spectra (`--linked_snps` overrides). With `--thin_all` the thinned set goes into the SFS too, and GADMA treats it as unlinked (AIC). Topology ranking uses the Godambe CLAIC either way when fits converge |
 | `--initial_structure` / `--final_structure` | `1,1,1` / `2,1,1` | GADMA model structure |
-| `--mutation_rate_range`, `--generation_time_range`, `--sampling_year`, `--dating_threshold_year` | –, –, run year, 1492 | Date splits with rate uncertainty and compare them with a threshold year (see *Dating the splits*) |
+| `--mutation_rate_range`, `--generation_time_range`, `--sampling_year`, `--dating_threshold_year` | –, –, median collection year, – | Date splits with rate uncertainty and, optionally, compare them with a threshold year (see *Dating the splits*) |
 | `--optical_duplicate_distance` | 100 | 2500 for patterned flowcells (NovaSeq, HiSeq X/4000); only changes the optical/PCR split in the duplicate metrics |
 | `--damage_mask_mode` | aware | `aware`: only T on C (5′) / A on G (3′) get quality 0; `symmetric`: every read at ref C/T (5′) / G/A (3′), the same for both alleles; `all`: the whole tail |
 | `--scale_length_by_site_filters` | false | Absolute units: also scale the callable length by the share of SNPs the QUAL/GATK hard filters keep |
@@ -681,7 +730,7 @@ PopA,42.36,-71.06
 | `--skip_clonality`, `--clonality_block_bp`, `--clonality_permutations`, `--clonality_max_missing` | false, 100000, 199, 0.2 | Multilocus LD (r̄d) per population |
 | `--gadma_stuck_generations`, `--gadma_global_maxiter`, `--gadma_local_maxiter` | GADMA defaults | Stopping rules; the pilot suggests a value |
 | `-profile slurm` + `--slurm_queue`, `--slurm_options`, `--slurm_queue_size` | –, –, 50 | One SLURM job per fit |
-| `-c conf/clark_slurm.config` | – | Several partitions by job length, moving up on retry (see *Long runs: checkpoints, retries and the cluster*) |
+| `-c conf/slurm_tiered.config` + `--slurm_queues`, `--slurm_hours` | Clark's partitions | Three partitions by job length, moving up on retry (see *Long runs: checkpoints, retries and the cluster*) |
 | `--pilot` | false | One set × one topology × 1,2,2 model at real settings: runtime and convergence (see above) |
 | `--gadma_repeats` | 4 | Also sets cpus for each GADMA task |
 | `--psi_downsample` | 2 | chromosomes per population for ψ |
@@ -796,11 +845,11 @@ bash power_runs/run_all.sh          # or submit each line as a job
 python power/power_study.py summarize --outdir power_runs
 ```
 
-- **`power/scenarios.yml`** holds:
+- **`power/scenarios.yml`** is a worked example from one study (an introduced species spreading from Asia); copy it and replace the populations, coordinates, design and hypotheses with your own. `threshold_year` is optional. It holds:
   - the sample design: modern samples per population, and the collection year of each historical specimen;
   - missingness (higher for historical specimens) and residual damage errors;
   - the rates used to simulate, and the (deliberately imperfect) rates the analysis assumes;
-  - three hypotheses: Asian origin with the Americas founded after 1492, spreading north to south, and a recent Australian bottleneck; the same with an ancient (pre-human) separation of the Americas; and an American origin.
+  - in the example, three hypotheses: Asian origin with the Americas founded after 1492, spreading north to south, and a recent Australian bottleneck; the same with an ancient (pre-human) separation of the Americas; and an American origin.
 
   Edit the design and parameters to match your collection and the ranges you consider plausible.
 - **Historical specimens** are sampled at their collection year, so the simulation contains the temporal structure the models ignore.

@@ -1,0 +1,6 @@
+population,include,latitude,longitude,role,origin
+PopA,yes,13.75,100.50,ingroup,yes
+PopB,yes,-27.47,153.03,ingroup,yes
+PopC,yes,18.47,-66.11,ingroup,no
+PopD,no,40.71,-74.01,ingroup,no
+OUTGROUP,yes,,,outgroup,no

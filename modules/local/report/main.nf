@@ -39,7 +39,7 @@ process REPORT {
                   params.generation_time ? "--generation-time ${params.generation_time}" : '',
                   params.generation_time_range ? "--generation-time-range '${params.generation_time_range}'" : '',
                   params.sampling_year ? "--sampling-year ${params.sampling_year}" : '',
-                  "--threshold-year ${params.dating_threshold_year}"].findAll { it }.join(' ')
+                  params.dating_threshold_year ? "--threshold-year ${params.dating_threshold_year}" : ''].findAll { it }.join(' ')
     def label = (params.transversions_only ? 'SNP set: transversions only (damage-robust)' : 'SNP set: all SNPs') +
                 (params.origin_pops ? " | origin search over: ${params.origin_pops}" : '')
     """

@@ -21,7 +21,15 @@ workflow DEMORIGIN {
     main:
     ch_versions = channel.empty()
 
-    ch_coords   = channel.fromPath(params.pop_coords, checkIfExists: true).first()
+    // Population selection (--populations: a list, or a table with coordinates / outgroup / origin columns)
+    // and sample exclusion (--exclude_samples). Without them every popmap / samplesheet population is used.
+    def popsel     = readPopulationSelection(params.populations)
+    def excluded   = readSampleList(params.exclude_samples)
+    def selecting  = popsel != null || excluded
+    checkPopulationTable(popsel)
+    ch_coords   = params.pop_coords
+        ? channel.fromPath(params.pop_coords, checkIfExists: true).first()
+        : channel.of(coordsFromTable(popsel)).collectFile(name: 'pop_coords_from_table.csv').first()
     ch_call_qc  = channel.empty()
     ch_mapping  = channel.value([])
     def has_years = params.sample_years as boolean
@@ -53,6 +61,9 @@ workflow DEMORIGIN {
         //    (historical: end masking) -> HaplotypeCaller GVCF -> GenomicsDBImport + GenotypeGVCFs
         //
         def rows = parseSamplesheet(params.input)
+        if (selecting) {
+            rows = selectEntries(rows.collect { r -> [r.id, r.population, r] }, popsel, excluded, 'samplesheet').collect { it[2] }
+        }
         known = rows.collect { it.id }.unique()
         if (!params.sample_ploidy) ploidy_of = rows.collectEntries { [it.id, it.ploidy] }
         else rows.each { r -> if (ploidy_of.containsKey(r.id) && ploidy_of[r.id] != r.ploidy)
@@ -65,7 +76,7 @@ workflow DEMORIGIN {
         ch_versions = ch_versions.mix(VARIANT_CALLING.out.versions)
         // popmap from the samplesheet unless one is given (e.g. to regroup samples without recalling)
         ch_popmap = params.popmap
-            ? channel.fromPath(params.popmap, checkIfExists: true).first()
+            ? (selecting ? channel.of(selectedPopmapText(params.popmap, popsel, excluded)).collectFile(name: 'popmap_selected.txt').first() : channel.fromPath(params.popmap, checkIfExists: true).first())
             : channel.of(rows.collect { "${it.id}\t${it.population}" }.unique().join('\n') + '\n')
                 .collectFile(name: 'popmap_from_input.txt').first()
         // collection years from the samplesheet feed the old-specimen analyses unless --sample_years is set
@@ -76,7 +87,13 @@ workflow DEMORIGIN {
         }
     } else {
         ch_vcf    = channel.fromPath(params.vcf, checkIfExists: true).map { [ [id: file(params.vcf).simpleName], it ] }
-        ch_popmap = channel.fromPath(params.popmap, checkIfExists: true).first()
+        ch_popmap = selecting ? channel.of(selectedPopmapText(params.popmap, popsel, excluded)).collectFile(name: 'popmap_selected.txt').first()
+                              : channel.fromPath(params.popmap, checkIfExists: true).first()
+    }
+    if (selecting && params.popmap) {
+        def kept  = popmapEntries(params.popmap).findAll { e -> (popsel == null || e[1] in popsel.names || e[1] == params.outgroup_pop) && !(e[0] in excluded) }
+        pop_names = kept.collect { it[1] }.unique()
+        known     = kept.collect { it[0] }
     }
 
     // haploid entries for samples this run does not have are probably misspelt: say so (they would be ignored)
@@ -261,4 +278,141 @@ workflow DEMORIGIN {
 
     emit:
     report = REPORT.out.html
+}
+
+
+/*
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    Population selection
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+*/
+
+// --populations: null (use every population), a comma-separated list, a file with one name per line, or a
+// table (.csv / .tsv / whitespace) with a header holding 'population' and optionally include, latitude,
+// longitude, role (ingroup | outgroup) and origin (yes | no). Returns [names: [...], table: [rows] or null].
+def readPopulationSelection(spec) {
+    if (!spec) return null
+    def text = spec.toString()
+    def f = file(text)
+    if (!f.exists()) {
+        if (text.contains('/') || text =~ /\.(csv|tsv|txt)$/) error "--populations ${text}: file not found"
+        def names = text.split(',').collect { it.trim() }.findAll { it }
+        return [names: names.unique(), table: null]
+    }
+    def lines = f.readLines().findAll { it.trim() && !it.trim().startsWith('#') }
+    if (!lines) error "--populations ${text}: the file is empty"
+    def sep = lines[0].contains('\t') ? /\t/ : (lines[0].contains(',') ? /,/ : /\s+/)
+    def head = lines[0].trim().split(sep).collect { it.trim().toLowerCase() }
+    def ip = popColumn(head, ['population', 'pop', 'name'])
+    if (ip == null) {          // a plain list, one population per line
+        return [names: lines.collect { it.trim().split(/[\s,]+/)[0] }.unique(), table: null]
+    }
+    def iinc = popColumn(head, ['include', 'use', 'selected'])
+    def ilat = popColumn(head, ['latitude', 'lat'])
+    def ilon = popColumn(head, ['longitude', 'lon', 'long', 'lng'])
+    def irole = popColumn(head, ['role', 'type'])
+    def iorig = popColumn(head, ['origin', 'origin_candidate'])
+    def rows = lines.drop(1).collect { line ->
+        def c = line.split(sep, -1).collect { it.trim() }
+        def lat = tableCell(c, ilat)
+        def lon = tableCell(c, ilon)
+        def orig = tableCell(c, iorig)
+        [population: tableCell(c, ip),
+         include   : isYes(tableCell(c, iinc)),
+         latitude  : lat ? (lat as double) : null,
+         longitude : lon ? (lon as double) : null,
+         role      : (tableCell(c, irole) ?: 'ingroup').toLowerCase(),
+         origin    : orig ? isYes(orig) : false]
+    }.findAll { it.population }
+    def bad = rows.findAll { !(it.role in ['ingroup', 'outgroup']) }
+    if (bad) error "--populations ${text}: role must be ingroup or outgroup (got '${bad[0].role}' for ${bad[0].population})"
+    return [names: rows.findAll { it.include }.collect { it.population }.unique(), table: rows]
+}
+
+def popColumn(head, names) {
+    return names.collect { n -> head.indexOf(n) }.find { i -> i >= 0 }
+}
+
+def tableCell(cells, i) {
+    return (i != null && i < cells.size()) ? cells[i] : null
+}
+
+def isYes(v) {
+    return v == null || v.toString().trim().toLowerCase() in ['', 'yes', 'y', 'true', 't', '1']
+}
+
+// --exclude_samples: null, a comma-separated list, or a file with one sample per line (first column)
+def readSampleList(spec) {
+    if (!spec) return []
+    def f = file(spec.toString())
+    if (f.exists()) {
+        return f.readLines().findAll { it.trim() && !it.trim().startsWith('#') }
+            .collect { it.trim().split(/[\s,]+/)[0] }.findAll { it && it.toLowerCase() != 'sample' }.unique()
+    }
+    return spec.toString().split(',').collect { it.trim() }.findAll { it }.unique()
+}
+
+// the table's outgroup and origin columns must agree with --outgroup_pop / --origin_pops, which every step
+// reads; scripts/demorigin_setup.py sets both from the table
+def checkPopulationTable(sel) {
+    if (sel == null || sel.table == null) return
+    def og = sel.table.findAll { it.role == 'outgroup' && it.include }.collect { it.population }
+    if (og.size() > 1) error "The populations table marks ${og.size()} populations as outgroup (${og.join(', ')}); give one."
+    if (og && params.outgroup_pop != og[0])
+        error "The populations table marks ${og[0]} as the outgroup, but --outgroup_pop is " +
+              "${params.outgroup_pop ?: 'not set'}. Add --outgroup_pop ${og[0]} (demorigin_setup.py does this for you)."
+    if (!og && params.outgroup_pop && sel.table.any { it.population == params.outgroup_pop && it.role != 'outgroup' })
+        error "--outgroup_pop ${params.outgroup_pop} is listed as an ingroup population in the populations table."
+    def orig = sel.table.findAll { it.origin && it.include }.collect { it.population }.sort()
+    def given = params.origin_pops ? params.origin_pops.toString().split(',').collect { it.trim() }.findAll { it }.sort() : []
+    if (orig && orig != given)
+        error "The populations table marks origin candidates ${orig.join(',')}, but --origin_pops is " +
+              "${given ? given.join(',') : 'not set'}. Add --origin_pops '${orig.join(',')}'."
+}
+
+// population coordinates from the table (when --pop_coords is not given)
+def coordsFromTable(sel) {
+    if (sel == null || sel.table == null)
+        error "Give --pop_coords (population,latitude,longitude), or a --populations table with latitude and longitude columns."
+    def ing = sel.table.findAll { it.include && it.role == 'ingroup' }
+    def missing = ing.findAll { it.latitude == null || it.longitude == null }.collect { it.population }
+    if (missing) error "The populations table has no latitude/longitude for: ${missing.join(', ')} (or give --pop_coords)."
+    return (['population,latitude,longitude'] + ing.collect { "${it.population},${it.latitude},${it.longitude}" }).join('\n') + '\n'
+}
+
+// [sample, population] pairs of a popmap file
+def popmapEntries(path) {
+    return file(path, checkIfExists: true).readLines().findAll { it.trim() && !it.trim().startsWith('#') }
+        .collect { it.trim().split(/\s+/) }.findAll { it.size() >= 2 }.collect { [it[0], it[1]] }
+}
+
+// keep entries ([sample, population, ...]) of selected populations (plus the outgroup), minus excluded samples;
+// stop on population or sample names the input does not have (misspellings would otherwise drop data silently)
+def selectEntries(entries, sel, excluded, what) {
+    def present = entries.collect { it[1] }.unique()
+    def samples = entries.collect { it[0] }.unique()
+    def og = params.outgroup_pop
+    if (sel != null) {
+        def unknown = sel.names.findAll { !(it in present) }
+        if (unknown)
+            error "--populations names ${unknown.join(', ')}, which no sample has. Populations in the ${what ?: 'popmap'}: ${present.sort().join(', ')}"
+    }
+    def nosuch = excluded.findAll { !(it in samples) }
+    if (nosuch) log.warn "--exclude_samples lists samples that are not in the ${what ?: 'popmap'} (ignored): ${nosuch.join(', ')}"
+    def keep = entries.findAll { e -> (sel == null || e[1] in sel.names || e[1] == og) && !(e[0] in excluded) }
+    def ing = keep.collect { it[1] }.unique().findAll { it != og }
+    if (ing.size() < 2) error "Population selection leaves ${ing.size()} ingroup population(s) (${ing.join(', ')}); at least 2 are needed."
+    if (what) {   // report once, from the input that defines the samples
+        def dropped = present.findAll { !(it in ing) && it != og }
+        log.info "Populations analysed (${ing.size()}): ${ing.join(', ')}" +
+                 (dropped ? "; not used: ${dropped.join(', ')}" : '') +
+                 (excluded ? "; samples excluded: ${excluded.findAll { it in samples }.size()}" : '')
+    }
+    return keep
+}
+
+// the text of a popmap with only the selected populations and samples
+def selectedPopmapText(path, sel, excluded) {
+    def keep = selectEntries(popmapEntries(path), sel, excluded, params.input ? null : 'popmap')
+    return keep.collect { "${it[0]}\t${it[1]}" }.join('\n') + '\n'
 }

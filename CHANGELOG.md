@@ -387,3 +387,15 @@ From a review of the methodology and code:
   - Cache-safe: the setting is not part of the task hash, so `-resume` keeps every finished task. A test task run without and then with it was cached on the second run. GADMA's checkpoint fingerprint already ignores the process count, so finished fits are still reused.
   - Existing run folders on 1.21.0 or older: add the three `envWhitelist` lines to the run's `demorigin.config` instead.
   - Tested with a stand-in `singularity` that passes only what Nextflow hands it, as the real one does: the task saw `DEMORIGIN_CPUS=1` before the fix and the task's CPUs after it. A unit test checks that every module reading `DEMORIGIN_CPUS` sets it in `beforeScript`, and that all three engines pass it in.
+
+## 1.22.0 (2026-12-17)
+General-purpose release: any organism, any populations, any cluster, chosen at run time.
+- **`--populations`**: the populations to analyse, as `'A,B,C'`, a file of names, or a populations table. The outgroup is always kept. Unknown names stop the run with the list of populations present; fewer than two ingroup populations is an error. The log lists the populations analysed and left out. On the reads route, samples of unselected populations are not mapped or called.
+- **`--exclude_samples`**: samples to leave out (`'S1,S2'` or a file), without editing the popmap or samplesheet. Unknown names give one warning.
+- **Populations table** (`assets/populations_template.csv`): `population,include,latitude,longitude,role,origin`. It can replace `--pop_coords` (coordinates are written from it). Its outgroup and origin columns are checked against `--outgroup_pop` and `--origin_pops`, and a mismatch stops with the exact values to give.
+- **No study-specific defaults.** `--dating_threshold_year` is optional (it was 1492): without it, splits are dated but not compared with a year, and the report no longer mentions one. Report wording is neutral ("after / before {year}").
+- **Any SLURM cluster's partitions.** `conf/slurm_tiered.config` replaces `conf/clark_slurm.config` (which now includes it, so existing run folders keep working). Partitions and their hours are settings, `--slurm_queues 'short,long,unlimited'` and `--slurm_hours '23,143,1440'`, with Clark University's as defaults. Times are capped at each tier's hours.
+- **Setup script:** lists the populations in your data and asks which to analyse and which samples to leave out; asks for an optional threshold year; the `tiered` scheme asks for your three partitions and their hours and puts the head job on the third. Answers files with `slurm_scheme: clark` still work.
+- **`assets/params_template.yml`**: a commented params file covering every common choice.
+- **README:** new *Adapting to your data* section; generic examples. `power/scenarios.yml` is marked as a worked example, and its `threshold_year` is optional.
+- Unchanged: results for the same inputs and settings, task hashes for runs that do not use the new options (so `-resume` keeps finished work), and the containers (the 1.21.x images work; no rebuild needed).
