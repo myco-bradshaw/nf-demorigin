@@ -64,14 +64,18 @@ def read_years(p):
     return yrs
 
 
-def load(vcf, pm, outgroup, ancestral, haploid, block_bp, pop_call_rate=0.0, max_missing=None):
-    """Per specimen and genomic block: derived allele dosage and called sites at transversion SNPs.
+def load(vcf, pm, outgroup, ancestral, haploid, block_bp, pop_call_rate=0.0, max_missing=None,
+         old=frozenset(), old_min_dp=None):
+    """Per specimen and genomic block: derived allele dosage, called sites, and read depth (sum and number of
+    genotypes with a depth) at transversion SNPs.
 
     Sites must pass the callable-length rules: in each ingroup population at least ceil(pop_call_rate x n)
-    samples called, and over all popmap samples (outgroup included) at most max_missing missing."""
+    samples called, and over all popmap samples (outgroup included) at most max_missing missing. Genotypes of
+    specimens in `old` with depth below old_min_dp (or no depth) are left out of the derived share."""
     samples = idx = out_idx = None
     blocks = {}
-    D, C = [], []           # per block: arrays over specimens
+    D, C, R, N = [], [], [], []     # per block: arrays over specimens
+    masked = None
     n_pol, n_tv, n_snp, n_rule_fail, n_anc = 0, 0, 0, 0, 0
     rule = None
     with open_any(vcf) as fh:
@@ -82,6 +86,8 @@ def load(vcf, pm, outgroup, ancestral, haploid, block_bp, pop_call_rate=0.0, max
                 names = line.rstrip("\n").split("\t")[9:]
                 samples = [s for s in names if pm.get(s) not in (None, outgroup)]
                 idx = [names.index(s) for s in samples]
+                masked = np.zeros(len(samples), int)
+                is_old = [s in old for s in samples]
                 out_idx = [i for i, s in enumerate(names) if pm.get(s) == outgroup]
                 if ancestral == "outgroup" and not out_idx:
                     sys.exit(f"no samples of the outgroup population {outgroup!r} in the VCF")
@@ -98,10 +104,13 @@ def load(vcf, pm, outgroup, ancestral, haploid, block_bp, pop_call_rate=0.0, max
             ref, alt = f[3].upper(), f[4].upper()
             if len(ref) != 1 or len(alt) != 1 or alt in (".", "*"):
                 continue
+            fmt = f[8].split(":")
             try:
-                gti = f[8].split(":").index("GT")
+                gti = fmt.index("GT")
             except ValueError:
                 continue
+            dpi = fmt.index("DP") if "DP" in fmt else None
+            adi = fmt.index("AD") if "AD" in fmt else None
             gts = f[9:]
 
             def alleles(i):
@@ -145,12 +154,19 @@ def load(vcf, pm, outgroup, ancestral, haploid, block_bp, pop_call_rate=0.0, max
             b = blocks.get(key)
             if b is None:
                 b = blocks[key] = len(D)
-                D.append(np.zeros(len(samples)))
-                C.append(np.zeros(len(samples)))
+                for arr in (D, C, R, N):
+                    arr.append(np.zeros(len(samples)))
             for k, i in enumerate(idx):
                 als = [x for x in alleles(i) if x in ("0", "1")]
                 if not als:
                     continue
+                dp = depth(gts[i], dpi, adi)
+                if is_old[k] and old_min_dp and (dp is None or dp < old_min_dp):
+                    masked[k] += 1
+                    continue
+                if dp is not None:
+                    R[b][k] += dp
+                    N[b][k] += 1
                 if samples[k] in haploid:
                     if len(set(als)) != 1:
                         continue          # a heterozygous call in a haploid specimen: missing
@@ -160,10 +176,34 @@ def load(vcf, pm, outgroup, ancestral, haploid, block_bp, pop_call_rate=0.0, max
                 C[b][k] += 1
     if samples is None:
         sys.exit("VCF has no #CHROM line")
-    return samples, np.array(D), np.array(C), {"polarised_snps": n_pol, "transversion_snps": n_tv,
+    return samples, np.array(D), np.array(C), np.array(R), np.array(N), masked, {
+                                               "polarised_snps": n_pol, "transversion_snps": n_tv,
                                                "snps_passing_callable_rules": n_snp,
                                                "snps_with_ancestral_state_called": n_anc,
                                                "snps_failing_callable_rules": n_rule_fail}
+
+
+def depth(gt_field, dpi, adi):
+    """Read depth of one genotype: FORMAT/DP, else the sum of FORMAT/AD; None when neither is there."""
+    f = gt_field.split(":")
+    if dpi is not None and dpi < len(f) and f[dpi] not in (".", ""):
+        try:
+            return float(f[dpi])
+        except ValueError:
+            pass
+    if adi is not None and adi < len(f) and f[adi] not in (".", ""):
+        try:
+            return float(sum(int(v) for v in f[adi].split(",") if v not in (".", "")))
+        except ValueError:
+            pass
+    return None
+
+
+def year_depth_fit(x, y, logd):
+    """Least squares of derived share on collection year and log mean depth: (year slope, depth slope)."""
+    X = np.column_stack([np.ones_like(x), x - x.mean(), logd - logd.mean()])
+    beta = np.linalg.lstsq(X, y, rcond=None)[0]
+    return float(beta[1]), float(beta[2])
 
 
 def slope(x, y):
@@ -189,6 +229,10 @@ def main():
                     help="share of SNPs kept by site-quality filters that drop no invariant sites; SNPs are divided by it")
     ap.add_argument("--perm-popmap", default=None,
                     help="populations for the within-population date randomisation (default: --popmap), e.g. refined")
+    ap.add_argument("--old-year", type=float, default=None,
+                    help="specimens collected before this year are 'old' (for --old-min-depth)")
+    ap.add_argument("--old-min-depth", type=float, default=None,
+                    help="old specimens' genotypes below this read depth (FORMAT/DP or summed AD) are left out")
     ap.add_argument("--rate-range", default=None,
                     help="'lo,hi' substitution rate per site per year to test against (mutation rate / generation time)")
     ap.add_argument("--block-bp", type=int, default=1000000)
@@ -203,8 +247,9 @@ def main():
     pm = read_popmap(a.popmap)
     yrs = read_years(a.years)
     haploid = set(open(a.haploid).read().split()) if a.haploid else set()
-    samples, D, C, counts = load(a.vcf, pm, a.outgroup, a.ancestral, haploid, a.block_bp, a.pop_call_rate,
-                                 a.max_missing)
+    old = frozenset(k for k, y_ in yrs.items() if a.old_year is not None and y_ < a.old_year)
+    samples, D, C, R, N, masked, counts = load(a.vcf, pm, a.outgroup, a.ancestral, haploid, a.block_bp,
+                                               a.pop_call_rate, a.max_missing, old, a.old_min_depth)
     res = {"version": VERSION, "method": "root-to-tip regression of derived-allele share (transversions) on "
            "collection year; block bootstrap and date randomisation", "ancestral": a.ancestral,
            **counts, "snp_survival": a.snp_survival, "callable_rules": {"pop_call_rate": a.pop_call_rate,
@@ -222,9 +267,15 @@ def main():
     rows = []
     for k, s in enumerate(samples):
         c = float(C[:, k].sum()) if len(D) else 0.0
+        nd = float(N[:, k].sum()) if len(D) else 0.0
         rows.append({"sample": s, "population": pm.get(s, ""), "year": yrs.get(s, ""),
                      "transversion_sites_called": int(c),
-                     "derived_share": float(D[:, k].sum() / c) if c else float("nan"), "used": k in keep})
+                     "derived_share": float(D[:, k].sum() / c) if c else float("nan"),
+                     "mean_depth": float(R[:, k].sum() / nd) if nd else float("nan"),
+                     "old": s in old, "genotypes_masked_low_depth": int(masked[k]) if masked is not None else 0,
+                     "used": k in keep})
+    res["old_specimens"] = {"before_year": a.old_year, "min_depth": a.old_min_depth,
+                            "genotypes_masked": int(masked.sum()) if masked is not None else 0}
     x = np.array([yrs[samples[k]] for k in keep], float)
     span = float(x.max() - x.min()) if len(x) else 0.0
     res.update(n_specimens=len(keep), year_span=span, oldest_year=float(x.min()) if len(x) else None,
@@ -233,18 +284,31 @@ def main():
         res.update(usable=False, verdict=f"not tested: {len(keep)} dated specimens over {span:.0f} years "
                    f"(need >= 3 over >= {a.min_span:g}) and {len(D)} genomic blocks")
         return write(a, res, rows)
-    Dk, Ck = D[:, keep], C[:, keep]
+    Dk, Ck, Rk, Nk = D[:, keep], C[:, keep], R[:, keep], N[:, keep]
     y = Dk.sum(0) / Ck.sum(0)
     b0 = slope(x, y)
+    # depth: does the derived share follow read depth rather than (or as well as) collection year?
+    has_depth = bool((Nk.sum(0) > 0).all())
+    if has_depth:
+        logd = np.log(Rk.sum(0) / Nk.sum(0))
+        dep_ok = np.ptp(logd) > 0
+        adj0 = year_depth_fit(x, y, logd) if dep_ok else None
+    else:
+        dep_ok, adj0 = False, None
     rng = np.random.default_rng(a.seed)
-    boots = []
+    boots, adj_boots = [], []
     nb = len(D)
     for _ in range(a.bootstrap):
         ib = rng.integers(0, nb, nb)
         cc = Ck[ib].sum(0)
         if (cc == 0).any():
             continue
-        boots.append(slope(x, Dk[ib].sum(0) / cc))
+        yb = Dk[ib].sum(0) / cc
+        boots.append(slope(x, yb))
+        if adj0 is not None:
+            nn = Nk[ib].sum(0)
+            if (nn > 0).all():
+                adj_boots.append(year_depth_fit(x, yb, np.log(Rk[ib].sum(0) / nn)))
     boots = np.array(boots)
     lo, hi = (float(v) for v in np.percentile(boots, [2.5, 97.5]))
     # date randomisation: all specimens, and within populations
@@ -270,6 +334,32 @@ def main():
     if b0 < 0 and hi < 0:
         res["warning"] = ("older specimens carry MORE derived alleles than younger ones: an artefact (damage beyond "
                           "transversions, contamination, genotyping error at low depth, or reference bias), not a clock")
+    # depth check
+    dc = {"checked": adj0 is not None}
+    if adj0 is None:
+        dc["reason"] = ("no read depth (FORMAT/DP or AD) in the VCF" if not has_depth
+                        else "every specimen has the same mean depth")
+        depth_explains = False
+    else:
+        ab = np.array(adj_boots)
+        ylo, yhi = (float(v) for v in np.percentile(ab[:, 0], [2.5, 97.5]))
+        dlo, dhi = (float(v) for v in np.percentile(ab[:, 1], [2.5, 97.5]))
+        depth_effect = dlo > 0 or dhi < 0
+        depth_explains = bool(depth_effect and lo > 0 and not ylo > 0)
+        dc.update(r_year_vs_log_depth=float(np.corrcoef(x, logd)[0, 1]),
+                  slope_per_year_depth_adjusted=adj0[0], slope_depth_adjusted_ci95=[ylo, yhi],
+                  derived_share_per_log_depth=adj0[1], derived_share_per_log_depth_ci95=[dlo, dhi],
+                  depth_effect=bool(depth_effect))
+        dc["verdict"] = ("the slope on year goes away once read depth is allowed for: depth, not time, explains it"
+                         if depth_explains else
+                         "derived share changes with read depth, but the slope on year remains with depth allowed for"
+                         if depth_effect and lo > 0 else
+                         "derived share changes with read depth (the slope on year is not significant either way)"
+                         if depth_effect else "no effect of read depth on the derived share")
+        if abs(dc["r_year_vs_log_depth"]) > 0.8:
+            dc["note"] = ("collection year and depth are strongly correlated (|r| > 0.8): their effects can hardly be "
+                          "told apart; --temporal_old_min_depth tests whether the slope survives on well-covered genotypes")
+    res["depth_check"] = dc
     # rate per site per year
     if a.callable_bp:
         scale = n_snp / L_eff                   # polarised SNPs per callable bp with the ancestral state known
@@ -278,7 +368,7 @@ def main():
         res["rate_upper_bound"] = max(0.0, hi * scale)
         res["rate_bootstrap_draws"] = [float(v) for v in (boots * scale)[:1000]]
     usable = bool(b0 > 0 and lo > 0 and p_all < 0.05 and (p_within is None or p_within < 0.05)
-                  and a.callable_bp)
+                  and a.callable_bp and not depth_explains)
     res["usable"] = usable
     why = []
     if not b0 > 0:
@@ -291,6 +381,8 @@ def main():
         why.append(f"within-population randomisation p = {p_within:.2f}")
     if not a.callable_bp:
         why.append("no callable length to turn the slope into a rate per site")
+    if depth_explains:
+        why.append("the slope goes away once read depth is allowed for")
     res["verdict"] = ("a clock: the specimens' collection years date the substitutions" if usable else
                       "no usable clock (" + "; ".join(why) + ")")
     if a.rate_range and a.callable_bp:
@@ -310,7 +402,8 @@ def main():
 def write(a, res, rows):
     with open(a.out + ".json", "w") as fh:
         json.dump(res, fh, indent=2)
-    cols = ["sample", "population", "year", "transversion_sites_called", "derived_share", "used"]
+    cols = ["sample", "population", "year", "transversion_sites_called", "derived_share", "mean_depth", "old",
+            "genotypes_masked_low_depth", "used"]
     with open(a.out + "_samples.tsv", "w") as fh:
         fh.write("\t".join(cols) + "\n")
         for r in rows:

@@ -1,5 +1,6 @@
 """v1.24: temporal-signal step (rate per year from collection years) and the default mutation rate."""
 import argparse
+import csv
 import json
 import os
 import subprocess
@@ -207,3 +208,64 @@ def test_temporal_rate_allows_for_sites_the_outgroup_misses(tmp_path):
     res = json.load(open(tmp_path / "og.json"))
     assert res["ancestral_callable_fraction"] == pytest.approx(0.7, abs=0.03)
     assert 0.8 * mu < res["rate_per_site_per_year"] < 1.2 * mu
+
+
+def _depth_artefact(vcf, out, mean_depth, rng, loss=0.5, low=8):
+    """Add FORMAT/DP; at genotypes with DP < low, each derived allele (vs the outgroup O1/O2) is read as
+    ancestral with probability `loss` (a reference-bias-like artefact of thin coverage)."""
+    with open(vcf) as fi, open(out, "w") as fo:
+        for line in fi:
+            if line.startswith("##"):
+                fo.write(line)
+                continue
+            if line.startswith("#"):
+                fo.write('##FORMAT=<ID=DP,Number=1,Type=Integer,Description="Read depth">\n' + line)
+                continue
+            f = line.rstrip("\n").split("\t")
+            og = f[9 + len(mean_depth)].replace("|", "/").split("/")[0]
+            f[8] = "GT:DP"
+            for k, md in enumerate(mean_depth):
+                dp = int(rng.poisson(md))
+                al = f[9 + k].replace("|", "/").split("/")
+                if dp < low:
+                    al = [og if (a != og and rng.random() < loss) else a for a in al]
+                f[9 + k] = "/".join(al) + f":{dp}"
+            for j in (len(mean_depth), len(mean_depth) + 1):
+                f[9 + j] = f[9 + j].replace("|", "/") + ":30"
+            fo.write("\t".join(f) + "\n")
+
+
+def test_temporal_depth_check_catches_a_depth_artefact(tmp_path):
+    pytest.importorskip("msprime")
+    L = 10_000_000
+    years_back = list(range(0, 120, 6))                     # 20 specimens, 1880-2000 (3000 - t in the year file)
+    vcf = simulate(tmp_path, [0] * 20, 1e-8, L, 3000, 20000, 11)   # all contemporary: no clock at all
+    (tmp_path / "yrs.csv").write_text("sample,year\n" + "".join(f"S{i},{2000 - t}\n" for i, t in enumerate(years_back)))
+    rng = np.random.default_rng(4)
+    # thinner coverage the older the specimen, with scatter so that year and depth can be told apart
+    md = [max(3.0, 22 - 0.12 * t + rng.normal(0, 4)) for t in years_back]
+    art = tmp_path / "art.vcf"
+    _depth_artefact(vcf, art, md, rng)
+    base = [sys.executable, os.path.join(BIN, "temporal_signal.py"), "--vcf", art, "--popmap", tmp_path / "pm.txt",
+            "--years", tmp_path / "yrs.csv", "--outgroup", "OUT", "--callable-bp", str(L),
+            "--bootstrap", "200", "--permutations", "200"]
+    r = subprocess.run(base + ["--out", tmp_path / "a"], capture_output=True, text=True)
+    assert r.returncode == 0, r.stderr
+    a = json.load(open(tmp_path / "a.json"))
+    # the artefact makes a slope on year...
+    assert a["slope_ci95"][0] > 0
+    # ...which the depth check attributes to depth, so there is no clock
+    dc = a["depth_check"]
+    assert dc["checked"] and dc["depth_effect"]
+    assert dc["slope_depth_adjusted_ci95"][0] <= 0
+    assert not a["usable"] and "read depth" in a["verdict"]
+    # a depth floor for old specimens removes the thin genotypes of those collected before 1950
+    r = subprocess.run(base + ["--old-year", "1950", "--old-min-depth", "8", "--out", tmp_path / "b"],
+                       capture_output=True, text=True)
+    assert r.returncode == 0, r.stderr
+    b = json.load(open(tmp_path / "b.json"))
+    assert b["old_specimens"]["genotypes_masked"] > 0
+    rows = list(csv.DictReader(open(tmp_path / "b_samples.tsv"), delimiter="\t"))
+    assert all(int(x["genotypes_masked_low_depth"]) == 0 for x in rows if x["old"] == "False")
+    assert b["slope_per_year"] < a["slope_per_year"]
+    assert "not significant" in b["depth_check"]["verdict"]

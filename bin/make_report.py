@@ -137,7 +137,8 @@ def rank_topologies(summaries, cis=None):
             return cis.get(r.get("run_id") or f"{r['set_id']}__{r['order_id']}") or {}
 
         def loglik(r):
-            v = None if r.get("ancestral_misid") else r.get("loglik_recomputed")
+            # a recomputed value on the folded spectrum (fitted misid of unknown value) is not GADMA's likelihood
+            v = None if (r.get("ancestral_misid") and r.get("p_misid") is None) else r.get("loglik_recomputed")
             if v is None:
                 v = r.get("aic_model_loglik", r.get("logLL_model_loglik"))
             return v
@@ -1264,7 +1265,7 @@ def date_splits(tl_rows, mu=None, mu_range=None, g=None, g_range=None, sampling_
 
 TEMPORAL_FIELDS = ["n_specimens", "oldest_year", "newest_year", "year_span", "snps_passing_callable_rules",
                    "snps_failing_callable_rules", "polarised_snps", "transversion_snps", "ancestral_callable_fraction",
-                   "snp_survival", "randomisation_populations", "slope_per_year",
+                   "snp_survival", "randomisation_populations", "old_specimens", "depth_check", "slope_per_year",
                    "slope_ci95", "p_date_randomisation", "p_date_randomisation_within_populations",
                    "rate_per_site_per_year", "rate_ci95", "rate_upper_bound", "rate_range_tested",
                    "fast_end_ruled_out", "slow_end_ruled_out", "usable", "verdict", "warning"]
@@ -1292,6 +1293,12 @@ def choose_dating_rate(a):
     if ts:
         for k in TEMPORAL_FIELDS:
             v = ts.get(k)
+            if isinstance(v, dict):         # nested results (depth check, old specimens): one row per field
+                for kk, vv in v.items():
+                    rows.append({"statistic": f"{k}.{kk}", "value": ", ".join(f"{x:.4g}" for x in vv)
+                                 if isinstance(vv, list) else (f"{vv:.4g}" if isinstance(vv, float)
+                                                               else ("" if vv is None else str(vv)))})
+                continue
             rows.append({"statistic": k, "value": ", ".join(f"{x:.4g}" for x in v) if isinstance(v, list)
                          else (f"{v:.4g}" if isinstance(v, float) else ("" if v is None else str(v)))})
         if ts.get("slope_per_year") is None:
@@ -1309,6 +1316,13 @@ def choose_dating_rate(a):
                           "caveat" if not ts.get("usable") else "note"))
             if ts.get("warning"):
                 notes.append(("Temporal signal: " + ts["warning"] + ".", "caveat"))
+            dc = ts.get("depth_check") or {}
+            if dc.get("checked") and dc.get("depth_effect"):
+                notes.append((f"Temporal signal, read depth: {dc['verdict']} (year and log depth r = "
+                              f"{dc['r_year_vs_log_depth']:.2f})." + (f" {dc['note'][0].upper()}{dc['note'][1:]}."
+                                                                      if dc.get("note") else ""), "caveat"))
+            elif not dc.get("checked") and dc.get("reason"):
+                notes.append((f"Temporal signal: read depth not checked ({dc['reason']}).", "note"))
     usable = bool(ts and ts.get("usable") and ts.get("rate_bootstrap_draws"))
     if mode in ("auto", "temporal") and usable:
         kw["rate_y"] = ts["rate_bootstrap_draws"]
@@ -1535,11 +1549,17 @@ def fit_quality(best):
     rows, notes = [], []
     req = [r for r in best.values() if r.get("ancestral_misid_requested") and not r.get("ancestral_misid_fitted")]
     if req:
-        notes.append("Ancestral misidentification was requested (--ancestral_misid) but the GADMA fits have no "
-                     "misidentification parameter: GADMA 2.0.3 ignores the setting for the structure models used "
-                     "here. Fits, residuals, CIs and refits therefore all use the unfolded spectrum (earlier "
-                     "versions folded it in the steps after GADMA, comparing the model with data it was not fitted "
-                     "to). The polarization check in goodness_of_fit.tsv estimates the misassigned share afterwards.")
+        notes.append("Ancestral misidentification was requested (--ancestral_misid) but these GADMA fits have no "
+                     "misidentification parameter: they were run by stock GADMA 2.0.3, which ignores the setting for "
+                     "structure models (pipeline >= 1.25.0 runs it through gadma_patched.py, which fixes this). Fits, "
+                     "residuals, CIs and refits use the unfolded spectrum; the polarization check in "
+                     "goodness_of_fit.tsv estimates the misassigned share afterwards. Rerun to fit it.")
+    fitted = {sid: r for sid, r in best.items() if r.get("p_misid") is not None}
+    if fitted:
+        notes.append("Ancestral misidentification was fitted with the demography (GADMA p_misid): "
+                     + "; ".join(f"{sid} {r['p_misid']:.3f}" for sid, r in sorted(fitted.items()))
+                     + ". Residuals, CIs (p_misid has its own Godambe interval) and refits use the unfolded spectrum "
+                     "with that share applied to the model.")
     for sid, run in best.items():
         g = run.get("goodness_of_fit")
         if not g:
@@ -1558,7 +1578,10 @@ def fit_quality(best):
             row[f"{k}_mean_residual"] = v.get("mean_residual")
         pol = g.get("polarization") or {}
         if pol.get("checked"):
-            row.update({"p_misid_post_hoc": pol.get("p_misid"), "misid_loglik_gain": pol.get("loglik_gain"),
+            fit_ = pol.get("p_misid_source") == "fitted by GADMA"
+            row.update({"p_misid_fitted": pol.get("p_misid") if fit_ else None,
+                        "p_misid_post_hoc": pol.get("p_misid_extra") if fit_ else pol.get("p_misid"),
+                        "misid_loglik_gain": pol.get("loglik_gain"),
                         "fraction_gt3_folded": pol.get("fraction_abs_gt3_folded"),
                         "fraction_gt3_with_misid": pol.get("fraction_abs_gt3_with_misid"),
                         "polarization_signal": pol.get("signal")})
@@ -1567,6 +1590,8 @@ def fit_quality(best):
         rows.append(row)
         if g.get("misfit_pattern") and lvl in ("poor", "moderate"):
             notes.append(f"{sid}: where the model misses — {g['misfit_pattern']} (goodness_of_fit.tsv, by region).")
+        if pol.get("signal") == "fitted" and (pol.get("p_misid_extra") or 0) >= 0.01:
+            notes.append(f"{sid}: polarization — {pol['note']}.")
         if pol.get("signal") == "strong":
             notes.append(f"{sid}: polarization — {pol['note']}: about {pol['p_misid']:.1%} of SNPs look misassigned "
                          f"(logL gain {pol['loglik_gain']:.0f}); |residual| > 3 in "

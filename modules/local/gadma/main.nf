@@ -152,6 +152,7 @@ process GADMA {
     cat <<-END_VERSIONS > versions.yml
     "${task.process}":
     \$(py_versions.py python gadma moments dadi numpy scipy)
+        gadma_patch: \$(gadma_patched.py --patch-id)
     END_VERSIONS
     """
 

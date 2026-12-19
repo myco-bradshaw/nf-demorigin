@@ -51,7 +51,7 @@ import gadma_ci as gc  # noqa: E402
 from demorigin_version import VERSION  # noqa: E402
 
 PENALTY = 1e12
-REFIT_ALGORITHM = 2     # bump when the refit procedure changes, so stored results are not reused
+REFIT_ALGORITHM = 3     # bump when the refit procedure changes, so stored results are not reused
 # moments warns on every trial point where the model spectrum dips below 0; harmless during a search
 logging.getLogger("Inference").setLevel(logging.ERROR)
 T0 = time.time()
@@ -166,8 +166,7 @@ def founder_tests(d0, params, u_full, ll_full, data, boots, pops, ns, folded, lo
             def func_ex(p, ns_):
                 u = np.log(np.asarray(p, float))
                 u[i_s] = u[i_e] - u[i_s]       # founding = present / ratio
-                m = moments.Spectrum.from_demes(gc.build(d0, params, u), sampled_demes=pops, sample_sizes=ns_)
-                return m.fold() if folded else m
+                return gc.model_spectrum(d0, params, u, pops, ns_, folded)
             p0 = np.exp(u_null_full)
             p0[i_s] = 1.0
             import inspect
@@ -272,16 +271,16 @@ def main():
     fs = next((f for f in a.fs if os.path.basename(f) == f"{topo}.fs"), None)
     bdir = next((d for d in a.bootstrap_dirs if os.path.basename(d.rstrip("/")) == f"{topo}_bootstrap"), None)
     yml = gc.find_demes_yaml(gdir, a.criterion) if gdir else None
-    import summarize_gadma as sg
-    fold = bool(a.fold and gdir and sg.misid_fitted(gdir))   # as GADMA_CI: fold only for a fitted misid
     if not (yml and fs and bdir):
         out.update(status="failed", reason=f"inputs of {rid} not found (gadma dir {gdir}, fs {fs}, bootstraps {bdir})")
         return finish(out)
+    fold, p_mis, mis_info = gc.misid_setup(gdir, yml, a.fold)     # as GADMA_CI
+    out.update(mis_info)
     # ---- a stored result for exactly these inputs?
     h = hashlib.md5()
     for f in [yml, fs] + sorted(glob.glob(os.path.join(bdir, "*.fs"))):
         h.update(open(f, "rb").read())
-    h.update(json.dumps([REFIT_ALGORITHM, fold, a.founder_tests, a.bootstraps, a.maxiter, a.bound_fold, a.eps, a.criterion,
+    h.update(json.dumps([REFIT_ALGORITHM, fold, p_mis, a.founder_tests, a.bootstraps, a.maxiter, a.bound_fold, a.eps, a.criterion,
                          run["population_order"]]).encode())
     key = h.hexdigest()
     stored = os.path.join(a.store, f"{rid}.{key}") if a.store else ""
@@ -296,6 +295,8 @@ def main():
     ns = [n - 1 for n in data.shape]
     d0 = g.asdict()
     params = gc.free_parameters(d0)
+    if p_mis is not None and not data.folded:
+        params.append(gc.misid_parameter(p_mis))
     u0 = np.log([p["value"] for p in params])
     ev = gc.Evaluator(d0, params, pops, ns, data.folded, a.cpus)
     # parameters that can be moved at all (perturbation keeps the graph valid)
@@ -310,6 +311,10 @@ def main():
             idx.append(i)
     lb = math.log(a.bound_fold)
     lo, hi = u0[idx] - lb, u0[idx] + lb
+    for k, i in enumerate(idx):         # p_misid stays below 0.5
+        if params[i]["kind"] == "misid":
+            hi[k] = min(hi[k], math.log(gc.MISID_MAX))
+            lo[k] = min(lo[k], hi[k] - 1e-6)
     m0 = ev(u0)
     ll0 = gc.ll(m0, data)
     out.update(loglik_gadma=ll0, n_parameters=len(idx), bound_fold=a.bound_fold, folded_for_ci=bool(data.folded))

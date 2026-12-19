@@ -36,6 +36,8 @@ process TEMPORAL_SIGNAL {
     def rules = "--pop-call-rate ${params.min_pop_call_rate ?: 0}" +
                 (params.max_missing != null ? " --max-missing ${params.max_missing}" : '')
     def pperm = perm_popmap ? '--perm-popmap perm_popmap.txt' : ''
+    def oldd  = "--old-year ${params.old_sample_year}" +
+                (params.temporal_old_min_depth ? " --old-min-depth ${params.temporal_old_min_depth}" : '')
     def surv = (params.scale_length_by_site_filters && callable && !params.callable_length) ?
         "--snp-survival \$(python -c \"import json; v=json.load(open('${callable}')).get('site_quality_snp_survival'); print(v if v else 1)\")" : ''
     def L = params.callable_length ? "--callable-bp ${params.callable_length}" :
@@ -43,7 +45,7 @@ process TEMPORAL_SIGNAL {
     """
     temporal_signal.py \\
         --vcf ${vcf} --popmap ${popmap} --years ${years} \\
-        --ancestral ${anc} ${outgroup} ${hap} ${L} ${rr} ${rules} ${surv} ${pperm} \\
+        --ancestral ${anc} ${outgroup} ${hap} ${L} ${rr} ${rules} ${surv} ${pperm} ${oldd} \\
         --block-bp ${params.temporal_block_bp} \\
         --bootstrap ${params.temporal_bootstrap} --permutations ${params.temporal_permutations} \\
         --min-span ${params.temporal_min_span} --seed ${params.seed} \\
