@@ -1,0 +1,49 @@
+repository_type: pipeline
+
+nf_core_version: 4.2.2
+
+lint:
+  files_unchanged:
+    - docs/CONTRIBUTING.md
+    - .prettierignore
+    - CODE_OF_CONDUCT.md
+    - assets/nf-core-demorigin_logo_light.png
+    - docs/images/nf-core-demorigin_logo_light.png
+    - docs/images/nf-core-demorigin_logo_dark.png
+    - .github/ISSUE_TEMPLATE/bug_report.yml
+    - .github/PULL_REQUEST_TEMPLATE.md
+    - assets/email_template.txt
+    - docs/README.md
+  nextflow_config:
+    - manifest.name
+    - manifest.homePage
+  multiqc_config:
+    - report_comment
+  files_exist:
+    - conf/igenomes.config
+    - conf/igenomes_ignored.config
+    - CODE_OF_CONDUCT.md
+    - assets/nf-core-demorigin_logo_light.png
+    - docs/images/nf-core-demorigin_logo_light.png
+    - docs/images/nf-core-demorigin_logo_dark.png
+    - .github/ISSUE_TEMPLATE/config.yml
+    - .github/workflows/awstest.yml
+    - .github/workflows/awsfulltest.yml
+
+template:
+  org: myco-bradshaw
+  name: demorigin
+  description: Demographic modelling with GADMA2 and inference of geographic origin
+    and spread from a population VCF or from reads
+  author: Alexander J. Bradshaw
+  version: 1.26.0dev
+  force: true
+  outdir: /tmp/tpl/out
+  skip_features:
+    - igenomes
+    - fastqc
+    - seqera_platform
+    - gpu
+    - codespaces
+    - rocrate
+  is_nfcore: false
