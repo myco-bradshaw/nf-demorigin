@@ -16,19 +16,29 @@ workflow {
     main:
     if (params.help) {
         log.info "Usage: nextflow run . -profile <docker|singularity|conda|wave> (--vcf pops.vcf.gz --popmap popmap.txt | --input samplesheet.csv --reference ref.fa) (--pop_coords coords.csv | --populations populations.csv) --outdir results"
-        log.info "See README.md and nextflow_schema.json for all options; scripts/demorigin_setup.py writes a ready-to-run folder,"
+        log.info "See docs/usage.md and nextflow_schema.json for all options; scripts/demorigin_setup.py writes a ready-to-run folder,"
         log.info "and scripts/make_samplesheet.py builds the samplesheet / popmap from a metadata table."
         exit(0)
     }
-    // Nextflow >= 26.04 (syntax parser v2) passes command-line values as text: --max_cpus 4 arrives as "4".
+    // Nextflow >= 26.04 (syntax parser v2) passes command-line values as text: --gadma_repeats 10 arrives as "10".
     // params cannot be retyped here, and text in place of a number or true/false breaks comparisons
     // ("false" counts as true), so stop with the remedy instead of nf-schema's bare type error.
+    if (params.damage_mask_bp != null && params.damage_mask_bp.toString() == 'auto')
+        error "--damage_mask_bp auto: leave --damage_mask_bp unset for the per-sample damage tail (auto); give a number for a fixed mask (since 1.26.0)."
     def text_typed = cliTextParams()
     if (text_typed) {
         error "These options arrived as text, not numbers or true/false: ${text_typed.collect { n -> '--' + n + ' ' + params[n] }.join(', ')}.\n" +
             "Nextflow ${nextflow.version} reads command-line values as text. Either run with NXF_SYNTAX_PARSER=v1\n" +
             "(run_demorigin.sh, submit_slurm.sh and test_setup.sh from scripts/demorigin_setup.py set it), or put these values\n" +
             "in a params file (-params-file, JSON or YAML), where numbers and true/false keep their type."
+    }
+    def old_limits = ['max_cpus', 'max_memory', 'max_time'].findAll { n -> params.containsKey(n) }
+    if (old_limits) {
+        error "${old_limits.collect { n -> '--' + n }.join(', ')}: no longer an option (since 1.26.0, as in nf-core pipelines). Set the\n" +
+            "per-task ceilings with process.resourceLimits in a -c config, e.g.\n" +
+            "    process { resourceLimits = [ cpus: 16, memory: 64.GB, time: 72.h ] }\n" +
+            "or use an institutional profile (-profile clark). A run folder from scripts/demorigin_setup.py:\n" +
+            "rerun it with --answers answers.json, which moves them into demorigin.config, and take them out of its params file."
     }
     validateParameters()
 

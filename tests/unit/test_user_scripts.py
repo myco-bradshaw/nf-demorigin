@@ -147,7 +147,11 @@ def test_setup_writes_a_runnable_folder(tmp):
     assert P["popmap"] == str(d / "popmap.txt") and P["pop_coords"] == str(d / "pop_coords.csv")
     assert P["outgroup_pop"] == "OUT" and P["gadma_container"].startswith("demorigin-gadma:")
     assert "calling_container" not in P                       # VCF route: no calling image
-    assert "executor = 'slurm'" in (d / "demorigin.config").read_text()
+    cfg = (d / "demorigin.config").read_text()
+    assert "executor = 'slurm'" in cfg
+    # per-task ceilings live in the config as resourceLimits, never as max_* params (nf-core convention)
+    assert "resourceLimits = [ cpus: 4, memory: 8.GB, time: 72.h ]" in cfg
+    assert not {"max_cpus", "max_memory", "max_time"} & set(P)
     assert "#SBATCH --account=lab" in (d / "submit_slurm.sh").read_text()
     assert "Dockerfile.gadma" in (d / "build_containers.sh").read_text()
     assert os.access(d / "run_demorigin.sh", os.X_OK)
@@ -260,7 +264,7 @@ def test_setup_tiered_clark_partitions(tmp):
     # params.json must not carry max_* or it would override the tiered file's ceilings
     P = json.loads((d / "params.json").read_text())
     assert not {"max_cpus", "max_memory", "max_time"} & set(P)
-    # Nextflow >= 26.04 would read options passed to these scripts (--max_cpus 4) as text
+    # Nextflow >= 26.04 would read options passed to these scripts (--gadma_repeats 10) as text
     for script in ("run_demorigin.sh", "test_setup.sh"):
         assert "export NXF_SYNTAX_PARSER=v1" in (d / script).read_text()
     head = (d / "submit_slurm.sh").read_text()

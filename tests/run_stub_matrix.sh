@@ -17,7 +17,11 @@ run() {   # run <expect: ok|fail> <expected message (fail)> <profile> [nextflow 
     n=$((n + 1))
     local d="$root/case$n"
     rm -rf "$d"; mkdir -p "$d"
-    ( cd "$d" && nextflow run "$here" -profile "$profile" -stub --max_memory 4.GB --outdir o -ansi-log false "$@" > run.log 2>&1 )
+    # small resource ceilings for CI runners; Nextflow 25.04's preview v2 parser loses the profiles whenever any
+    # -c file is given (fixed in 26.04), so the v2 cases rely on the test profiles' own ceilings
+    local limits=(-c "$here/tests/stub_limits.config")
+    [ "${NXF_SYNTAX_PARSER:-}" = v2 ] && limits=()
+    ( cd "$d" && nextflow run "$here" -profile "$profile" -stub "${limits[@]}" --outdir o -ansi-log false "$@" > run.log 2>&1 )
     local rc=$?
     local label="[$profile $*]"
     if [ "$expect" = ok ]; then
@@ -94,6 +98,8 @@ NXF_SYNTAX_PARSER=v2 run ok "" test_calling --pop_sets auto
 NXF_SYNTAX_PARSER=v2 run ok "" test --pop_sets auto
 # --- must be rejected with a clear message
 run fail "--damage_mask_bp" test_calling --damage_mask_bp abc
+run fail "no longer an option" test --max_cpus 4
+run fail "leave --damage_mask_bp unset" test_calling --damage_mask_bp auto
 run fail "either --vcf or --input" test --input "$root/ok.csv" --reference "$D/reference.fa"
 run fail "rows give different populations" test_calling --input "$root/two_pops.csv"
 run fail "a gvcf row must be the sample's only row" test_calling --input "$root/gvcf_plus_reads.csv"

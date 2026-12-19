@@ -1,0 +1,16 @@
+# nf-core tools settings (nf-core pipelines lint). demorigin follows the nf-core template's conventions
+# but lives outside the nf-core organisation, so the checks below that only an nf-core pipeline can pass are off.
+repository_type: pipeline
+nf_core_version: 4.2.2
+template:
+  name: demorigin
+  org: myco-bradshaw
+  author: Alexander J. Bradshaw
+  description: Demographic modelling with GADMA2 and inference of geographic origin and spread from a population VCF or from reads
+  version: 1.26.0dev
+lint:
+  nextflow_config:
+    - manifest.name        # must start with nf-core/
+    - manifest.homePage    # must point to github.com/nf-core/
+  files_unchanged:
+    - CODE_OF_CONDUCT.md   # nf-core's names nf-core; ours names this project

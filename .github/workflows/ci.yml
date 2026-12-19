@@ -77,7 +77,7 @@ jobs:
           channels: conda-forge,bioconda
       - name: Real test run (variant calling + short GADMA)
         shell: bash -el {0}
-        run: nextflow run . -profile test_calling,conda --max_cpus 2 --max_memory 6.GB --outdir results_ci -ansi-log false
+        run: nextflow run . -profile test_calling,conda --outdir results_ci -ansi-log false
       - name: Check against the simulated truth
         shell: bash -el {0}
         run: python tests/check_truth.py results_ci

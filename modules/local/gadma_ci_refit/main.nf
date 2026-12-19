@@ -4,7 +4,7 @@ process GADMA_CI_REFIT {
     label 'process_long'
     label 'demorigin_python'
     // CPU count reaches the script through the environment, not the script text, so changing
-    // --max_cpus does not change the task hash (beforeScript is not hashed)
+    // the CPU limit does not change the task hash (beforeScript is not hashed)
     beforeScript { "export DEMORIGIN_CPUS=${task.cpus}" }
 
     conda "${moduleDir}/environment.yml"

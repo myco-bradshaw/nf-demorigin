@@ -27,7 +27,7 @@ for d in schema.get("$defs", schema.get("definitions", {})).values():
     in_schema |= set(d.get("properties", {}))
 used = set()
 for f in glob.glob("**/*.nf", recursive=True) + glob.glob("conf/*.config") + ["nextflow.config"]:
-    used |= set(re.findall(r"params\.(\w+)\b(?!\s*\{)", open(f).read()))
+    used |= set(re.findall(r"params\.(\w+)\b(?!\s*[\{\(])", open(f).read()))   # not params.method(...)
 used -= {"findAll", "collect", "each"}          # Groovy map methods called on params
 for name, s in (("declared but not in schema", declared - in_schema), ("in schema but not declared", in_schema - declared),
                 ("used but not declared", used - declared)):

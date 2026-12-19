@@ -445,6 +445,11 @@ def write_config(path, A, env, run_dir):
     else:
         lines += ["executor {", "    name = 'local'", f"    cpus = {A['max_cpus']}",
                   f"    memory = '{A['max_memory']}'", "}"]
+    if not (A["executor"] == "slurm" and A.get("slurm_scheme") == "tiered"):
+        # per-task ceilings (slurm_tiered.config sets its own)
+        lines += ["", "// the most any one task may use", "process {",
+                  f"    resourceLimits = [ cpus: {int(A['max_cpus'])}, memory: {groovy_unit(A['max_memory'])}, "
+                  f"time: {groovy_unit(A.get('max_time') or '72.h')} ]", "}"]
     lines.append("")
     prof = A["profile"]
     cache = os.path.join(run_dir, "cache")
@@ -525,7 +530,7 @@ cd "{run_dir}"
 bash run_demorigin.sh "$@"
 """)
     test_out = os.path.join(run_dir, "test_results")
-    test_cfg = f"--max_cpus {min(A['max_cpus'], 4)} --max_memory '{min_mem(A['max_memory'], 6)}'"
+    test_cfg = ""     # the test profile sets its own small resourceLimits
     write_script(os.path.join(run_dir, "test_setup.sh"), f"""#!/usr/bin/env bash
 # a short run on the bundled simulated data with your software settings (about 30-60 min on 4 CPUs)
 set -euo pipefail
@@ -541,13 +546,18 @@ echo "test finished: open {test_out}/report/demorigin_report.html"
     return pf, cfg
 
 
-def min_mem(mem, cap_gb):
-    m = re.match(r"([\d.]+)\s*\.?\s*(GB|MB|TB)", str(mem), re.I)
+def groovy_unit(v):
+    """'64.GB', '64 GB', '64GB', '3.d' -> the Nextflow literal 64.GB / 3.d for a config file."""
+    m = re.fullmatch(r"\s*(\d+(?:\.\d+)?)\s*\.?\s*([A-Za-z]+)\s*", str(v))
     if not m:
-        return f"{cap_gb}.GB"
-    gb = float(m.group(1)) * {"MB": 1 / 1024, "GB": 1, "TB": 1024}[m.group(2).upper()]
-    return f"{int(min(gb, cap_gb))}.GB"
-
+        raise ValueError(f"not a size or duration: {v!r}")
+    num, unit = m.groups()
+    unit = unit.upper() if unit.lower() in ("gb", "mb", "tb", "kb") else unit.lower()
+    smaller = {"TB": ("GB", 1024), "GB": ("MB", 1024), "MB": ("KB", 1024), "d": ("h", 24), "h": ("m", 60)}
+    while float(num) != int(float(num)) and unit in smaller:      # 1.5.TB is no literal: 1536.GB
+        unit, f = smaller[unit]
+        num = str(float(num) * f)
+    return f"{int(float(num))}.{unit}"
 
 def container_flags(P):
     return "".join(f"--{k} {shlex.quote(P[k])} " for k in ("python_container", "gadma_container", "tools_container",
@@ -797,16 +807,14 @@ def main():
         mem_d = f"{max(2, int(mem * 0.9 - 1))}.GB"
         time_d = "72.h"
     if scheme == "tiered":
-        # slurm_tiered.config sets each job's resources and the per-task ceilings; values in
-        # params.json would override its ceilings, so none are written there
+        # slurm_tiered.config sets each job's resources and the per-task ceilings (resourceLimits)
         A["max_cpus"], A["max_memory"] = 62, "1000.GB"
         print("  resources: set per job in slurm_tiered.config (edit that file to change them)")
     else:
-        A["max_cpus"] = P["max_cpus"] = ask.ask("max_cpus", "most CPUs one task may use", cpus_d, kind="int",
-                                                check=positive)
-        A["max_memory"] = P["max_memory"] = ask.ask("max_memory", "most memory one task may use", mem_d,
-                                                    check=memory_check)
-        P["max_time"] = ask.ask("max_time", "longest one task may run", time_d, check=time_check)
+        # per-task ceilings: written to demorigin.config as process.resourceLimits (not params)
+        A["max_cpus"] = ask.ask("max_cpus", "most CPUs one task may use", cpus_d, kind="int", check=positive)
+        A["max_memory"] = ask.ask("max_memory", "most memory one task may use", mem_d, check=memory_check)
+        A["max_time"] = ask.ask("max_time", "longest one task may run", time_d, check=time_check)
     P["outdir"] = ask.ask("outdir", "results folder", os.path.join(run_dir, "results"), kind="str")
     P["outdir"] = os.path.abspath(os.path.expanduser(P["outdir"]))
     A["work_dir"] = os.path.abspath(os.path.expanduser(
@@ -834,7 +842,7 @@ def main():
         step += 1
     print(f"  {step}. bash {run_dir}/test_setup.sh        (optional: a short run on the test data)")
     print(f"  {step + 1}. " + (f"sbatch {run_dir}/submit_slurm.sh" if ex == "slurm" else f"bash {run_dir}/run_demorigin.sh"))
-    print(f"\nChange any option in {pf} (all options: nextflow run {PIPELINE} --help, or README.md) and run again; "
+    print(f"\nChange any option in {pf} (all options: nextflow run {PIPELINE} --help, or docs/usage.md) and run again; "
           "-resume reuses finished steps.")
     if not ok:
         print("\nthere were errors in the inputs (above): fix them before running")

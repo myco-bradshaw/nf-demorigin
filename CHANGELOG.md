@@ -450,3 +450,16 @@ General-purpose release: any organism, any populations, any cluster, chosen at r
 - **Checkpoints.** The patch is part of the checkpoint fingerprint of fits that ask for misidentification, so unpatched checkpoints are refitted rather than reused. Other fits keep their checkpoints. The refit algorithm version is now 3, so stored refits are recomputed.
 - **Temporal signal: read-depth check.** Derived share is regressed on year and log mean depth (block bootstrap). If depth, not time, explains the slope, there is no clock. `--temporal_old_min_depth` leaves out low-depth genotypes of specimens collected before `--old_sample_year`. `temporal_signal_samples.tsv` gains `mean_depth`, `old` and `genotypes_masked_low_depth`. The report notes any depth effect.
 
+
+## 1.26.0dev (in development)
+nf-core structure, phase 1 (housekeeping). The science is unchanged.
+- **Breaking: `--max_cpus`, `--max_memory` and `--max_time` are gone, as in nf-core pipelines.** Per-task ceilings are now Nextflow's `process.resourceLimits`, set in a `-c` config or a profile (default 16 CPUs, 64 GB, 72 h). A run that still passes them stops with the fix. `demorigin_setup.py` now writes them into `demorigin.config`; rerun it with `--answers answers.json` to update an existing run folder.
+- **Breaking: `--damage_mask_bp` is a number.** Leave it unset for the per-sample damage tail (formerly `auto`). `auto` now stops with that advice. nf-core's tooling and nf-schema cannot handle a parameter that is either text or a number.
+- **New: `-profile clark`.** Clark University's tiered SLURM settings ship with the pipeline (`conf/clark_slurm.config`). Institutional profiles from nf-core/configs also work (`-profile <institution>`; skipped with `NXF_OFFLINE=true`).
+- **Licence:** MIT (`LICENSE`). Also added `CITATIONS.md` and `CODE_OF_CONDUCT.md`.
+- **Docs:** the README is now an overview. The rest moved, unchanged, to `docs/usage.md` (running), `docs/output.md` (outputs, the report) and `docs/methods.md` (how each analysis works, validation).
+- **nf-core lint can run.** Changes:
+  - `manifest` name, homePage, contributors and license; Nextflow ≥ 24.10.
+  - `.nf-core.yml`.
+  - Schema: one type per parameter and no null defaults; `$id`; input mimetype.
+  - No double-brace template strings in `bin/make_report.py` (the map's tile URL).

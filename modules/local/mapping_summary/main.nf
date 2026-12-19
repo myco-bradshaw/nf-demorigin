@@ -17,7 +17,7 @@ process MAPPING_SUMMARY {
     """
     mapping_summary.py ${jsons} \\
         --min-mapping-rate ${params.min_mapping_rate} --min-depth ${params.min_mean_depth} \\
-        --min-gt-depth ${params.min_gt_depth} --damage-mask-bp ${params.damage_mask_bp}
+        --min-gt-depth ${params.min_gt_depth} --damage-mask-bp ${params.damage_mask_bp == null ? 'auto' : params.damage_mask_bp}
 
     printf '"%s":\\n    mapping_summary: %s\\n' '${task.process}' "\$(mapping_summary.py --version)" > versions.yml
     """

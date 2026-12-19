@@ -41,6 +41,10 @@ SEQ = "magma_r"
 
 
 # --------------------------------------------------------------------------- #
+
+# Leaflet tile template: its {s}/{z}/{x}/{y}/{r} are filled by Leaflet in the browser (kept out of f-strings)
+TILE_URL = "https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png"
+
 def read_tsv(path):
     if not path or not os.path.exists(path):
         return []
@@ -2106,7 +2110,7 @@ Arrows: splits of the best GADMA topology per population set (ancestral demes pl
 const D={mapdata};
 try{{
 const map=L.map('map');
-L.tileLayer('https://{{s}}.basemaps.cartocdn.com/light_all/{{z}}/{{x}}/{{y}}{{r}}.png',{{attribution:'© OpenStreetMap, © CARTO',maxZoom:12}}).addTo(map);
+L.tileLayer('{TILE_URL}',{{attribution:'© OpenStreetMap, © CARTO',maxZoom:12}}).addTo(map);
 const b=[];
 if(D.grid.length){{const step=D.grid_step;const mx=Math.max(...D.grid.map(g=>g[2]));
 D.grid.forEach(g=>{{const a=1-(g[2]/mx);if(a<0.05)return;L.rectangle([[g[0]-step/2,g[1]-step/2],[g[0]+step/2,g[1]+step/2]],{{stroke:false,fillColor:'#c2410c',fillOpacity:0.55*a*a}}).addTo(map);}});}}
