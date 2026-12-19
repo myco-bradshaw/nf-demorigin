@@ -36,7 +36,7 @@ process REPORT {
     def ci   = ci_files ? '--ci-dir ci' : ''
     def lin  = lineage_files ? '--lineage-dir lineage' : ''
     def refi = refinement ? '--population-refinement population_refinement_in.tsv' : ''
-    def pilot = params.pilot ? "--pilot --pilot-full-fits ${full_fits} --max-cpus ${params.max_cpus}" : ''
+    def pilot = params.pilot ? "--pilot --pilot-full-fits ${full_fits}" : ''
     // the rate GADMA used: --mutation_rate, else the default (published Agaricomycete estimate), with its range
     def mu_eff   = params.mutation_rate ?: params.mutation_rate_default
     def mu_range = params.mutation_rate_range ?: (params.mutation_rate ? null : params.mutation_rate_default_range)

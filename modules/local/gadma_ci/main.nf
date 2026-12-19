@@ -5,7 +5,7 @@ process GADMA_CI {
     // inputs compared by content: a reused or re-run GADMA fit with identical models does not rerun the CIs
     cache 'deep'
     // CPU count reaches the script through the environment, not the script text, so changing
-    // --max_cpus does not change the task hash (beforeScript is not hashed)
+    // the CPU limit does not change the task hash (beforeScript is not hashed)
     beforeScript { "export DEMORIGIN_CPUS=${task.cpus}" }
 
     conda "${moduleDir}/environment.yml"

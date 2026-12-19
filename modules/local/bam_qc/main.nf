@@ -21,7 +21,7 @@ process BAM_QC {
     bam_qc.py --bam ${bam} --stats ${meta.id}.stats.txt --fasta ${fasta} --fai ${fai} \\
         --sample ${meta.id} --population ${meta.population} --historical ${meta.historical} --year '${meta.year ?: ''}' \\
         --fastp ${fastp_json} --dedup ${dedup_json} \\
-        --mask-mode ${params.damage_mask_bp} --mask-threshold ${params.damage_mask_threshold} --mask-max ${params.damage_mask_max} \\
+        --mask-mode ${params.damage_mask_bp == null ? 'auto' : params.damage_mask_bp} --mask-threshold ${params.damage_mask_threshold} --mask-max ${params.damage_mask_max} \\
         --out ${meta.id}
 
     printf '"%s":\\n    bam_qc: %s\\n    samtools: %s\\n    pysam: %s\\n' '${task.process}' "\$(bam_qc.py --version)" \\
@@ -30,7 +30,7 @@ process BAM_QC {
 
     stub:
     """
-    echo '{"sample": "${meta.id}", "population": "${meta.population}", "historical": ${meta.historical}, "mask_bp": ${meta.historical ? (params.damage_mask_bp.toString() == 'auto' ? 3 : params.damage_mask_bp) : 0}}' > ${meta.id}.bam_qc.json
+    echo '{"sample": "${meta.id}", "population": "${meta.population}", "historical": ${meta.historical}, "mask_bp": ${meta.historical ? (params.damage_mask_bp == null ? 3 : params.damage_mask_bp) : 0}}' > ${meta.id}.bam_qc.json
     echo '"${task.process}": {bam_qc: stub}' > versions.yml
     """
 }
