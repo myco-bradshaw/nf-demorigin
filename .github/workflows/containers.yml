@@ -35,8 +35,15 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Wave CLI
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          curl -fsSL -o "$RUNNER_TEMP/wave" https://github.com/seqeralabs/wave-cli/releases/download/v1.6.3/wave-1.6.3-linux-x86_64
+          # the latest release's Linux x86-64 binary (its file name changes between releases)
+          gh release view --repo seqeralabs/wave-cli --json tagName,assets --jq '.tagName, (.assets[].name)'
+          asset=$(gh release view --repo seqeralabs/wave-cli --json assets --jq '.assets[].name' \
+                  | grep -i linux | grep -iE 'x86_64|amd64' | grep -viE '\.(sha|md5|sig|asc)' | head -n1)
+          [ -n "$asset" ] || { echo "no Linux x86-64 binary in the latest wave-cli release" >&2; exit 1; }
+          gh release download --repo seqeralabs/wave-cli --pattern "$asset" --output "$RUNNER_TEMP/wave"
           chmod +x "$RUNNER_TEMP/wave"
           "$RUNNER_TEMP/wave" --version
       - name: Build the images that are missing or out of date
