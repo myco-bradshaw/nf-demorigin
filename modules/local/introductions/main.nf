@@ -29,7 +29,7 @@ process INTRODUCTIONS {
     "${task.process}":
         introductions: \$(introductions.py --version)
     \$(py_versions.py python numpy matplotlib)
-    END_VERSIONS
+END_VERSIONS
     """
 
     stub:

@@ -27,7 +27,7 @@ process STRUCTURE_FSTATS {
     "${task.process}":
         structure_stats: \$(structure_stats.py --version)
     \$(py_versions.py python numpy)
-    END_VERSIONS
+END_VERSIONS
     """
 
     stub:

@@ -32,7 +32,7 @@ process BUILD_SFS {
     "${task.process}":
         demorigin_tools: \$(demorigin_tools.py --version)
     \$(py_versions.py python numpy moments)
-    END_VERSIONS
+END_VERSIONS
     """
 
     stub:

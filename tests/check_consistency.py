@@ -46,6 +46,10 @@ for mod in sorted(glob.glob("modules/local/*/main.nf")):
         problems.append(f"{d}: no environment.yml")
     if "stub:" not in txt:
         problems.append(f"{d}: no stub block")
+    # the heredoc's end marker at column 0: bash's <<- strips tabs only, and Nextflow strips the script's indent
+    # only when every line keeps it (else versions.yml swallows an indented END_VERSIONS and is no YAML)
+    if re.search(r"^[ \t]+END_VERSIONS\s*$", txt, re.M):
+        problems.append(f"{d}: END_VERSIONS must start at column 0")
     if 'emit: versions' not in txt.replace(" ", "").replace("emit:versions", "emit: versions"):
         problems.append(f"{d}: does not emit versions")
 

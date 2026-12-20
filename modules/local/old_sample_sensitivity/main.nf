@@ -35,7 +35,7 @@ process OLD_SAMPLE_SENSITIVITY {
     "${task.process}":
         old_sample_sensitivity: \$(old_sample_sensitivity.py --version)
     \$(py_versions.py python numpy)
-    END_VERSIONS
+END_VERSIONS
     """
 
     stub:

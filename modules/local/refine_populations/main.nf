@@ -36,7 +36,7 @@ process REFINE_POPULATIONS {
     "${task.process}":
         refine_populations: \$(refine_populations.py --version)
     \$(py_versions.py python)
-    END_VERSIONS
+END_VERSIONS
     """
 
     stub:

@@ -38,7 +38,7 @@ process ADMIXTURE_PREP {
     "${task.process}":
         plink: \$(plink --version 2>&1 | head -n1 | sed 's/^PLINK v//; s/ .*\$//')
         bcftools: \$(bcftools --version 2>&1 | head -n1 | sed 's/^.*bcftools //; s/ .*\$//')
-    END_VERSIONS
+END_VERSIONS
     """
 
     stub:

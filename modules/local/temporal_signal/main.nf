@@ -55,7 +55,7 @@ process TEMPORAL_SIGNAL {
     "${task.process}":
         temporal_signal: \$(temporal_signal.py --version)
     \$(py_versions.py python numpy)
-    END_VERSIONS
+END_VERSIONS
     """
 
     stub:
