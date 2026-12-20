@@ -56,19 +56,28 @@ jobs:
           names=$(python .github/scripts/containers_config.py stale)
           [ "$REBUILD_ALL" = "true" ] && names="python gadma tools calling"
           [ -n "$names" ] || { echo "all images are up to date"; exit 0; }
+          failed=""
           for name in $names; do
             env=$(python -c "import json; print(json.load(open('assets/containers.json'))['$name']['environment'])")
             echo "== $name ($env)"
-            # anonymous builds go to the public community registry (community.wave.seqera.io/library)
-            docker=$("$wave" --conda-file "$env" --freeze --await --platform linux/amd64 | tail -n 1)
-            sing=$("$wave" --conda-file "$env" --freeze --await --platform linux/amd64 --singularity | tail -n 1)
-            case "$sing" in oras://*) ;; *) sing="oras://$sing" ;; esac
-            echo "   docker:      $docker"
-            echo "   singularity: $sing"
-            python .github/scripts/containers_config.py set "$name" "$docker" "$sing"
+            # anonymous builds go to the public community registry (community.wave.seqera.io/library); environments
+            # with pip packages need a Seqera Platform token (secret TOWER_ACCESS_TOKEN)
+            if docker=$("$wave" --conda-file "$env" --freeze --await --platform linux/amd64 2>&1 | tail -n 1) && \
+               sing=$("$wave" --conda-file "$env" --freeze --await --platform linux/amd64 --singularity 2>&1 | tail -n 1) && \
+               [[ "$docker" == *community.wave.seqera.io* || "$docker" == *wave.seqera.io* ]]; then
+              case "$sing" in oras://*) ;; *) sing="oras://$sing" ;; esac
+              echo "   docker:      $docker"
+              echo "   singularity: $sing"
+              python .github/scripts/containers_config.py set "$name" "$docker" "$sing"
+            else
+              echo "   not built: $docker $sing"
+              failed="$failed $name"
+            fi
           done
+          echo "FAILED=$failed" >> "$GITHUB_ENV"
           python .github/scripts/containers_config.py write
       - name: Commit the image addresses
+        if: always()
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
@@ -76,3 +85,8 @@ jobs:
           git diff --cached --quiet && { echo "nothing changed"; exit 0; }
           git commit -m "Prebuilt images: update Seqera community container addresses"
           git push
+      - name: Report images not built
+        if: env.FAILED != ''
+        run: |
+          echo "::error::not built:${FAILED}. Environments with pip packages need a Seqera Platform access token: add it as the repository secret TOWER_ACCESS_TOKEN and run this workflow again."
+          exit 1
