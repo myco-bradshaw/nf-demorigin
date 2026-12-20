@@ -60,6 +60,7 @@ jobs:
           for name in $names; do
             env=$(python -c "import json; print(json.load(open('assets/containers.json'))['$name']['environment'])")
             echo "== $name ($env)"
+            docker=""; sing=""
             # anonymous builds go to the public community registry (community.wave.seqera.io/library); environments
             # with pip packages need a Seqera Platform token (secret TOWER_ACCESS_TOKEN)
             if docker=$("$wave" --conda-file "$env" --freeze --await --platform linux/amd64 2>&1 | tail -n 1) && \
