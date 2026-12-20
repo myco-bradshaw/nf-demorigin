@@ -742,7 +742,9 @@ def main():
     if head:
         print("     (that submits Nextflow itself as a long SLURM job; it submits every task as its own job)")
     print(f"\nChange any option in {pf} (all options: nextflow run {PIPELINE} --help --help_full, or docs/usage.md); "
-          "-resume reuses finished steps. A first pilot: add --pilot --outdir pilot to the command.")
+          "-resume reuses finished steps.\nA first pilot: copy params.yaml to pilot.yaml, add 'pilot: true' and a pilot outdir, and run the "
+          "command with -params-file pilot.yaml (options in a params file keep their type; on Nextflow 26.04 "
+          "--pilot on the command line arrives as text and the pipeline stops).")
     if not ok:
         print("\nthere were errors in the inputs (above): fix them before running")
     if a.run_test:

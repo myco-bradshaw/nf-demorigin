@@ -1,6 +1,6 @@
 # Builds the pipeline's prebuilt images with Seqera's Wave service (public Seqera community containers, the source
 # nf-core uses), from the conda environments in containers/, and commits their addresses to assets/containers.json
-# and conf/containers.config on the branch it runs on. Only environments whose file changed since their last
+# and conf/containers_<engine>.config on the branch it runs on. Only environments whose file changed since their last
 # build are rebuilt (or all of them with "rebuild all").
 #
 # It runs on any push that changes an environment file (or this workflow), and from the Actions tab
@@ -82,7 +82,7 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add assets/containers.json conf/containers.config
+          git add assets/containers.json conf/containers_docker.config conf/containers_singularity.config
           git diff --cached --quiet && { echo "nothing changed"; exit 0; }
           git commit -m "Prebuilt images: update Seqera community container addresses"
           # a rerun of an older run: put the commit on top of the branch as it is now

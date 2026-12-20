@@ -211,7 +211,7 @@ def validateInputParameters() {
     if (params.input && !params.reference) error "--input needs --reference (the FASTA reads are mapped to)."
 
     // Never fall back silently to host software inside a container run: each environment needs its prebuilt
-    // image (conf/containers.config) or an override (--<name>_container)
+    // image (conf/containers_<engine>.config) or an override (--<name>_container)
     if (workflow.containerEngine && !params.wave_build) {
         def need = ['python']
         if (!params.skip_gadma) need << 'gadma'
@@ -219,7 +219,7 @@ def validateInputParameters() {
         if (params.input) need << 'calling'
         def prebuilt = new groovy.json.JsonSlurper().parse(file("${projectDir}/assets/containers.json").toFile())
         def engine_key = workflow.containerEngine in ['singularity', 'apptainer'] ? 'singularity' : 'docker'
-        def missing = need.findAll { n -> !params["${n}_container"] && !prebuilt[n]?.get(engine_key) }
+        def missing = need.findAll { n -> !params.get(n + "_container") && !prebuilt[n]?.get(engine_key) }
         if (missing) {
             error "Running with ${workflow.containerEngine}, but this version has no prebuilt image yet for: ${missing.join(', ')}.\n" +
                   "  Use -profile conda, or -profile wave (builds the images on the fly), or build them yourself:\n" +
