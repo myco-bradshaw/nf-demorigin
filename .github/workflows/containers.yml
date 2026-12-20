@@ -85,6 +85,8 @@ jobs:
           git add assets/containers.json conf/containers.config
           git diff --cached --quiet && { echo "nothing changed"; exit 0; }
           git commit -m "Prebuilt images: update Seqera community container addresses"
+          # a rerun of an older run: put the commit on top of the branch as it is now
+          git pull --rebase origin "${GITHUB_REF_NAME}"
           git push
       - name: Report images not built
         if: env.FAILED != ''
