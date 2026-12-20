@@ -45,6 +45,10 @@ jobs:
         # the oldest supported Nextflow, and the newest (its strict-syntax parser is the default)
         nxf: ["25.10.4", "26.04.0"]
     name: stub-matrix (Nextflow ${{ matrix.nxf }})
+    env:
+      # options are passed on the command line here: Nextflow 26.04's strict parser reads them as text (the pipeline
+      # refuses that), so the cases run with the classic parser; the strict-syntax cases set v2 themselves
+      NXF_SYNTAX_PARSER: v1
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4

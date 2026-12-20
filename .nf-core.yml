@@ -22,4 +22,12 @@ lint:
   multiqc_config:
     - report_comment       # points to this repository's docs, not nf-co.re
   files_unchanged:
+    - .github/ISSUE_TEMPLATE/config.yml   # this repository's links
+    - .github/workflows/branch.yml
+    - .github/workflows/linting.yml        # no pre-commit job (formatting not enforced here)
+    - assets/email_template.html           # this pipeline's name and links
+    - assets/sendmail_template.txt
+    - docs/README.md                       # this pipeline's docs
+    - .gitignore                           # also ignores nf-test's work folder
+    - .prettierignore
     - CODE_OF_CONDUCT.md   # nf-core's names nf-core; ours names this project
