@@ -59,10 +59,9 @@ jobs:
           for name in $names; do
             env=$(python -c "import json; print(json.load(open('assets/containers.json'))['$name']['environment'])")
             echo "== $name ($env)"
-            docker=$("$wave" --conda-file "$env" --freeze --await --platform linux/amd64 \
-                       --build-repository community.wave.seqera.io/library | tail -n 1)
-            sing=$("$wave" --conda-file "$env" --freeze --await --platform linux/amd64 --singularity \
-                       --build-repository community.wave.seqera.io/library | tail -n 1)
+            # anonymous builds go to the public community registry (community.wave.seqera.io/library)
+            docker=$("$wave" --conda-file "$env" --freeze --await --platform linux/amd64 | tail -n 1)
+            sing=$("$wave" --conda-file "$env" --freeze --await --platform linux/amd64 --singularity | tail -n 1)
             case "$sing" in oras://*) ;; *) sing="oras://$sing" ;; esac
             echo "   docker:      $docker"
             echo "   singularity: $sing"
