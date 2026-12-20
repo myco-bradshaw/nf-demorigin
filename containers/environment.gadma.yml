@@ -4,11 +4,13 @@ channels:
   - conda-forge
   - bioconda
 dependencies:
+  - conda-forge::procps-ng=4.0.4   # ps, for Nextflow task metrics inside the container
   - python=3.11
   - numpy=1.26.4
   - scipy=1.11.4
   - matplotlib=3.7.3    # GADMA's model drawing uses matplotlib.cbook API removed in 3.8
   - pandas=2.1.4
+  - conda-forge::c-compiler=1.7.0 # gcc + the C library headers: pip builds dadi (no Linux wheel) from source
   - pip
   - pip:
       - gadma==2.0.3

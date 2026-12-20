@@ -6,7 +6,7 @@ process BWAMEM2_MEM {
     conda "${moduleDir}/environment.yml"
 
     input:
-    tuple val(meta), path(merged), path(pairs)
+    tuple val(meta), path(merged, stageAs: 'merged/*'), path(pairs)   // merged: assets/empty.fastq.gz unless historical paired-end
     tuple path(fasta), path(fai), path(dict), path(index)
 
     output:
@@ -20,6 +20,7 @@ process BWAMEM2_MEM {
     // and mark their duplicates by both molecule ends (bin/dedup_merged.py)
     def rgm = "@RG\\tID:${meta.id}.${meta.unit}.merged\\tSM:${meta.id}\\tLB:${meta.library ?: meta.id}\\tPL:ILLUMINA"
     def sort_threads = Math.max(1, task.cpus.intdiv(4))
+    def pl = pairs instanceof List ? pairs : [ pairs ]   // one file for single-end reads
     """
     set -euo pipefail
     nonempty() { [ -n "\$(gzip -cd "\$1" 2>/dev/null | head -c1)" ]; }
@@ -34,7 +35,7 @@ process BWAMEM2_MEM {
     mates() { gzip -cd "\$1" | awk -v m="\$2" "\$strip"' NR % 4 == 1 { print s(\$1); next } { print }'; }
     stripped() { echo "\$1" | awk -v m="\$2" "\$strip"' { print s(\$1) }'; }
     n=0
-    r1=${pairs[0]}; r2=${pairs.size() > 1 ? pairs[1] : ''}
+    r1=${pl[0]}; r2=${pl.size() > 1 ? pl[1] : ''}
     # unmerged pairs (or single-end reads)
     if nonempty "\$r1"; then
         if [ -n "\$r2" ] && nonempty "\$r2"; then

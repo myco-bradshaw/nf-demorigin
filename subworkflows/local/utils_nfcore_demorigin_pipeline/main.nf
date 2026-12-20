@@ -210,22 +210,21 @@ def validateInputParameters() {
     if (params.vcf && !params.popmap) error "--vcf needs --popmap (sample <tab> population)."
     if (params.input && !params.reference) error "--input needs --reference (the FASTA reads are mapped to)."
 
-    // Never fall back silently to host software inside a container run
+    // Never fall back silently to host software inside a container run: each environment needs its prebuilt
+    // image (conf/containers.config) or an override (--<name>_container)
     if (workflow.containerEngine && !params.wave_build) {
-        def need = [python_container: 'containers/Dockerfile']
-        if (!params.skip_gadma) need.gadma_container = 'containers/Dockerfile.gadma'
-        if ((!params.skip_structure && !params.pilot) || params.outgroup_genomes) need.tools_container = 'containers/Dockerfile.tools'
-        if (params.input) need.calling_container = 'containers/Dockerfile.calling'
-        def missing = need.findAll { k, v -> !params[k] }
+        def need = ['python']
+        if (!params.skip_gadma) need << 'gadma'
+        if ((!params.skip_structure && !params.pilot) || params.outgroup_genomes) need << 'tools'
+        if (params.input) need << 'calling'
+        def prebuilt = new groovy.json.JsonSlurper().parse(file("${projectDir}/assets/containers.json").toFile())
+        def engine_key = workflow.containerEngine in ['singularity', 'apptainer'] ? 'singularity' : 'docker'
+        def missing = need.findAll { n -> !params["${n}_container"] && !prebuilt[n]?.get(engine_key) }
         if (missing) {
-            def names = missing.keySet().collect { it.replace('_container', '') }
-            def how = workflow.containerEngine == 'docker'
-                ? missing.collect { k, v -> "  docker build -f ${v} -t demorigin-${k.replace('_container','')}:${workflow.manifest.version} containers/  then  --${k} demorigin-${k.replace('_container','')}:${workflow.manifest.version}" }.join('\n') +
-                  "\nOr use -profile wave (builds them automatically) or -profile conda."
-                : "  bash ${projectDir}/containers/build_singularity.sh <folder> ${names.join(' ')}     (no Docker needed)\n" +
-                  names.collect { "  then  --${it}_container <folder>/demorigin-${it}-${workflow.manifest.version}.sif" }.join('\n') +
-                  "\nscripts/demorigin_setup.py sets these for you; or use -profile conda (no images)."
-            error "Running with ${workflow.containerEngine} but no image is set for: ${missing.keySet().join(', ')}.\n" + how
+            error "Running with ${workflow.containerEngine}, but this version has no prebuilt image yet for: ${missing.join(', ')}.\n" +
+                  "  Use -profile conda, or -profile wave (builds the images on the fly), or build them yourself:\n" +
+                  "  bash ${projectDir}/containers/build_singularity.sh <folder> ${missing.join(' ')}\n" +
+                  missing.collect { "  then  --${it}_container <folder>/demorigin-${it}-${workflow.manifest.version}.sif" }.join('\n')
         }
     }
 
@@ -324,4 +323,16 @@ def methodsDescriptionText(mqc_methods_yaml) {
     def description_html = engine.createTemplate(methods_text).make(meta)
 
     return description_html.toString()
+}
+
+//
+// nf-core modules report their versions as [ process, tool, version ] tuples; the pipeline's own steps write
+// versions.yml files. This turns the tuples into such files, so both reach the report and MultiQC alike.
+//
+def versionTuplesToYaml(ch) {
+    return ch.unique().collectFile { proc, tool, ver ->
+        // the version quoted (YAML): a stub run, or a tool missing from PATH, leaves an error message there
+        def v = ver.toString().readLines().find { it.trim() } ?: ''
+        [ "${proc.tokenize(':')[-1]}.${tool}.versions.yml", "\"${proc}\":\n    ${tool}: '${v.trim().replace("'", "''")}'\n" ]
+    }
 }

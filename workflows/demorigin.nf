@@ -162,6 +162,7 @@ workflow DEMORIGIN {
 
     PREPARE_DATA ( ch_vcf, ch_popmap, ch_years, ch_sample_callable, ch_haploid )
     ch_versions = ch_versions.mix(PREPARE_DATA.out.versions)
+    ch_multiqc_files = ch_multiqc_files.mix(PREPARE_DATA.out.stats.map { it[1] })
     ch_popmap_qc = PREPARE_DATA.out.popmap
     //
     // 1b. Callable sites from the GVCFs (--input): genome-wide callable length for absolute units and

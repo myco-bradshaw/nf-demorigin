@@ -1,0 +1,7 @@
+{
+    "_comment": "Prebuilt images (Seqera community containers), one per environment. Written by .github/workflows/containers.yml from the files in containers/; do not edit by hand. Empty = not built yet.",
+    "python":  {"environment": "containers/environment.yml",         "md5": "", "docker": "", "singularity": ""},
+    "gadma":   {"environment": "containers/environment.gadma.yml",   "md5": "", "docker": "", "singularity": ""},
+    "tools":   {"environment": "containers/environment.tools.yml",   "md5": "", "docker": "", "singularity": ""},
+    "calling": {"environment": "containers/environment.calling.yml", "md5": "", "docker": "", "singularity": ""}
+}

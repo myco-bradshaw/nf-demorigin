@@ -26,6 +26,16 @@ def rows(path):
         return list(csv.DictReader(fh, delimiter="\t" if str(path).endswith((".tsv", ".txt")) else ","))
 
 
+def params_yaml(path):
+    """params.yaml as written by demorigin_setup.py: one 'key: value' per line, values JSON scalars."""
+    out = {}
+    for line in open(path):
+        if line.strip() and not line.startswith("#"):
+            k, v = line.split(":", 1)
+            out[k.strip()] = json.loads(v)
+    return out
+
+
 def touch(d, *names):
     for n in names:
         p = d / n
@@ -143,18 +153,18 @@ def test_setup_writes_a_runnable_folder(tmp):
     p = run("demorigin_setup.py", "--run-dir", tmp / "run", "--answers", tmp / "a.json", "-y", check=False)
     assert p.returncode == 0, p.stdout + p.stderr
     d = tmp / "run"
-    P = json.loads((d / "params.json").read_text())
+    P = params_yaml(d / "params.yaml")
     assert P["popmap"] == str(d / "popmap.txt") and P["pop_coords"] == str(d / "pop_coords.csv")
-    assert P["outgroup_pop"] == "OUT" and P["gadma_container"].startswith("demorigin-gadma:")
-    assert "calling_container" not in P                       # VCF route: no calling image
-    cfg = (d / "demorigin.config").read_text()
-    assert "executor = 'slurm'" in cfg
-    # per-task ceilings live in the config as resourceLimits, never as max_* params (nf-core convention)
-    assert "resourceLimits = [ cpus: 4, memory: 8.GB, time: 72.h ]" in cfg
+    assert P["outgroup_pop"] == "OUT" and P["mutation_rate"] == 1e-8 and P["callable_length"] == 40000000
+    assert P["slurm_options"] == "--account=lab"
+    # 1.26: prebuilt images, no image paths, no per-folder scripts or configs on SLURM
+    assert not any(k.endswith("_container") for k in P)
     assert not {"max_cpus", "max_memory", "max_time"} & set(P)
-    assert "#SBATCH --account=lab" in (d / "submit_slurm.sh").read_text()
-    assert "Dockerfile.gadma" in (d / "build_containers.sh").read_text()
-    assert os.access(d / "run_demorigin.sh", os.X_OK)
+    assert sorted(f.name for f in d.iterdir() if f.is_file()) == ["answers.json", "params.yaml", "pop_coords.csv",
+                                                                   "popmap.txt", "sample_coords.csv"]
+    out = p.stdout
+    assert "sbatch" in out and "--wrap" in out and "-profile docker,slurm" in out and "--account=lab" in out
+    assert f"-params-file {d / 'params.yaml'}" in out and "-resume" in out
     # a bad population set is caught before running
     ans["pop_sets"] = "P0,P9"
     (tmp / "b.json").write_text(json.dumps(ans))
@@ -210,11 +220,15 @@ def test_setup_answers_paths_are_relative_to_the_answers_file(tmp):
     p = run("demorigin_setup.py", "--run-dir", tmp / "run", "--answers", d / "answers.json", "-y", check=False,
             cwd=str(tmp))                                     # run from elsewhere
     assert p.returncode == 0, p.stdout + p.stderr
-    P = json.loads((tmp / "run" / "params.json").read_text())
+    P = params_yaml(tmp / "run" / "params.yaml")
     assert P["vcf"] == str(d / "data" / "raw.vcf.gz") and os.path.isabs(P["pop_coords"])
+    # running here: the per-task ceilings in local.config (resourceLimits, never max_* params)
+    cfg = (tmp / "run" / "local.config").read_text()
+    assert "resourceLimits = [ cpus: 2, memory: 4.GB, time: 72.h ]" in cfg
+    assert "-profile conda " in p.stdout and f"-c {tmp / 'run' / 'local.config'}" in p.stdout
 
 
-def test_singularity_images_build_without_docker(tmp):
+def test_setup_singularity_reads_route_needs_no_image_build(tmp):
     ans = {"route": "reads", "reference": os.path.join(DATA, "calling", "reference.fa"), "make_tables": "n",
            "input": os.path.join(DATA, "calling", "samplesheet.csv"),
            "pop_coords": os.path.join(DATA, "calling", "coords.csv"), "profile": "singularity", "executor": "local",
@@ -222,12 +236,10 @@ def test_singularity_images_build_without_docker(tmp):
     (tmp / "a.json").write_text(json.dumps(ans))
     p = run("demorigin_setup.py", "--run-dir", tmp / "run", "--answers", tmp / "a.json", "-y", check=False)
     assert p.returncode == 0, p.stdout + p.stderr
-    b = (tmp / "run" / "build_containers.sh").read_text()
-    code = [ln for ln in b.splitlines() if ln.strip() and not ln.startswith("#")]
-    assert not any("docker" in ln for ln in code)
-    assert "build_singularity.sh" in b and b.rstrip().endswith("python gadma tools calling")
-    P = json.loads((tmp / "run" / "params.json").read_text())
-    assert P["calling_container"].endswith(".sif") and "-profile test,singularity" in (tmp / "run" / "test_setup.sh").read_text()
+    assert not (tmp / "run" / "build_containers.sh").exists()
+    assert "-profile test,singularity" in p.stdout and "-profile singularity " in p.stdout
+    P = params_yaml(tmp / "run" / "params.yaml")
+    assert P["input"].endswith("samplesheet.csv") and "calling_container" not in P
 
 
 def test_definition_files_mirror_the_dockerfiles():
@@ -255,20 +267,14 @@ def test_setup_tiered_clark_partitions(tmp):
     p = run("demorigin_setup.py", "--run-dir", tmp / "run", "--answers", tmp / "a.json", "-y", check=False)
     assert p.returncode == 0, p.stdout + p.stderr
     d = tmp / "run"
-    cfg = (d / "demorigin.config").read_text()
-    assert f"includeConfig '{d / 'slurm_tiered.config'}'" in cfg and "--account=lab" in cfg
-    assert "params.slurm_queues = 'day-long-cpu,week-long-cpu,bio'" in cfg
-    assert "queue = " not in cfg                               # partitions come from the tiered file
-    tiered = (d / "slurm_tiered.config").read_text()
-    assert "slurm_queues" in tiered and "withName: 'GADMA'" in tiered
-    # params.json must not carry max_* or it would override the tiered file's ceilings
-    P = json.loads((d / "params.json").read_text())
+    P = params_yaml(d / "params.yaml")
+    assert P["slurm_queues"] == "day-long-cpu,week-long-cpu,bio" and P["slurm_options"] == "--account=lab"
     assert not {"max_cpus", "max_memory", "max_time"} & set(P)
-    # Nextflow >= 26.04 would read options passed to these scripts (--gadma_repeats 10) as text
-    for script in ("run_demorigin.sh", "test_setup.sh"):
-        assert "export NXF_SYNTAX_PARSER=v1" in (d / script).read_text()
-    head = (d / "submit_slurm.sh").read_text()
-    assert "#SBATCH --partition=bio" in head and "--cpus-per-task=2" in head and "--time=90-00:00:00" in head
+    assert not (d / "local.config").exists()
+    # Clark's partitions: -profile clark; the head job on the unlimited partition
+    out = p.stdout
+    assert "-profile singularity,clark" in out
+    assert "sbatch -p bio -t 90-00:00:00 -c 2 --mem 8G" in out
 
 
 def test_setup_tiered_own_partitions_and_population_choice(tmp):
@@ -284,10 +290,9 @@ def test_setup_tiered_own_partitions_and_population_choice(tmp):
     p = run("demorigin_setup.py", "--run-dir", tmp / "run", "--answers", tmp / "a.json", "-y", check=False)
     assert p.returncode == 0, p.stdout + p.stderr
     d = tmp / "run"
-    cfg = (d / "demorigin.config").read_text()
-    assert "params.slurm_queues = 'short,medium,long'" in cfg and "params.slurm_hours  = '4,48,720'" in cfg
-    assert "#SBATCH --partition=long" in (d / "submit_slurm.sh").read_text()
-    P = json.loads((d / "params.json").read_text())
+    P = params_yaml(d / "params.yaml")
+    assert P["slurm_queues"] == "short,medium,long" and P["slurm_hours"] == "4,48,720"
+    assert "-profile singularity,slurm_tiered" in p.stdout and "sbatch -p long " in p.stdout
     assert P["populations"] == "P0,P2,P4" and P["exclude_samples"] == "s1"
     assert P["dating_threshold_year"] == 1800
     # an unknown population is caught at setup
@@ -303,16 +308,6 @@ def test_tiered_config_has_no_fixed_partition_names():
     assert "'day-long-cpu'" not in body and "'bio'" not in body and "params.slurm_queues" in body
 
 
-def test_setup_reuses_images_built_by_an_earlier_version(tmp):
-    import demorigin_setup as ds
-    (tmp / "images").mkdir()
-    for f in ("demorigin-python-1.9.0.sif", "demorigin-python-1.18.1.sif", "demorigin-gadma-1.18.1.sif.build.log"):
-        (tmp / "images" / f).write_text("")
-    assert ds.existing_image(str(tmp / "images"), "python").endswith("demorigin-python-1.18.1.sif")
-    assert ds.existing_image(str(tmp / "images"), "gadma") is None
-    assert ds.existing_image(str(tmp / "nowhere"), "python") is None
-
-
 def test_gadma_image_can_compile_dadi():
     # dadi has no Linux wheel on PyPI: pip builds it from source, which needs gcc and libc headers
     # installed before the environment (the 1.18 images failed with "No such file or directory: 'gcc'")
@@ -320,6 +315,9 @@ def test_gadma_image_can_compile_dadi():
     for f in ("demorigin-gadma.def", "Dockerfile.gadma"):
         s = open(os.path.join(cdir, f)).read()
         assert "gcc libc6-dev" in s and s.index("gcc libc6-dev") < s.index("micromamba install"), f
+    # the prebuilt (Wave) image is built from the environment file alone: the compiler must be in it
+    env = open(os.path.join(cdir, "environment.gadma.yml")).read()
+    assert "c-compiler" in env and env.index("c-compiler") < env.index("pip:")
 
 
 def test_cpu_count_reaches_containers():

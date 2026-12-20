@@ -1,6 +1,9 @@
 include { samplesheetToList } from 'plugin/nf-schema'
 include { PREPARE_REFERENCE } from '../../../modules/local/prepare_reference/main'
-include { FASTP             } from '../../../modules/local/fastp/main'
+include { FASTP                    } from '../../../modules/nf-core/fastp/main'
+include { FASTP as FASTP_MERGE     } from '../../../modules/nf-core/fastp/main'
+include { SAMTOOLS_STATS           } from '../../../modules/nf-core/samtools/stats/main'
+include { versionTuplesToYaml      } from '../utils_nfcore_demorigin_pipeline'
 include { BWAMEM2_MEM       } from '../../../modules/local/bwamem2_mem/main'
 include { BAM_READGROUPS    } from '../../../modules/local/bam_readgroups/main'
 include { MARKDUPLICATES    } from '../../../modules/local/markduplicates/main'
@@ -107,9 +110,21 @@ workflow VARIANT_CALLING {
         def reads = [ r.fastq_1 ] + (r.fastq_2 ? [ r.fastq_2 ] : [])
         [ unitMeta.call(r) + [single_end: !r.fastq_2], reads ]
     }
-    FASTP ( ch_fastq )
-    BWAMEM2_MEM ( FASTP.out.reads, ch_ref )
-    ch_versions = ch_versions.mix(FASTP.out.versions.first(), BWAMEM2_MEM.out.versions.first())
+    // nf-core fastp; historical paired-end units also merge their overlapping pairs (FASTP_MERGE): museum DNA
+    // fragments are short, so merging recovers each molecule once, with both of its (damage-prone) ends
+    ch_fastq_by = ch_fastq.branch { meta, reads ->
+        merge: meta.historical && !meta.single_end
+        plain: true
+    }
+    FASTP       ( ch_fastq_by.plain.map { meta, reads -> [ meta, reads, [] ] }, false, false, false )
+    FASTP_MERGE ( ch_fastq_by.merge.map { meta, reads -> [ meta, reads, [] ] }, false, false, true )
+    ch_fastp_reads = FASTP.out.reads.map { meta, reads -> [ meta, file("${projectDir}/assets/empty.fastq.gz"), reads ] }
+        .mix(FASTP_MERGE.out.reads.join(FASTP_MERGE.out.reads_merged).map { meta, reads, merged -> [ meta, merged, reads ] })
+    ch_fastp_json_all = FASTP.out.json.mix(FASTP_MERGE.out.json)
+    BWAMEM2_MEM ( ch_fastp_reads, ch_ref )
+    ch_versions = ch_versions.mix(
+        versionTuplesToYaml(FASTP.out.versions_fastp.mix(FASTP_MERGE.out.versions_fastp)),
+        BWAMEM2_MEM.out.versions.first())
 
     // aligned input: keep alignments, rewrite read groups to the samplesheet sample/library
     ch_inbam = ch_units.filter { it.bam }.map { r -> [ unitMeta.call(r), r.bam ] }
@@ -129,7 +144,7 @@ workflow VARIANT_CALLING {
     // it also decides each sample's read-end mask from its own damage profile (--damage_mask_bp auto)
     // A sample's trimming reports are grouped as soon as all of its FASTQ units are trimmed (count known
     // from the samplesheet), so its QC and calling do not wait for every other sample's trimming.
-    ch_fastp_json = FASTP.out.json
+    ch_fastp_json = ch_fastp_json_all
         .map { meta, js -> [ groupKey(meta.id, meta.n_fq), js ] }
         .groupTuple()
         .map { key, js -> [ key.getGroupTarget(), js ] }
@@ -139,9 +154,14 @@ workflow VARIANT_CALLING {
             fq:  id in fq_samples
             bam: true
         }
+    SAMTOOLS_STATS ( MARKDUPLICATES.out.bam, [ [:], [], [] ] )
+    ch_versions = ch_versions.mix(versionTuplesToYaml(SAMTOOLS_STATS.out.versions_samtools))
+    ch_stats = SAMTOOLS_STATS.out.stats.map { meta, st -> [ meta.id, st ] }
     ch_qc_in = ch_md_qc.fq.join(ch_fastp_json)
-        .map { id, meta, bam, bai, dd, js -> [ meta, bam, bai, js, dd ] }
-        .mix(ch_md_qc.bam.map { id, meta, bam, bai, dd -> [ meta, bam, bai, [], dd ] })
+        .map { id, meta, bam, bai, dd, js -> [ id, meta, bam, bai, js, dd ] }
+        .mix(ch_md_qc.bam.map { id, meta, bam, bai, dd -> [ id, meta, bam, bai, [], dd ] })
+        .join(ch_stats)
+        .map { id, meta, bam, bai, js, dd, st -> [ meta, bam, bai, js, dd, st ] }
     BAM_QC ( ch_qc_in, ch_ref )
     ch_versions = ch_versions.mix(BAM_QC.out.versions.first())
     MAPPING_SUMMARY ( BAM_QC.out.json.map { meta, js -> js }.collect() )
@@ -186,6 +206,6 @@ workflow VARIANT_CALLING {
     ref      = ch_ref
     qc       = MAPPING_SUMMARY.out.tsv.mix(MAPPING_SUMMARY.out.json, MAPPING_SUMMARY.out.png.flatten())
     mapping  = MAPPING_SUMMARY.out.tsv
-    multiqc  = FASTP.out.json.map { it[1] }.mix(MARKDUPLICATES.out.metrics.map { it[1] })   // for MultiQC
+    multiqc  = ch_fastp_json_all.map { it[1] }.mix(MARKDUPLICATES.out.metrics.map { it[1] }, SAMTOOLS_STATS.out.stats.map { it[1] })   // for MultiQC
     versions = ch_versions
 }
