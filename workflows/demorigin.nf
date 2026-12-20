@@ -587,7 +587,9 @@ def refinementMode() {
  */
 def previousRunFiles(String dir, List names) {
     def found = names.collect { n ->
-        def hits = files("${dir}/**/${n}").findAll { !it.toString().contains('/work/') }.sort { it.toString() }
+        // not inside a Nextflow work folder below the run folder (its copies may be partial or stale)
+        def hits = files("${dir}/**/${n}").findAll { !(it.toString().substring(dir.length()) =~ /(^|\/)work\//) }
+            .sort { it.toString() }
         hits ? hits[0] : null
     }.findAll { it }
     if (!found.any { it.name == 'introductions_regions.tsv' })
