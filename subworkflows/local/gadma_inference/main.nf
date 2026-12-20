@@ -1,9 +1,9 @@
-include { BUILD_SFS       } from '../../modules/local/build_sfs/main'
-include { GADMA           } from '../../modules/local/gadma/main'
-include { GADMA_SUMMARIZE } from '../../modules/local/gadma_summarize/main'
-include { GADMA_CI        } from '../../modules/local/gadma_ci/main'
-include { GADMA_CI_REFIT  } from '../../modules/local/gadma_ci_refit/main'
-include { MUSEUM_BIAS     } from '../../modules/local/museum_bias/main'
+include { BUILD_SFS       } from '../../../modules/local/build_sfs/main'
+include { GADMA           } from '../../../modules/local/gadma/main'
+include { GADMA_SUMMARIZE } from '../../../modules/local/gadma_summarize/main'
+include { GADMA_CI        } from '../../../modules/local/gadma_ci/main'
+include { GADMA_CI_REFIT  } from '../../../modules/local/gadma_ci_refit/main'
+include { MUSEUM_BIAS     } from '../../../modules/local/museum_bias/main'
 
 /*
  * GADMA labels populations "from most ancient to least ancient": label 1 is the

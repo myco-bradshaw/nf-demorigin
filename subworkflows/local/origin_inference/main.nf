@@ -1,5 +1,5 @@
-include { PSI_ORIGIN      } from '../../modules/local/psi_origin/main'
-include { DIVERSITY_CLINE } from '../../modules/local/diversity_cline/main'
+include { PSI_ORIGIN      } from '../../../modules/local/psi_origin/main'
+include { DIVERSITY_CLINE } from '../../../modules/local/diversity_cline/main'
 
 workflow ORIGIN_INFERENCE {
     take:

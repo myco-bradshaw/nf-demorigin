@@ -1,5 +1,5 @@
 name: Feature request
-description: Suggest an idea for the myco-bradshaw/demorigin pipeline
+description: Suggest an idea for the myco-bradshaw/nf-demorigin pipeline
 labels: enhancement
 body:
   - type: textarea

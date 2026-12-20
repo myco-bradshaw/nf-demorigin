@@ -1,6 +1,6 @@
 {
-    "name": "myco-bradshaw/demorigin",
-    "homePage": "https://github.com/myco-bradshaw/demorigin",
+    "name": "myco-bradshaw/nf-demorigin",
+    "homePage": "https://github.com/myco-bradshaw/nf-demorigin",
     "repos": {
         "https://github.com/nf-core/modules.git": {
             "modules": {

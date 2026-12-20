@@ -4,21 +4,21 @@
   <meta http-equiv="X-UA-Compatible" content="IE=edge">
   <meta name="viewport" content="width=device-width, initial-scale=1">
 
-  <meta name="description" content="myco-bradshaw/demorigin: Demographic modelling with GADMA2 and inference of geographic origin and spread from a population VCF or from reads">
-  <title>myco-bradshaw/demorigin Pipeline Report</title>
+  <meta name="description" content="myco-bradshaw/nf-demorigin: Demographic modelling with GADMA2 and inference of geographic origin and spread from a population VCF or from reads">
+  <title>myco-bradshaw/nf-demorigin Pipeline Report</title>
 </head>
 <body>
 <div style="font-family: Helvetica, Arial, sans-serif; padding: 30px; max-width: 800px; margin: 0 auto;">
 
 <img src="cid:nfcorepipelinelogo">
 
-<h1>myco-bradshaw/demorigin ${version}</h1>
+<h1>myco-bradshaw/nf-demorigin ${version}</h1>
 <h2>Run Name: $runName</h2>
 
 <% if (!success){
     out << """
     <div style="color: #a94442; background-color: #f2dede; border-color: #ebccd1; padding: 15px; margin-bottom: 20px; border: 1px solid transparent; border-radius: 4px;">
-        <h4 style="margin-top:0; color: inherit;">myco-bradshaw/demorigin execution completed unsuccessfully!</h4>
+        <h4 style="margin-top:0; color: inherit;">myco-bradshaw/nf-demorigin execution completed unsuccessfully!</h4>
         <p>The exit status of the task that caused the workflow execution to fail was: <code>$exitStatus</code>.</p>
         <p>The full error message was:</p>
         <pre style="white-space: pre-wrap; overflow: visible; margin-bottom: 0;">${errorReport}</pre>
@@ -27,7 +27,7 @@
 } else {
     out << """
     <div style="color: #3c763d; background-color: #dff0d8; border-color: #d6e9c6; padding: 15px; margin-bottom: 20px; border: 1px solid transparent; border-radius: 4px;">
-        myco-bradshaw/demorigin execution completed successfully!
+        myco-bradshaw/nf-demorigin execution completed successfully!
     </div>
     """
 }
@@ -44,8 +44,8 @@
     </tbody>
 </table>
 
-<p>myco-bradshaw/demorigin</p>
-<p><a href="https://github.com/myco-bradshaw/demorigin">https://github.com/myco-bradshaw/demorigin</a></p>
+<p>myco-bradshaw/nf-demorigin</p>
+<p><a href="https://github.com/myco-bradshaw/nf-demorigin">https://github.com/myco-bradshaw/nf-demorigin</a></p>
 
 </div>
 

@@ -4,4 +4,4 @@ contact_links:
     about: Please join the nf-core community here
   - name: "Slack #demorigin channel"
     url: https://nfcore.slack.com/channels/demorigin
-    about: Discussion about the myco-bradshaw/demorigin pipeline
+    about: Discussion about the myco-bradshaw/nf-demorigin pipeline

@@ -1,10 +1,10 @@
-include { VCF_SITE_FILTER } from '../../modules/local/vcf_site_filter/main'
-include { VCF_SAMPLE_QC   } from '../../modules/local/vcf_sample_qc/main'
-include { BCFTOOLS_FILTER } from '../../modules/local/bcftools_filter/main'
-include { OUTGROUP_ALIGN     } from '../../modules/local/outgroup_align/main'
-include { ANNOTATE_ANCESTRAL } from '../../modules/local/annotate_ancestral/main'
-include { CLONALITY          } from '../../modules/local/clonality/main'
-include { MIXTURE_QC         } from '../../modules/local/mixture_qc/main'
+include { VCF_SITE_FILTER } from '../../../modules/local/vcf_site_filter/main'
+include { VCF_SAMPLE_QC   } from '../../../modules/local/vcf_sample_qc/main'
+include { BCFTOOLS_FILTER } from '../../../modules/local/bcftools_filter/main'
+include { OUTGROUP_ALIGN     } from '../../../modules/local/outgroup_align/main'
+include { ANNOTATE_ANCESTRAL } from '../../../modules/local/annotate_ancestral/main'
+include { CLONALITY          } from '../../../modules/local/clonality/main'
+include { MIXTURE_QC         } from '../../../modules/local/mixture_qc/main'
 
 /*
  * Raw VCF -> analysis-ready VCF

@@ -16,11 +16,23 @@ include { CALLABLE_SITES } from '../modules/local/callable_sites/main'
 include { CALLABLE_SITES as SAMPLE_CALLABLE } from '../modules/local/callable_sites/main'
 include { GENOTYPE_QC    } from '../modules/local/genotype_qc/main'
 include { TEMPORAL_SIGNAL } from '../modules/local/temporal_signal/main'
+include { MULTIQC                } from '../modules/nf-core/multiqc/main'
+include { paramsSummaryMap       } from 'plugin/nf-schema'
+include { paramsSummaryMultiqc   } from '../subworkflows/nf-core/utils_nfcore_pipeline'
+include { softwareVersionsToYAML } from '../subworkflows/nf-core/utils_nfcore_pipeline'
+include { methodsDescriptionText } from '../subworkflows/local/utils_nfcore_demorigin_pipeline'
 
 workflow DEMORIGIN {
 
+    take:
+    multiqc_config              // string: custom MultiQC config, or null
+    multiqc_logo                // string: logo for the MultiQC report, or null
+    multiqc_methods_description // string: custom methods description, or null
+    outdir                      // string: results folder
+
     main:
     ch_versions = channel.empty()
+    ch_multiqc_files = channel.empty()
 
     // Population selection (--populations: a list, or a table with coordinates / outgroup / origin columns)
     // and sample exclusion (--exclude_samples). Without them every popmap / samplesheet population is used.
@@ -82,6 +94,7 @@ workflow DEMORIGIN {
         ch_call_qc  = VARIANT_CALLING.out.qc
         ch_mapping  = VARIANT_CALLING.out.mapping.ifEmpty([])
         ch_versions = ch_versions.mix(VARIANT_CALLING.out.versions)
+        ch_multiqc_files = ch_multiqc_files.mix(VARIANT_CALLING.out.multiqc)
         // popmap from the samplesheet unless one is given (e.g. to regroup samples without recalling)
         ch_popmap = params.popmap
             ? (selecting ? channel.of(selectedPopmapText(params.popmap, popsel, excluded)).collectFile(name: 'popmap_selected.txt').first() : channel.fromPath(params.popmap, checkIfExists: true).first())
@@ -362,8 +375,45 @@ workflow DEMORIGIN {
         ch_popmap_qc
     )
 
+    //
+    // 6. MultiQC: read QC (fastp, MarkDuplicates) on the reads route, software versions, run summary.
+    //    The science report is REPORT's demorigin_report.html.
+    //
+    def ch_collated_versions = softwareVersionsToYAML(ch_versions)
+        .collectFile(
+            storeDir: "${outdir}/pipeline_info",
+            name:  'demorigin_software_'  + 'mqc_'  + 'versions.yml',
+            sort: true,
+            newLine: true
+        )
+    ch_multiqc_files = ch_multiqc_files.mix(ch_collated_versions)
+    def ch_summary_params = paramsSummaryMap(workflow, parameters_schema: "nextflow_schema.json")
+    def ch_workflow_summary = channel.value(paramsSummaryMultiqc(ch_summary_params))
+    ch_multiqc_files = ch_multiqc_files.mix(ch_workflow_summary.collectFile(name: 'workflow_summary_mqc.yaml'))
+    def ch_multiqc_custom_methods_description = multiqc_methods_description
+        ? file(multiqc_methods_description, checkIfExists: true)
+        : file("${projectDir}/assets/methods_description_template.yml", checkIfExists: true)
+    def ch_methods_description = channel.value(methodsDescriptionText(ch_multiqc_custom_methods_description))
+    ch_multiqc_files = ch_multiqc_files.mix(ch_methods_description.collectFile(name: 'methods_description_mqc.yaml', sort: true))
+
+    MULTIQC (
+        ch_multiqc_files.flatten().collect().map { files ->
+            [
+                [id: 'demorigin'],
+                files,
+                multiqc_config
+                    ? file(multiqc_config, checkIfExists: true)
+                    : file("${projectDir}/assets/multiqc_config.yml", checkIfExists: true),
+                multiqc_logo ? file(multiqc_logo, checkIfExists: true) : [],
+                [],
+                [],
+            ]
+        }
+    )
+
     emit:
-    report = REPORT.out.html
+    report         = REPORT.out.html
+    multiqc_report = MULTIQC.out.report.map { _meta, report -> [report] }.toList() // channel: /path/to/multiqc_report.html
 }
 
 
