@@ -10,7 +10,7 @@ process DIVERSITY_CLINE {
     path popmap
     path coords
     path per_bp     // genotype_qc_populations.tsv (pi per callable bp, --input route) or []
-    path pop_region, stageAs: 'pop_region.tsv'   // refined population -> original region (--population_refinement) or []
+    path pop_region, stageAs: 'pop_region.tsv'   // refined population -> original region (--refine_populations) or []
 
     output:
     tuple val(meta), path("diversity_*"), emit: results

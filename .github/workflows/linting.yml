@@ -1,24 +1,13 @@
 name: nf-core linting
 # This workflow is triggered on pushes and PRs to the repository.
-# It runs the `nf-core pipelines lint` and markdown lint tests to ensure
-# that the code meets the nf-core guidelines.
+# It runs `nf-core pipelines lint` to check the pipeline against the nf-core structure
+# (formatting checks with pre-commit/prettier are not enforced in this repository).
 on:
   pull_request:
   release:
     types: [published]
 
 jobs:
-  pre-commit:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-
-      - name: Install Nextflow
-        uses: nf-core/setup-nextflow@v3
-
-      - name: Run prek
-        uses: j178/prek-action@44924fe9ef4a6f88253c4b6b1bf11c689d3ce53d # v3.1.0
-
   nf-core:
     runs-on: ubuntu-latest
     steps:

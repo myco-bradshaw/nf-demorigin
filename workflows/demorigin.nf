@@ -8,6 +8,7 @@ include { GADMA_INFERENCE  } from '../subworkflows/local/gadma_inference'
 include { ORIGIN_INFERENCE } from '../subworkflows/local/origin_inference'
 include { STRUCTURE        } from '../subworkflows/local/structure'
 include { LINEAGE_DATING   } from '../subworkflows/local/lineage_dating'
+include { REFINE_POPULATIONS } from '../modules/local/refine_populations/main'
 include { REPORT           } from '../modules/local/report/main'
 include { EXPORT_RESULTS   } from '../modules/local/export_results/main'
 include { OLD_SAMPLE_SENSITIVITY } from '../modules/local/old_sample_sensitivity/main'
@@ -131,43 +132,14 @@ workflow DEMORIGIN {
         ? channel.of(haploid_samples.join('\n') + '\n').collectFile(name: 'haploid_samples.txt').first()
         : channel.value([])
 
-    // --population_refinement (scripts/refine_populations.py): the population models (GADMA, psi/TDOA, the
-    // diversity cline) use the refined populations: regions split into lineages, small ones left out. QC,
-    // structure, introductions and the old-specimen analyses keep the original populations.
-    def refine = params.population_refinement ? readRefinement(params.population_refinement) : [:]
-    def model_pop_names = pop_names
-    if (refine) {
-        def run_samples = sample_pop.collect { it[0] }
-        def unknown_r = refine.keySet().findAll { !(it in run_samples) }.sort()
-        if (unknown_r)
-            log.warn "--population_refinement lists ${unknown_r.size()} sample(s) this run does not have (ignored): ${unknown_r.take(8).join(', ')}${unknown_r.size() > 8 ? ', ...' : ''}"
-        def missing_r = run_samples.findAll { !refine.containsKey(it) }.sort()
-        if (missing_r)
-            log.warn "--population_refinement has no row for ${missing_r.size()} sample(s); they keep their population: ${missing_r.take(8).join(', ')}${missing_r.size() > 8 ? ', ...' : ''}"
-        model_pop_names = sample_pop.collect { sp -> refine.containsKey(sp[0]) ? refine[sp[0]] : sp[1] }.findAll { it }.unique()
-        def n_moved = sample_pop.count { sp -> refine.containsKey(sp[0]) && refine[sp[0]] && refine[sp[0]] != sp[1] }
-        def n_out = sample_pop.count { sp -> refine.containsKey(sp[0]) && !refine[sp[0]] }
-        log.info "Population refinement (${params.population_refinement}): ${n_moved} sample(s) in new populations, " +
-                 "${n_out} left out of the population models; models use ${model_pop_names.findAll { it != params.outgroup_pop }.join(', ')}"
-        def hint = " The population names changed with --population_refinement (see its .md file): use --pop_sets auto or the new names."
-        if (params.pop_sets && params.pop_sets.toString() != 'auto') {
-            def named = params.pop_sets.toString().split(';').collectMany { it.split(',').collect { p -> p.trim() } }.unique()
-            def gone = named.findAll { !(it in model_pop_names) }
-            if (gone) error "--pop_sets names population(s) not in the refined populations: ${gone.join(', ')}." + hint
-        }
-        if (params.origin_pops) {
-            def gone = params.origin_pops.toString().split(',').collect { it.trim() }.findAll { !(it in model_pop_names) }
-            if (gone) error "--origin_pops names population(s) not in the refined populations: ${gone.join(', ')}." + hint
-        }
-        if (!params.skip_origin) {
-            def have = params.pop_coords
-                ? file(params.pop_coords).readLines().drop(1).collect { it.split(',')[0].trim() }
-                : (popsel?.table ?: []).findAll { it.latitude != null }.collect { it.population }
-            def nocoord = model_pop_names.findAll { it != params.outgroup_pop && !(it in have) }
-            if (nocoord) error "--pop_coords has no coordinates for the refined population(s) ${nocoord.join(', ')}: " +
-                               "use the _pop_coords.csv that refine_populations.py wrote."
-        }
-    }
+    // Population refinement (--refine_populations off | auto | <previous run folder> | <samples table>):
+    // the population models (GADMA, psi/TDOA, the diversity cline, the temporal step's populations) use the
+    // refined populations: regions split into lineages, small ones left out. QC, structure, introductions and
+    // the old-specimen analyses keep the original populations.
+    def refinement = refinementMode()
+    def refine = refinement.mode == 'table' ? readRefinement(refinement.path) : [:]
+    if (refine) checkRefinement(refine, sample_pop, popsel, refinement.path)
+    def refining = refinement.mode != 'off'
 
     //
     // 1. VCF QC (site + genotype filters, sample QC, clone correction) and final filtering
@@ -191,21 +163,6 @@ workflow DEMORIGIN {
     PREPARE_DATA ( ch_vcf, ch_popmap, ch_years, ch_sample_callable, ch_haploid )
     ch_versions = ch_versions.mix(PREPARE_DATA.out.versions)
     ch_popmap_qc = PREPARE_DATA.out.popmap
-    // the population models' popmap: the QC popmap with the refinement applied (relabelled / left out)
-    ch_popmap_model = ch_popmap_qc
-    if (refine) {
-        ch_popmap_model = ch_popmap_qc
-            .map { pm ->
-                pm.readLines().findAll { it.trim() && !it.startsWith('#') }.collect { l ->
-                    def f = l.trim().split(/\s+/)
-                    def np = refine.containsKey(f[0]) ? refine[f[0]] : f[1]
-                    np ? "${f[0]}\t${np}" : null
-                }.findAll { it }.join('\n') + '\n'
-            }
-            .collectFile(name: 'popmap_model.txt')
-            .first()
-    }
-
     //
     // 1b. Callable sites from the GVCFs (--input): genome-wide callable length for absolute units and
     //     diversity per callable bp, under the same depth/GQ/call-rate rules as the SNPs
@@ -243,6 +200,78 @@ workflow DEMORIGIN {
     }
 
     //
+    // 3b. Population structure and admixture (f-statistics, ADMIXTURE, TreeMix, introductions)
+    //
+    ch_structure = channel.value([])
+    ch_lineage   = channel.value([])
+    if (!params.skip_structure && !params.pilot) {
+        STRUCTURE ( PREPARE_DATA.out.thinned, ch_popmap_qc, PREPARE_DATA.out.vcf, ch_years )
+        ch_structure = STRUCTURE.out.files.ifEmpty([])
+        ch_versions  = ch_versions.mix(STRUCTURE.out.versions)
+        // 3c. a region holding more than one lineage: date each lineage (introduction) against its source
+        if (!params.skip_gadma && !params.skip_introductions && params.lineage_dating) {
+            LINEAGE_DATING ( PREPARE_DATA.out.vcf, STRUCTURE.out.lineages, ch_callable )
+            ch_lineage  = LINEAGE_DATING.out.files.collect().ifEmpty([])
+            ch_versions = ch_versions.mix(LINEAGE_DATING.out.versions)
+        }
+    }
+
+    //
+    // 2a. Population refinement: the samples table (sample -> refined population, '' = left out of the models)
+    //
+    ch_refine_table = channel.value([])
+    ch_refine_files = channel.empty()
+    if (refinement.mode == 'table') {
+        ch_refine_table = channel.value(file(refinement.path, checkIfExists: true))
+    } else if (refinement.mode in ['auto', 'run']) {
+        def wanted = ['introductions_regions.tsv', 'introductions_lineages.tsv', 'sample_qc.tsv']
+        ch_run_files = refinement.mode == 'auto'
+            ? STRUCTURE.out.files.mix(PREPARE_DATA.out.qc).flatten().filter { it.name in wanted }.collect()
+            : channel.value(previousRunFiles(refinement.path, wanted))
+        REFINE_POPULATIONS (
+            ch_run_files,
+            ch_popmap_qc,
+            ch_coords,
+            params.sample_coords ? channel.fromPath(params.sample_coords, checkIfExists: true).first() : channel.value([]),
+            refinement.mode == 'auto' ? 'this run' : refinement.path.toString()
+        )
+        ch_refine_table = REFINE_POPULATIONS.out.samples
+            .map { t -> checkRefinement(readRefinement(t.toString()), sample_pop, null, null); t }
+            .first()
+        ch_refine_files = REFINE_POPULATIONS.out.populations.mix(REFINE_POPULATIONS.out.md, REFINE_POPULATIONS.out.pop_coords)
+        ch_versions = ch_versions.mix(REFINE_POPULATIONS.out.versions)
+    }
+
+    // the population models' popmap (the QC popmap with the refinement applied: relabelled / left out), their
+    // population names, their coordinates (refined populations added to the given ones), and each refined
+    // population's original region (the cline divides diversity by the region's callable length)
+    ch_popmap_model = ch_popmap_qc
+    ch_model_names  = channel.value(pop_names)
+    ch_coords_model = ch_coords
+    ch_pop_region   = channel.value([])
+    if (refining) {
+        ch_popmap_model = ch_popmap_qc.combine(ch_refine_table)
+            .map { pm, t -> refinedPopmapText(pm, readRefinement(t.toString())) }
+            .collectFile(name: 'popmap_model.txt')
+            .first()
+        ch_model_names = ch_refine_table.map { t -> modelPopNames(sample_pop, readRefinement(t.toString())) }
+        ch_pop_region  = ch_refine_table
+            .map { t ->
+                def r = readRefinement(t.toString())
+                sample_pop.collect { sp -> [r.containsKey(sp[0]) ? r[sp[0]] : sp[1], sp[1]] }.findAll { it[0] }.unique()
+                    .collect { "${it[0]}\t${it[1]}" }.join('\n') + '\n'
+            }
+            .collectFile(name: 'pop_region.tsv')
+            .first()
+        if (refinement.mode != 'table') {
+            ch_coords_model = ch_coords.combine(REFINE_POPULATIONS.out.pop_coords)
+                .map { given, refined -> mergedCoordsText(given, refined) }
+                .collectFile(name: 'pop_coords_model.csv')
+                .first()
+        }
+    }
+
+    //
     // 2. GADMA: one run per population set x candidate topology
     //
     ch_summaries = channel.empty()
@@ -250,7 +279,7 @@ workflow DEMORIGIN {
     ch_ci = channel.empty()
     ch_full_fits = channel.value(0)
     if (!params.skip_gadma) {
-        GADMA_INFERENCE ( PREPARE_DATA.out.vcf, ch_popmap_model, model_pop_names, ch_callable, ch_years, has_years, ch_haploid )
+        GADMA_INFERENCE ( PREPARE_DATA.out.vcf, ch_popmap_model, ch_model_names, ch_callable, ch_years, has_years, ch_haploid )
         ch_summaries  = GADMA_INFERENCE.out.summaries
         ch_model_pngs = GADMA_INFERENCE.out.pngs
         ch_ci         = GADMA_INFERENCE.out.ci.mix(GADMA_INFERENCE.out.bias)
@@ -264,14 +293,7 @@ workflow DEMORIGIN {
     ch_psi = channel.value([])
     ch_div = channel.value([])
     if (!params.skip_origin && !params.pilot) {
-        // refined populations -> their original regions: the cline divides each one's diversity by its region's
-        // callable length (callable bp are counted per original population)
-        def pop_region = refine ? sample_pop.collect { sp -> [refine.containsKey(sp[0]) ? refine[sp[0]] : sp[1], sp[1]] }
-                                            .findAll { it[0] }.unique() : []
-        ch_pop_region = pop_region
-            ? channel.of(pop_region.collect { "${it[0]}\t${it[1]}" }.join('\n') + '\n').collectFile(name: 'pop_region.tsv').first()
-            : channel.value([])
-        ORIGIN_INFERENCE ( PREPARE_DATA.out.vcf, ch_popmap_model, ch_coords, ch_per_bp, ch_pop_region )
+        ORIGIN_INFERENCE ( PREPARE_DATA.out.vcf, ch_popmap_model, ch_coords_model, ch_per_bp, ch_pop_region )
         ch_psi      = ORIGIN_INFERENCE.out.psi.ifEmpty([])
         ch_div      = ORIGIN_INFERENCE.out.diversity.ifEmpty([])
         ch_versions = ch_versions.mix(ORIGIN_INFERENCE.out.versions)
@@ -292,23 +314,6 @@ workflow DEMORIGIN {
     }
 
     //
-    // 3b. Population structure and admixture (f-statistics, ADMIXTURE, TreeMix, introductions)
-    //
-    ch_structure = channel.value([])
-    ch_lineage   = channel.value([])
-    if (!params.skip_structure && !params.pilot) {
-        STRUCTURE ( PREPARE_DATA.out.thinned, ch_popmap_qc, PREPARE_DATA.out.vcf, ch_years )
-        ch_structure = STRUCTURE.out.files.ifEmpty([])
-        ch_versions  = ch_versions.mix(STRUCTURE.out.versions)
-        // 3c. a region holding more than one lineage: date each lineage (introduction) against its source
-        if (!params.skip_gadma && !params.skip_introductions && params.lineage_dating) {
-            LINEAGE_DATING ( PREPARE_DATA.out.vcf, STRUCTURE.out.lineages, ch_callable )
-            ch_lineage  = LINEAGE_DATING.out.files.collect().ifEmpty([])
-            ch_versions = ch_versions.mix(LINEAGE_DATING.out.versions)
-        }
-    }
-
-    //
     // 3d. Temporal signal: does the derived-allele share rise with collection year? (rate per site per year,
     //     or an upper bound on it; the report dates splits with it when it is a clock, see --dating_rate)
     //
@@ -316,7 +321,7 @@ workflow DEMORIGIN {
     if (params.temporal_signal && has_years && !params.pilot) {
         if (params.ancestral in ['outgroup', 'aa']) {
             TEMPORAL_SIGNAL ( PREPARE_DATA.out.untrimmed, ch_popmap_qc, ch_years, ch_callable, ch_haploid,
-                              refine ? ch_popmap_model : channel.value([]) )
+                              refining ? ch_popmap_model : channel.value([]) )
             ch_temporal = TEMPORAL_SIGNAL.out.json
             ch_versions = ch_versions.mix(TEMPORAL_SIGNAL.out.versions)
         } else {
@@ -336,12 +341,12 @@ workflow DEMORIGIN {
         ch_structure,
         ch_ci.collect().ifEmpty([]),
         ch_popmap_qc,
-        ch_coords,
+        ch_coords_model,
         ch_full_fits,
         ch_lineage,
         // Natural Earth shapefiles for the maps: compute nodes usually have no internet for cartopy to fetch them
         channel.value(file("${projectDir}/assets/natural_earth", checkIfExists: true)),
-        params.population_refinement ? channel.value(file(params.population_refinement, checkIfExists: true)) : channel.value([]),
+        ch_refine_table,
         ch_temporal
     )
     ch_versions = ch_versions.mix(REPORT.out.versions)
@@ -554,17 +559,121 @@ def selectedPopmapText(path, sel, excluded) {
 }
 
 /*
- * --population_refinement: sample -> refined population ('' = left out of the population models), from the
- * sample table of scripts/refine_populations.py (columns sample, new_population; tab-separated, header row).
+ * --refine_populations: off (default), auto (refine from this run's introductions and sample QC), a previous
+ * run's results folder (refine from its introductions and QC), or a samples table of refine_populations.py
+ * (used as it is). --population_refinement <table> is the older name of the last.
+ */
+def refinementMode() {
+    def v = params.refine_populations
+    def old = params.population_refinement
+    if (old) {
+        if (v && !(v.toString() in ['off', 'false']) && v.toString() != old.toString())
+            error "Give --refine_populations or --population_refinement (its older name), not both."
+        log.warn "--population_refinement is the older name of --refine_populations <samples table>; it still works."
+        v = old
+    }
+    if (v == null || v == false || v.toString() in ['off', 'false', '']) return [ mode: 'off', path: null ]
+    if (v.toString() == 'auto') return [ mode: 'auto', path: null ]
+    def f = file(v.toString())
+    if (!f.exists())
+        error "--refine_populations ${v}: no such folder or file. Give off, auto, a previous run's results folder " +
+              "(its --outdir) or a samples table written by refine_populations.py."
+    return [ mode: f.isDirectory() ? 'run' : 'table', path: f.toString() ]
+}
+
+/*
+ * The files of a finished run that the refinement reads: the first match of each name under its folder.
+ * introductions_regions.tsv is needed (the run must have run the structure and introductions steps).
+ */
+def previousRunFiles(String dir, List names) {
+    def found = names.collect { n ->
+        def hits = files("${dir}/**/${n}").findAll { !it.toString().contains('/work/') }.sort { it.toString() }
+        hits ? hits[0] : null
+    }.findAll { it }
+    if (!found.any { it.name == 'introductions_regions.tsv' })
+        error "--refine_populations ${dir}: no introductions_regions.tsv in that folder. Point to the --outdir of a run " +
+              "that ran the structure and introductions steps (no --pilot, --skip_structure or --skip_introductions), " +
+              "or give the samples table of an earlier refinement."
+    if (!found.any { it.name == 'sample_qc.tsv' })
+        log.warn "--refine_populations ${dir}: no sample_qc.tsv there; related samples and the run's QC removals are not used."
+    log.info "Population refinement from the run in ${dir}: ${found.collect { it.name }.join(', ')}"
+    return found
+}
+
+/*
+ * Check a refinement against this run: samples it lacks or adds, and (for a table, whose coordinates the user
+ * gives) population names that --pop_sets, --origin_pops or the coordinates do not know.
+ */
+def checkRefinement(Map refine, List sample_pop, popsel, label) {
+    def run_samples = sample_pop.collect { it[0] }
+    def unknown_r = refine.keySet().findAll { !(it in run_samples) }.sort()
+    if (unknown_r)
+        log.warn "The population refinement lists ${unknown_r.size()} sample(s) this run does not have (ignored): ${unknown_r.take(8).join(', ')}${unknown_r.size() > 8 ? ', ...' : ''}"
+    def missing_r = run_samples.findAll { !refine.containsKey(it) }.sort()
+    if (missing_r)
+        log.warn "The population refinement has no row for ${missing_r.size()} sample(s); they keep their population: ${missing_r.take(8).join(', ')}${missing_r.size() > 8 ? ', ...' : ''}"
+    def model_pop_names = modelPopNames(sample_pop, refine)
+    def n_moved = sample_pop.count { sp -> refine.containsKey(sp[0]) && refine[sp[0]] && refine[sp[0]] != sp[1] }
+    def n_out = sample_pop.count { sp -> refine.containsKey(sp[0]) && !refine[sp[0]] }
+    log.info "Population refinement${label ? " (${label})" : ''}: ${n_moved} sample(s) in new populations, " +
+             "${n_out} left out of the population models; models use ${model_pop_names.findAll { it != params.outgroup_pop }.join(', ')}"
+    def hint = " The population refinement changed the population names (see refinement/refined.md, or the table's .md): use --pop_sets auto or the new names."
+    if (params.pop_sets && params.pop_sets.toString() != 'auto') {
+        def named = params.pop_sets.toString().split(';').collectMany { it.split(',').collect { p -> p.trim() } }.unique()
+        def gone = named.findAll { !(it in model_pop_names) }
+        if (gone) error "--pop_sets names population(s) not in the refined populations: ${gone.join(', ')}." + hint
+    }
+    if (params.origin_pops) {
+        def gone = params.origin_pops.toString().split(',').collect { it.trim() }.findAll { !(it in model_pop_names) }
+        if (gone) error "--origin_pops names population(s) not in the refined populations: ${gone.join(', ')}." + hint
+    }
+    if (label && !params.skip_origin) {
+        def have = params.pop_coords
+            ? file(params.pop_coords).readLines().drop(1).collect { it.split(',')[0].trim() }
+            : (popsel?.table ?: []).findAll { it.latitude != null }.collect { it.population }
+        def nocoord = model_pop_names.findAll { it != params.outgroup_pop && !(it in have) }
+        if (nocoord) error "--pop_coords has no coordinates for the refined population(s) ${nocoord.join(', ')}: " +
+                           "use the _pop_coords.csv that refine_populations.py wrote (or --refine_populations auto, " +
+                           "which works them out itself)."
+    }
+    return true
+}
+
+// the populations of the models under a refinement ('' = left out)
+def modelPopNames(List sample_pop, Map refine) {
+    return sample_pop.collect { sp -> refine.containsKey(sp[0]) ? refine[sp[0]] : sp[1] }.findAll { it }.unique()
+}
+
+// the popmap text with the refinement applied: relabelled samples, left-out samples dropped
+def refinedPopmapText(pm, Map refine) {
+    return pm.readLines().findAll { it.trim() && !it.startsWith('#') }.collect { l ->
+        def f = l.trim().split(/\s+/)
+        def np = refine.containsKey(f[0]) ? refine[f[0]] : f[1]
+        np ? "${f[0]}\t${np}" : null
+    }.findAll { it }.join('\n') + '\n'
+}
+
+// the given population coordinates plus the refined populations' (the refined ones win)
+def mergedCoordsText(given, refined) {
+    def rows = [:]
+    [given, refined].each { f ->
+        f.readLines().drop(1).findAll { it.trim() }.each { l -> rows[l.split(',')[0].trim()] = l.trim() }
+    }
+    return (['population,latitude,longitude'] + rows.values()).join('\n') + '\n'
+}
+
+/*
+ * A refinement's samples table: sample -> refined population ('' = left out of the population models), from
+ * refine_populations.py (columns sample, new_population; tab-separated, header row).
  */
 def readRefinement(String path) {
     def lines = file(path, checkIfExists: true).readLines().findAll { it.trim() && !it.startsWith('#') }
-    if (!lines) error "--population_refinement ${path} is empty"
+    if (!lines) error "The population refinement table ${path} is empty"
     def head = lines[0].split('\t', -1).collect { it.trim() }
     def iS = head.indexOf('sample')
     def iN = head.indexOf('new_population')
     if (iS < 0 || iN < 0)
-        error "--population_refinement ${path} needs the columns sample and new_population (the _samples.tsv of scripts/refine_populations.py)"
+        error "The population refinement table ${path} needs the columns sample and new_population (the _samples.tsv of refine_populations.py)"
     return lines.drop(1).collect { it.split('\t', -1) }.findAll { it.size() > Math.max(iS, iN) }
         .collectEntries { r -> [ r[iS].trim(), r[iN].trim() ] }
 }

@@ -69,11 +69,47 @@ def autoPopSets(List pops) {
     return chosen
 }
 
+/*
+ * The population sets GADMA fits (--pop_sets: auto, given, or all populations when there are at most 3)
+ * and the number of models a full run fits. Errors stop the run with advice.
+ */
+def gadmaPlan(List pop_names) {
+    def all_pops = pop_names.unique().findAll { it != params.outgroup_pop }
+    def sets
+    if (params.pop_sets?.toString() == 'auto') {
+        sets = autoPopSets(all_pops)
+        log.info "--pop_sets auto: ${sets.size()} population set(s) covering every pair of ${all_pops.size()} populations: " +
+                 sets.collect { it.join(',') }.join(' ; ')
+    } else if (params.pop_sets) {
+        sets = params.pop_sets.toString().split(';').collect { it.split(',').collect { p -> p.trim() } }
+    } else if (all_pops.size() <= 3) {
+        sets = [ all_pops ]
+    } else {
+        error "Found ${all_pops.size()} populations (${all_pops.join(',')}). GADMA structure models support at most 3. " +
+              "Supply --pop_sets auto (trios covering every pair) or your own, e.g. --pop_sets '${all_pops.take(3).join(',')};${all_pops.takeRight(3).join(',')}'"
+    }
+    if (!sets || sets.any { !it }) error "No population sets for GADMA (populations: ${all_pops.join(', ') ?: 'none'})"
+    sets.each { st ->
+        if (st.size() > 3) error "Population set ${st} has >3 populations; GADMA structure models support at most 3"
+        def unknown = st - all_pops
+        if (unknown) error "Population(s) ${unknown} in --pop_sets not found among the model populations (${all_pops.join(', ')})" +
+                           (params.refine_populations && params.refine_populations.toString() != 'off'
+                               ? ". The population refinement renamed populations: use --pop_sets auto or the new names." : '')
+    }
+    def structures = params.model_structures ? params.model_structures.toString() : ''
+    def fin_struct = params.final_structure ? params.final_structure.toString() : ''
+    def n_full_fits = sets.sum { st ->
+        candidateOrders(st, params.topologies).size() *
+        modelsFor(st.size(), structures, fin_struct, params.no_migrations as boolean, params.test_migration as boolean).size()
+    }
+    return [ sets: sets, n_full_fits: n_full_fits ]
+}
+
 workflow GADMA_INFERENCE {
     take:
     ch_vcf      // [ meta, vcf ]
     ch_popmap   // path
-    pop_names   // list of population names (known when the workflow is built)
+    ch_pop_names // population names of the models (value channel holding a list)
     ch_callable // callable_sites.json (value channel) or [] — genome-wide callable length for absolute units
     ch_years    // sample,year table (value channel) or [] — collection years for MUSEUM_BIAS
     has_years   // boolean: collection years are known (built with the workflow)
@@ -87,56 +123,30 @@ workflow GADMA_INFERENCE {
                  "Use --n_bootstrap 100 (or more) for CLAIC, or --thin_all for an unlinked SNP set."
     ch_versions = channel.empty()
 
-    // populations present in the popmap (minus the outgroup)
-    def all_pops = pop_names.unique().findAll { it != params.outgroup_pop }
-
-    def sets
-    if (params.pop_sets?.toString() == 'auto') {
-        sets = autoPopSets(all_pops)
-        log.info "--pop_sets auto: ${sets.size()} population set(s) covering every pair of ${all_pops.size()} populations: " +
-                 sets.collect { it.join(',') }.join(' ; ')
-    } else if (params.pop_sets) {
-        sets = params.pop_sets.split(';').collect { it.split(',').collect { p -> p.trim() } }
-    } else if (all_pops.size() <= 3) {
-        sets = [ all_pops ]
-    } else {
-        error "Found ${all_pops.size()} populations (${all_pops.join(',')}). GADMA structure models support at most 3. " +
-              "Supply --pop_sets auto (trios covering every pair) or your own, e.g. --pop_sets '${all_pops.take(3).join(',')};${all_pops.takeRight(3).join(',')}'"
-    }
-    sets.each { s ->
-        if (s.size() > 3) error "Population set ${s} has >3 populations; GADMA structure models support at most 3"
-        def unknown = s - all_pops
-        if (unknown) error "Population(s) ${unknown} in --pop_sets not found in popmap"
-    }
-
     // model settings (needed for the full-run fit count before any pilot restriction)
     def structures = params.model_structures ? params.model_structures.toString() : ''
     def fin_struct = params.final_structure ? params.final_structure.toString() : ''
-    def test_mig   = params.test_migration as boolean
-    def topo_mode  = params.topologies
-    def n_full_fits = sets.sum { s ->
-        candidateOrders(s, topo_mode).size() *
-        modelsFor(s.size(), structures, fin_struct, params.no_migrations as boolean, test_mig).size()
-    }
+    def test_mig   = params.pilot ? false : params.test_migration as boolean
+    def topo_mode  = params.pilot ? 'fixed' : params.topologies
+
+    // the population sets and topologies: worked out once the population names are known (they come from
+    // the popmap, or from the population refinement, which can run inside this pipeline)
+    ch_plan = ch_pop_names.map { names -> gadmaPlan(names) }
+
     // --pilot: one set (the first, in the order given = its first label is the ancestral lineage),
     // one topology, the 1,2,2 model with migration, at the real GADMA settings (repeats, iterations)
-    if (params.pilot) {
-        sets       = [ sets[0] ]
-        topo_mode  = 'fixed'
-        structures = sets[0].size() == 3 ? '1,2,2' : ''
-        test_mig   = false
-        log.info "PILOT: set ${sets[0].join(',')}, topology as given, model ${structures ?: 'default'}, " +
-                 "${params.gadma_repeats} repeats; the full run would fit ${n_full_fits} models"
-    }
-
-    ch_runs = channel.fromList(
-        sets.collectMany { s ->
-            def set_id = s.join('-')
-            candidateOrders(s, topo_mode).collect { order ->
+    ch_runs = ch_plan.flatMap { plan ->
+        def sets = params.pilot ? [ plan.sets[0] ] : plan.sets
+        if (params.pilot)
+            log.info "PILOT: set ${sets[0].join(',')}, topology as given, model ${sets[0].size() == 3 ? '1,2,2' : 'default'}, " +
+                     "${params.gadma_repeats} repeats; the full run would fit ${plan.n_full_fits} models"
+        sets.collectMany { st ->
+            def set_id = st.join('-')
+            candidateOrders(st, topo_mode).collect { order ->
                 [ id: "${set_id}__${order.join('-')}", set_id: set_id, order_id: order.join('-'), pops: order ]
             }
         }
-    )
+    }
 
     BUILD_SFS (
         ch_runs.combine(ch_vcf.map { it[1] }),
@@ -147,7 +157,8 @@ workflow GADMA_INFERENCE {
     // one SFS (+ bootstraps) per topology, shared by every model fitted to it
     ch_fits = BUILD_SFS.out.sfs.join(BUILD_SFS.out.boot)
         .flatMap { meta, fs, js, boot ->
-            modelsFor(meta.pops.size(), structures, fin_struct, params.pilot ? false : params.no_migrations as boolean,
+            def st_models = params.pilot ? (meta.pops.size() == 3 ? '1,2,2' : '') : structures
+            modelsFor(meta.pops.size(), st_models, fin_struct, params.pilot ? false : params.no_migrations as boolean,
                       test_mig).collect { m ->
                 [ meta + [ id: "${meta.id}__${m.id}", topo_id: meta.id, model_id: m.id,
                            final_structure: m.final_structure, no_migrations: m.no_migrations ],
@@ -213,6 +224,6 @@ workflow GADMA_INFERENCE {
     summaries = GADMA_SUMMARIZE.out.json.map { it[1] }
     pngs      = GADMA_SUMMARIZE.out.pngs.map { it[1] }.flatten()
     ci        = ch_ci
-    full_fits = channel.value(n_full_fits)
+    full_fits = ch_plan.map { it.n_full_fits }
     versions  = ch_versions
 }

@@ -195,6 +195,15 @@ def completionReportHint(outdir) {
 // Check and validate pipeline parameters
 //
 def validateInputParameters() {
+    // population refinement: auto needs this run's structure and introductions steps
+    def rp = params.refine_populations?.toString()
+    if (rp == 'auto') {
+        def why = params.pilot ? '--pilot' : params.skip_structure ? '--skip_structure' : params.skip_introductions ? '--skip_introductions' : null
+        if (why) error "--refine_populations auto refines from this run's introductions, which ${why} turns off. " +
+                       "Point --refine_populations to a finished run's --outdir (or to a refinement's samples table) instead, or turn it off."
+    }
+    if (!(params.refine_split_evidence in ['moderate', 'strong']))
+        error "--refine_split_evidence must be moderate or strong (got ${params.refine_split_evidence})"
     // input: a VCF, or a samplesheet to call variants from
     if (!params.vcf && !params.input) error "Give --vcf (a population VCF) or --input (a samplesheet of FASTQ/BAM files to call variants from)."
     if (params.vcf && params.input)   error "Give either --vcf or --input, not both."

@@ -1,8 +1,11 @@
+// Pipeline tests as stub runs (-stub: the wiring, channels and outputs, no real tools; a few minutes). The real
+// tools run in CI's weekly 'full' job (-profile test_calling) and are checked against the simulated truth there.
 nextflow_pipeline {
 
-    name "Test pipeline"
+    name "demorigin pipeline (stub)"
     script "../main.nf"
     tag "pipeline"
+    options "-stub"
 
     test("-profile test") {
 
@@ -13,20 +16,57 @@ nextflow_pipeline {
         }
 
         then {
-            // stable_path: All files + folders in ${params.outdir}/ with a stable path (including file name)
-            def stable_path = getAllFilesFromDir(params.outdir, relative: true, includeDir: true, ignore: ['pipeline_info/*.{html,json,txt}'])
-            // stable_content: All files in ${params.outdir}/ with stable content
-            def stable_content = getAllFilesFromDir(params.outdir, ignoreFile: 'tests/.nftignore')
-            assert workflow.success
+            // stub outputs are placeholders, so only the set of output paths is snapshotted
+            def stable_path = getAllFilesFromDir(params.outdir, relative: true, includeDir: true,
+                ignore: ['pipeline_info/*.{html,json,txt}', 'multiqc/**'])
             assertAll(
+                { assert workflow.success },
+                { assert file("$outputDir/report/demorigin_report.html").exists() },
+                { assert file("$outputDir/multiqc/multiqc_report.html").exists() },
+                { assert !file("$outputDir/refinement").exists() },
                 { assert snapshot(
-                    // pipeline versions.yml file for multiqc from which Nextflow version is removed because we test pipelines on multiple Nextflow versions
+                    // the software versions (stub entries), without the Nextflow version, and the output paths
                     removeNextflowVersion("$outputDir/pipeline_info/demorigin_software_mqc_versions.yml"),
-                    // All stable path name, with a relative path
-                    stable_path,
-                    // All files with stable contents
-                    stable_content
+                    stable_path
                 ).match() }
+            )
+        }
+    }
+
+    test("-profile test --refine_populations auto") {
+
+        when {
+            params {
+                outdir             = "$outputDir"
+                refine_populations = 'auto'
+                pop_sets           = 'auto'
+            }
+        }
+
+        then {
+            assertAll(
+                { assert workflow.success },
+                { assert file("$outputDir/refinement/refined_samples.tsv").exists() },
+                { assert file("$outputDir/refinement/refined.md").exists() },
+                { assert file("$outputDir/refinement/refined_popmap.txt").exists() }
+            )
+        }
+    }
+
+    test("--refine_populations auto with --pilot is refused") {
+
+        when {
+            params {
+                outdir             = "$outputDir"
+                refine_populations = 'auto'
+                pilot              = true
+            }
+        }
+
+        then {
+            assertAll(
+                { assert workflow.failed },
+                { assert workflow.stdout.any { it.contains('which --pilot turns off') } || workflow.stderr.any { it.contains('which --pilot turns off') } }
             )
         }
     }

@@ -2,7 +2,7 @@
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "$id": "https://raw.githubusercontent.com/myco-bradshaw/nf-demorigin/main/nextflow_schema.json",
     "title": "myco-bradshaw/nf-demorigin pipeline parameters",
-    "description": "GADMA2 demographic modelling + geographic origin inference",
+    "description": "Demographic modelling with GADMA2 and inference of geographic origin and spread from a population VCF or from reads (GATK4)",
     "type": "object",
     "$defs": {
         "input_output_options": {
@@ -54,11 +54,46 @@
                     "default": "results",
                     "format": "directory-path"
                 },
+                "refine_populations": {
+                    "type": "string",
+                    "default": "off",
+                    "description": "Population refinement for the models: off, auto, a previous run's results folder, or a samples table",
+                    "help_text": "The population models (GADMA, psi/TDOA, the diversity cline) assume each population is one randomly mating group. 'auto' splits regions holding several introduced lineages and leaves out populations too small to model, using this run's introductions and sample QC (needs the structure and introductions steps, so not with --pilot). A previous run's --outdir does the same from that run's files. A samples table (refined_samples.tsv) is used as it is. 'off' keeps the populations as given.",
+                    "fa_icon": "fas fa-object-ungroup"
+                },
+                "refine_split_evidence": {
+                    "type": "string",
+                    "default": "moderate",
+                    "enum": [
+                        "moderate",
+                        "strong"
+                    ],
+                    "description": "Split a region into lineages at this introductions evidence or stronger",
+                    "fa_icon": "fas fa-code-branch"
+                },
+                "refine_min_samples": {
+                    "type": "integer",
+                    "default": 3,
+                    "minimum": 1,
+                    "description": "Smallest population the models keep (relatives counted once with --remove_relatives)",
+                    "fa_icon": "fas fa-users"
+                },
+                "refine_drop_regions": {
+                    "type": "string",
+                    "description": "Comma-separated regions to leave out of the models",
+                    "fa_icon": "fas fa-minus-circle"
+                },
+                "refine_keep_regions": {
+                    "type": "string",
+                    "description": "Comma-separated regions never to split",
+                    "fa_icon": "fas fa-lock"
+                },
                 "population_refinement": {
                     "type": "string",
                     "format": "file-path",
                     "exists": true,
-                    "description": "Sample table from scripts/refine_populations.py (sample, original_population, new_population, action, reason). GADMA, psi/TDOA and the diversity cline use the refined populations (lineages split, small ones left out); QC, structure and introductions keep the original ones. The report lists every change."
+                    "description": "Older name of --refine_populations <samples table>",
+                    "hidden": true
                 }
             },
             "required": [
@@ -758,26 +793,26 @@
                 "skip_clonality": {
                     "type": "boolean",
                     "default": false,
-                    "description": "Skip the multilocus linkage disequilibrium (r\u0304d) test per population."
+                    "description": "Skip the multilocus linkage disequilibrium (r̄d) test per population."
                 },
                 "clonality_max_missing": {
                     "type": "number",
                     "default": 0.2,
                     "minimum": 0,
                     "maximum": 1,
-                    "description": "Loci missing in more than this fraction of a population's samples are not used for r\u0304d."
+                    "description": "Loci missing in more than this fraction of a population's samples are not used for r̄d."
                 },
                 "clonality_permutations": {
                     "type": "integer",
                     "default": 199,
                     "minimum": 19,
-                    "description": "Permutations for the r\u0304d test (smallest p-value = 1/(n+1))."
+                    "description": "Permutations for the r̄d test (smallest p-value = 1/(n+1))."
                 },
                 "clonality_block_bp": {
                     "type": "integer",
                     "default": 100000,
                     "minimum": 1,
-                    "description": "Loci further apart than this on a contig, or on different contigs, count as unlinked for the between-block r\u0304d."
+                    "description": "Loci further apart than this on a contig, or on different contigs, count as unlinked for the between-block r̄d."
                 },
                 "ab_min_depth": {
                     "type": "integer",
@@ -977,7 +1012,7 @@
                     "type": "number",
                     "default": 0.01,
                     "minimum": 0,
-                    "description": "auto mask: mask read positions whose excess C\u2192T (5\u2032) / G\u2192A (3\u2032) over the interior rate is at least this."
+                    "description": "auto mask: mask read positions whose excess C→T (5′) / G→A (3′) over the interior rate is at least this."
                 },
                 "damage_mask_max": {
                     "type": "integer",

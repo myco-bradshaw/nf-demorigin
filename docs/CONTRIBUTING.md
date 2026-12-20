@@ -156,4 +156,14 @@ If you update images or graphics, follow the nf-core [style guidelines](https://
 
 ## Pipeline specific contribution guidelines
 
-<!-- TODO nf-core: Add any pipeline specific contribution guidelines here, such as coding styles, procedures, checklists etc. -->
+### demorigin checks
+
+Before opening a pull request into `dev`, run:
+
+- `python -m pyflakes bin/*.py scripts/*.py tests/*.py tests/unit/*.py` and `python tests/check_consistency.py` (parameters, schema, versions, environments agree)
+- `python -m pytest tests/unit -q`
+- `nextflow lint .` and `bash tests/run_stub_matrix.sh` (Nextflow ≥ 25.10.4; the strict-syntax cases need 26.04)
+- `nf-test test tests/default.nf.test` (stub pipeline tests)
+- `nf-core pipelines lint`
+
+Every new parameter goes in `nextflow.config`, `nextflow_schema.json` and `docs/usage.md`; every change in `CHANGELOG.md`.

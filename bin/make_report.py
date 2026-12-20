@@ -1773,7 +1773,7 @@ def population_changes(path, qc):
         new_pops = {}
         for r in moved:
             new_pops.setdefault(r["new_population"], []).append(r["sample"])
-        notes.append(("Population refinement applied (--population_refinement): GADMA, ψ/TDOA and the diversity cline "
+        notes.append(("Population refinement applied (--refine_populations): GADMA, ψ/TDOA and the diversity cline "
                       f"use refined populations; {len(moved)} sample(s) were placed in new populations and {len(out)} "
                       "left out of these models. QC, structure and the introductions keep the original regions. "
                       + " ".join(f"{p} = {', '.join(ss)}." for p, ss in new_pops.items())
@@ -1789,7 +1789,7 @@ def population_changes(path, qc):
     body = "".join("<tr>" + "".join(f"<td>{esc(str(r.get(c, '')))}</td>" for c in cols) + "</tr>"
                    for r in sorted(rows, key=lambda r: (r.get("action") == "unchanged", r.get("new_population", ""))))
     h = ("<h2>Population changes in this run</h2><p class=\"sub\">Populations of the SFS models (GADMA, ψ/TDOA, "
-         "diversity cline) after --population_refinement; every sample stays in the QC, structure and introductions "
+         "diversity cline) after the population refinement (--refine_populations); every sample stays in the QC, structure and introductions "
          "under its original region. Also in population_refinement.tsv.</p>")
     if rows:
         h += ("<div class=\"card scroll\"><table><thead><tr>" + "".join(f"<th>{c}</th>" for c in cols)

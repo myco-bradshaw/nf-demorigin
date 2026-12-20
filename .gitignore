@@ -4,3 +4,5 @@ results*/
 tests/data/sim.vcf.gz
 __pycache__/
 .pytest_cache/
+.nf-test/
+.nf-test.log

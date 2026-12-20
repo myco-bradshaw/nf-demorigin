@@ -12,5 +12,14 @@ lint:
   nextflow_config:
     - manifest.name        # must start with nf-core/
     - manifest.homePage    # must point to github.com/nf-core/
+  files_exist:
+    - .github/workflows/nf-test.yml       # nf-test runs in ci.yml (stub tests; custom containers)
+    - .github/actions/get-shards/action.yml
+    - .github/actions/nf-test/action.yml
+    - assets/nf-core-nf-demorigin_logo_light.png   # nf-core logos: not an nf-core pipeline
+    - docs/images/nf-core-nf-demorigin_logo_light.png
+    - docs/images/nf-core-nf-demorigin_logo_dark.png
+  multiqc_config:
+    - report_comment       # points to this repository's docs, not nf-co.re
   files_unchanged:
     - CODE_OF_CONDUCT.md   # nf-core's names nf-core; ours names this project
