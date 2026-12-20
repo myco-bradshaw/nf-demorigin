@@ -1,6 +1,7 @@
 # demorigin continuous integration
 #   lint + unit   every push / PR        (~2 min)  pyflakes, consistency checks, pytest tests/unit
-#   stub-matrix   every push / PR        (~15 min) tests/run_stub_matrix.sh: switches + rejected inputs
+#   stub-matrix   every push / PR        (~20 min) tests/run_stub_matrix.sh: switches + rejected inputs;
+#                                                  nf-test pipeline tests (tests/default.nf.test, stub)
 #   full          weekly + on demand     (~45 min) real -profile test_calling run (GATK, GADMA) checked
 #                                                  against the simulated truth by tests/check_truth.py
 name: ci
@@ -38,6 +39,16 @@ jobs:
   stub-matrix:
     runs-on: ubuntu-latest
     needs: lint-unit
+    strategy:
+      fail-fast: false
+      matrix:
+        # the oldest supported Nextflow, and the newest (its strict-syntax parser is the default)
+        nxf: ["25.10.4", "26.04.0"]
+    name: stub-matrix (Nextflow ${{ matrix.nxf }})
+    env:
+      # options are passed on the command line here: Nextflow 26.04's strict parser reads them as text (the pipeline
+      # refuses that), so the cases run with the classic parser; the strict-syntax cases set v2 themselves
+      NXF_SYNTAX_PARSER: v1
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -46,16 +57,20 @@ jobs:
           java-version: "17"
       - uses: nf-core/setup-nextflow@v2
         with:
-          version: "25.04.6"
+          version: "${{ matrix.nxf }}"
       - name: Nextflow lint (strict syntax)
         run: nextflow lint .
       - name: Stub matrix
         run: bash tests/run_stub_matrix.sh "$RUNNER_TEMP/stubs"
+      - name: nf-test pipeline tests (stub)
+        run: |
+          curl -fsSL https://github.com/askimed/nf-test/releases/download/v0.9.3/nf-test-0.9.3.tar.gz | tar xz -C "$RUNNER_TEMP"
+          java -jar "$RUNNER_TEMP/nf-test.jar" test --ci --verbose tests/default.nf.test
       - name: Logs on failure
         if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: stub-logs
+          name: stub-logs-${{ matrix.nxf }}
           path: ${{ runner.temp }}/stubs/**/run.log
 
   full:
@@ -70,7 +85,7 @@ jobs:
           java-version: "17"
       - uses: nf-core/setup-nextflow@v2
         with:
-          version: "25.04.6"
+          version: "25.10.4"
       - uses: conda-incubator/setup-miniconda@v3
         with:
           miniforge-version: latest

@@ -459,7 +459,15 @@ nf-core structure, phase 1 (housekeeping). The science is unchanged.
 - **Licence:** MIT (`LICENSE`). Also added `CITATIONS.md` and `CODE_OF_CONDUCT.md`.
 - **Docs:** the README is now an overview. The rest moved, unchanged, to `docs/usage.md` (running), `docs/output.md` (outputs, the report) and `docs/methods.md` (how each analysis works, validation).
 - **nf-core lint can run.** Changes:
-  - `manifest` name, homePage, contributors and license; Nextflow ≥ 24.10.
+  - `manifest` name, homePage, contributors and license.
   - `.nf-core.yml`.
   - Schema: one type per parameter and no null defaults; `$id`; input mimetype.
   - No double-brace template strings in `bin/make_report.py` (the map's tile URL).
+
+nf-core structure, phase 2 (the template). The science is unchanged; the reads route, the variant calling and the museum (old-specimen) analyses work as before.
+- **Breaking: Nextflow ≥ 25.10.4** (the nf-core template's utilities need it). CI tests 25.10.4 and 26.04. Nextflow 25.10's preview of strict syntax (`NXF_SYNTAX_PARSER=v2`) drops the params of configs that profiles include; use the default parser there, or 26.04.
+- **New: `--refine_populations off | auto | <previous run folder> | <samples table>`** (default `off`). `auto` refines the populations inside the run, from its own introductions and sample QC, before GADMA and ψ/TDOA; a previous run's `--outdir` does the same from that run's files (works with `--pilot`); a samples table is used as it is. Tuned with `--refine_split_evidence`, `--refine_min_samples`, `--refine_drop_regions` and `--refine_keep_regions`. Outputs in `refinement/`. `--population_refinement <table>` still works as the older name. The refinement script moved to `bin/` (`scripts/refine_populations.py` still runs it). GADMA's population sets are now worked out once the population names are known.
+- **New: MultiQC report** (`multiqc/multiqc_report.html`): fastp and duplicate-marking metrics on the reads route, software versions, parameters and a methods paragraph with the tools' citations. The demorigin HTML report is unchanged and stays the main result.
+- **nf-core template:** `main.nf` follows the template (`PIPELINE_INITIALISATION`, `PIPELINE_COMPLETION`); parameter checks moved to `subworkflows/local/utils_nfcore_demorigin_pipeline`; local subworkflows live in folders (`subworkflows/local/<name>/main.nf`). New standard options: `--help`, `--help_full`, `--show_hidden`, `--version`, `--validate_params`, `--email`, `--email_on_fail`, `--plaintext_email`, `--monochrome_logs`, `--multiqc_config`, `--multiqc_title`, `--multiqc_logo`, `--multiqc_methods_description`. The template's files are tracked on a `TEMPLATE` branch for future `nf-core pipelines sync`.
+- **New: `-profile test_full`:** the bundled reads at real settings.
+- **Tests:** nf-test pipeline tests (`tests/default.nf.test`, stub) in CI; stub-matrix cases for each refinement mode and its refusals. `nf-core pipelines lint` passes (nf-core-only checks ignored in `.nf-core.yml`).

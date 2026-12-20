@@ -1,7 +1,7 @@
-include { BUILD_SFS       } from '../../modules/local/build_sfs/main'
-include { GADMA           } from '../../modules/local/gadma/main'
-include { GADMA_SUMMARIZE } from '../../modules/local/gadma_summarize/main'
-include { GADMA_CI        } from '../../modules/local/gadma_ci/main'
+include { BUILD_SFS       } from '../../../modules/local/build_sfs/main'
+include { GADMA           } from '../../../modules/local/gadma/main'
+include { GADMA_SUMMARIZE } from '../../../modules/local/gadma_summarize/main'
+include { GADMA_CI        } from '../../../modules/local/gadma_ci/main'
 
 /*
  * Dating separate introductions. INTRODUCTIONS splits a region with more than one lineage on the sample

@@ -30,7 +30,7 @@ process CLONALITY {
     "${task.process}":
         clonality: \$(clonality.py --version)
     \$(py_versions.py python numpy)
-    END_VERSIONS
+END_VERSIONS
     """
 
     stub:

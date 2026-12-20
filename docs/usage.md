@@ -15,7 +15,7 @@ How to prepare the inputs, run the pipeline and choose its options. What each ou
 - [Running with containers](#running-with-containers)
 - [Pilot run (do this before the full runs)](#pilot-run-do-this-before-the-full-runs)
 - [Long runs: checkpoints, retries and the cluster](#long-runs-checkpoints-retries-and-the-cluster)
-- [Refining the populations for the next run](#refining-the-populations-for-the-next-run)
+- [Refining the populations (`--refine_populations`)](#refining-the-populations---refine_populations)
 - [Power study: can your data answer the question?](#power-study-can-your-data-answer-the-question)
 - [Testing](#testing)
 
@@ -221,7 +221,10 @@ PopA,42.36,-71.06
 | `--min_repeats_agree` | 3 | Independent repeats that must reach the best logL before a fit is interpreted |
 | `--gadma_max_repeats` | 30 | While fewer agree, more batches of `--gadma_repeats` up to this many repeats (= `--gadma_repeats`: off) |
 | `--founder_tests` | true | CI refit step: adjusted LRT of every size change after a split |
-| `--population_refinement` | – | Sample table from `scripts/refine_populations.py`: refined populations for GADMA, ψ/TDOA and the cline (see *Refining the populations*) |
+| `--refine_populations` | `off` | Population refinement for GADMA, ψ/TDOA and the cline: `off`, `auto` (from this run's introductions and QC), a previous run's results folder, or a refinement samples table (see *Refining the populations*) |
+| `--refine_split_evidence` | `moderate` | Split a region into lineages at this introductions evidence or stronger (`moderate` ≥ 70% bootstrap, `strong` ≥ 95%) |
+| `--refine_min_samples` | 3 | Smallest population the models keep (relatives counted once with `--remove_relatives`) |
+| `--refine_drop_regions` / `--refine_keep_regions` | – | Comma-separated regions to leave out of the models / never to split |
 | `--psi_downsample` | 2 | chromosomes per population for ψ |
 | `--psi_bootstrap`, `--psi_block_bp` | 100, 1 Mb | Block bootstrap of the ψ origin and the cline (blocks of fixed genomic length) |
 | `--grid_step`, `--grid_margin`, `--grid_margin_max` | 0.25°, 5°, 40° | Origin search grid (follows the shortest longitude arc, across 180° when needed). While the optimum is on the grid edge the margin doubles, up to `--grid_margin_max`; still on the edge, the origin is reported as a direction, with no interval |
@@ -537,23 +540,34 @@ Run Nextflow itself inside `screen`/`tmux` or a small long-running job. GADMA jo
 
 **Stopping rules:** `--gadma_stuck_generations` (GADMA default 100), `--gadma_global_maxiter` and `--gadma_local_maxiter` are passed to GADMA. Take them from the pilot's suggestion rather than guessing.
 
-## Refining the populations for the next run
+## Refining the populations (`--refine_populations`)
 
-An SFS model treats each population as one randomly mating group. A region holding several separately introduced lineages, or related samples, breaks that: the pooled spectrum fits no single-population history, and it pulls ψ/TDOA toward itself. After a run, `scripts/refine_populations.py` turns its introductions and QC into population changes for the next run:
+An SFS model treats each population as one randomly mating group. A region holding several separately introduced lineages, or related samples, breaks that: the pooled spectrum fits no single-population history, and it pulls ψ/TDOA toward itself. The refinement turns the introductions and the sample QC into population changes for the models. `--refine_populations` takes one of four values:
+
+| Value | What happens |
+|---|---|
+| `off` (default) | The models use the populations as given. |
+| `auto` | The run refines its own populations: once its structure and introductions steps finish, it splits and drops populations, then fits GADMA and ψ/TDOA to the refined ones. Needs those steps, so not with `--pilot`, `--skip_structure` or `--skip_introductions`. |
+| a previous run's folder (its `--outdir`) | The same refinement from that run's `introductions_regions.tsv`, `introductions_lineages.tsv` and `sample_qc.tsv`. Use it with `--pilot`, or to avoid waiting for this run's introductions. |
+| a samples table (`refined_samples.tsv`) | An earlier refinement, used as it is (the table can be edited by hand). Give `--pop_coords` with the refined populations' coordinates (the `refined_pop_coords.csv` written next to it). |
 
 ```bash
-python scripts/refine_populations.py --results results --popmap popmap.txt --pop-coords pop_coords.csv \
-    --sample-coords sample_coords.csv --outgroup Outgroup --out refined/refined
-nextflow run demorigin ... --population_refinement refined/refined_samples.tsv \
-    --pop_coords refined/refined_pop_coords.csv --remove_relatives --pop_sets auto
+# refine inside this run
+nextflow run myco-bradshaw/nf-demorigin ... --refine_populations auto --remove_relatives --pop_sets auto
+# refine from a finished run, here for a pilot
+nextflow run myco-bradshaw/nf-demorigin ... --refine_populations results_run1 --pop_sets auto --pilot
 ```
 
-- **Split:** a region with at least `--split-evidence` (moderate, ≥ 70% bootstrap; or strong, ≥ 95%) for more than one lineage becomes its lineages, `<region>_L1`, `_L2`, … (the labels of *Dating each introduction*). `--keep-regions` never splits a region.
-- **Left out of the models:** lineages or regions with fewer than `--min-samples` (3) samples, counting each group of related samples once (as `--remove_relatives` will keep one; `--no-remove-relatives` counts them all), and regions named in `--drop-regions`.
-- **Coordinates:** a new lineage is placed at the centre of its specimens with `--sample-coords`, otherwise at its region's coordinates (flagged: ψ/TDOA cannot separate populations at one point).
-- **Outputs:** `_samples.tsv` (one row per sample: original and new population, action, reason), `_populations.tsv`, `_pop_coords.csv`, `_popmap.txt`, and `.md`, a readable account of every change with the options for the next run.
+The rules:
 
-With `--population_refinement`, **GADMA, ψ/TDOA and the diversity cline use the refined populations**. QC, structure, the introductions and the old-specimen analyses keep the original regions, so the introductions of the dropped samples are still reported. The run stops if `--pop_sets` or `--origin_pops` name a population that no longer exists, or if `--pop_coords` lacks a refined one. The report lists every change: a caveat in the summary, a *Population changes in this run* section (with the related samples the QC removed), `report/population_refinement.tsv` and the sheet `Population_refinement`. On the reads route the cline still uses diversity per callable bp: each refined population's per-site diversity, summed over the VCF's SNPs, is divided by the callable length of its original region (callable bp are counted per original population; a subset of a region's samples is callable at least wherever the region is).
+- **Split:** a region with at least `--refine_split_evidence` (moderate, ≥ 70% bootstrap; or strong, ≥ 95%) for more than one lineage becomes its lineages, `<region>_L1`, `_L2`, … (the labels of *Dating each introduction*). `--refine_keep_regions` never splits a region.
+- **Left out of the models:** lineages or regions with fewer than `--refine_min_samples` (3) samples, counting each group of related samples once when `--remove_relatives` is on (as the QC keeps one), and regions named in `--refine_drop_regions`.
+- **Coordinates:** a new lineage is placed at the centre of its specimens with `--sample_coords`, otherwise at its region's coordinates (flagged: ψ/TDOA cannot separate populations at one point).
+- **Outputs (`refinement/`, for `auto` and a previous run):** `refined_samples.tsv` (one row per sample: original and new population, action, reason), `refined_populations.tsv`, `refined_pop_coords.csv`, `refined_popmap.txt`, and `refined.md`, a readable account of every change.
+
+With a refinement, **GADMA, ψ/TDOA, the diversity cline and the temporal step's populations use the refined populations**. QC, structure, the introductions and the old-specimen analyses keep the original regions, so the introductions of the dropped samples are still reported. The population names change, so use `--pop_sets auto` (or the new names); the run stops if `--pop_sets` or `--origin_pops` name a population that no longer exists, or, for a samples table, if `--pop_coords` lacks a refined one. The report lists every change: a caveat in the summary, a *Population changes in this run* section (with the related samples the QC removed), `report/population_refinement.tsv` and the sheet `Population_refinement`. On the reads route the cline still uses diversity per callable bp: each refined population's per-site diversity, summed over the VCF's SNPs, is divided by the callable length of its original region (callable bp are counted per original population; a subset of a region's samples is callable at least wherever the region is).
+
+The same refinement can be run by hand on a finished run's folder, to look at it before the next run: `python scripts/refine_populations.py --results results --popmap popmap.txt --pop-coords pop_coords.csv --sample-coords sample_coords.csv --out refined/refined` (options `--split-evidence`, `--min-samples`, `--no-remove-relatives`, `--drop-regions`, `--keep-regions`). `--population_refinement <table>` is the older name of `--refine_populations <table>` and still works.
 
 ## Power study: can your data answer the question?
 
@@ -594,11 +608,12 @@ One thing the power study makes plain: under both an Asian and an American origi
 
 ## Testing
 
-Three layers, also run by `.github/workflows/ci.yml`:
+Four layers, also run by `.github/workflows/ci.yml` (Nextflow ≥ 25.10.4):
 
 ```bash
-python -m pytest tests/unit -q              # 130 unit tests, seconds (bcftools/pysam/msprime tests skip if absent)
-bash tests/run_stub_matrix.sh               # 26 stub runs: main switches + inputs that must be rejected
+python -m pytest tests/unit -q              # unit tests, minutes (bcftools/pysam/msprime tests skip if absent)
+bash tests/run_stub_matrix.sh               # stub runs: main switches + inputs that must be rejected
+nf-test test tests/default.nf.test          # nf-test pipeline tests (stub): outputs snapshotted, refinement modes
 nextflow run . -profile test_calling,conda --outdir results_tc && python tests/check_truth.py results_tc
 ```
 
@@ -626,5 +641,6 @@ nextflow run . -profile test_calling,conda --outdir results_tc && python tests/c
   - callable fraction.
 
   It fails, for example, on output from before both-end duplicate marking.
-- **CI:** lint, unit tests and the stub matrix run on every push. The real run with the truth check runs weekly and on demand.
+- **nf-test (`tests/default.nf.test`)** runs the test profile as a stub and compares its output paths and software versions with `tests/default.nf.test.snap`, then checks `--refine_populations auto` and its refusal with `--pilot`.
+- **CI:** lint, unit tests, the stub matrix (on Nextflow 25.10.4 and 26.04) and nf-test run on every push; `nf-core pipelines lint` runs on pull requests. The real run with the truth check runs weekly and on demand.
 - **Environments:** `tests/check_consistency.py` also checks that each module's conda environment matches the container environment for its label. Python packages are pinned to exact versions (a dry-run conda solve confirmed each environment resolves).

@@ -17,7 +17,7 @@ process REPORT {
     val  full_fits   // number of GADMA fits the full (non-pilot) run would make
     path lineage_files, stageAs: 'lineage/*'   // LINEAGE_DATING summaries and CIs, or []
     path map_data, stageAs: 'natural_earth'   // Natural Earth shapefiles (assets/natural_earth)
-    path refinement, stageAs: 'population_refinement_in.tsv'   // --population_refinement sample table, or []
+    path refinement, stageAs: 'population_refinement_in.tsv'   // population refinement samples table (--refine_populations), or []
     path temporal, stageAs: 'temporal_signal_in.json'          // TEMPORAL_SIGNAL result, or []
 
     output:
@@ -61,7 +61,7 @@ process REPORT {
     "${task.process}":
         make_report: \$(make_report.py --version)
     \$(py_versions.py python numpy matplotlib cartopy)
-    END_VERSIONS
+END_VERSIONS
     """
 
     stub:

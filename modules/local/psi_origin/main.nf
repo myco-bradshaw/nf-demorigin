@@ -35,7 +35,7 @@ process PSI_ORIGIN {
     "${task.process}":
         demorigin_tools: \$(demorigin_tools.py --version)
     \$(py_versions.py python numpy)
-    END_VERSIONS
+END_VERSIONS
     """
 
     stub:

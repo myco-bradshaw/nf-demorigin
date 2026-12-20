@@ -43,7 +43,7 @@ process ANNOTATE_ANCESTRAL {
     "${task.process}":
         bcftools: \$(bcftools --version 2>&1 | head -n1 | sed 's/^.*bcftools //; s/ .*\$//')
         ancestral_alleles: \$(ancestral_alleles.py --version)
-    END_VERSIONS
+END_VERSIONS
     """
 
     stub:

@@ -1,7 +1,7 @@
-include { STRUCTURE_FSTATS } from '../../modules/local/structure_fstats/main'
-include { ADMIXTURE        } from '../../modules/local/admixture/main'
-include { TREEMIX          } from '../../modules/local/treemix/main'
-include { INTRODUCTIONS    } from '../../modules/local/introductions/main'
+include { STRUCTURE_FSTATS } from '../../../modules/local/structure_fstats/main'
+include { ADMIXTURE        } from '../../../modules/local/admixture/main'
+include { TREEMIX          } from '../../../modules/local/treemix/main'
+include { INTRODUCTIONS    } from '../../../modules/local/introductions/main'
 
 /*
  * Population structure and admixture:

@@ -1,15 +1,15 @@
 include { samplesheetToList } from 'plugin/nf-schema'
-include { PREPARE_REFERENCE } from '../../modules/local/prepare_reference/main'
-include { FASTP             } from '../../modules/local/fastp/main'
-include { BWAMEM2_MEM       } from '../../modules/local/bwamem2_mem/main'
-include { BAM_READGROUPS    } from '../../modules/local/bam_readgroups/main'
-include { MARKDUPLICATES    } from '../../modules/local/markduplicates/main'
-include { DAMAGE_MASK       } from '../../modules/local/damage_mask/main'
-include { BAM_QC            } from '../../modules/local/bam_qc/main'
-include { HAPLOTYPECALLER   } from '../../modules/local/haplotypecaller/main'
-include { GVCF_PREPARE      } from '../../modules/local/gvcf_prepare/main'
-include { JOINT_GENOTYPING  } from '../../modules/local/joint_genotyping/main'
-include { MAPPING_SUMMARY   } from '../../modules/local/mapping_summary/main'
+include { PREPARE_REFERENCE } from '../../../modules/local/prepare_reference/main'
+include { FASTP             } from '../../../modules/local/fastp/main'
+include { BWAMEM2_MEM       } from '../../../modules/local/bwamem2_mem/main'
+include { BAM_READGROUPS    } from '../../../modules/local/bam_readgroups/main'
+include { MARKDUPLICATES    } from '../../../modules/local/markduplicates/main'
+include { DAMAGE_MASK       } from '../../../modules/local/damage_mask/main'
+include { BAM_QC            } from '../../../modules/local/bam_qc/main'
+include { HAPLOTYPECALLER   } from '../../../modules/local/haplotypecaller/main'
+include { GVCF_PREPARE      } from '../../../modules/local/gvcf_prepare/main'
+include { JOINT_GENOTYPING  } from '../../../modules/local/joint_genotyping/main'
+include { MAPPING_SUMMARY   } from '../../../modules/local/mapping_summary/main'
 
 /*
  * Samplesheet (--input) -> one row map per sequencing unit:
@@ -186,5 +186,6 @@ workflow VARIANT_CALLING {
     ref      = ch_ref
     qc       = MAPPING_SUMMARY.out.tsv.mix(MAPPING_SUMMARY.out.json, MAPPING_SUMMARY.out.png.flatten())
     mapping  = MAPPING_SUMMARY.out.tsv
+    multiqc  = FASTP.out.json.map { it[1] }.mix(MARKDUPLICATES.out.metrics.map { it[1] })   // for MultiQC
     versions = ch_versions
 }

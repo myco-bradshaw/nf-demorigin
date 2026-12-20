@@ -32,7 +32,7 @@ process GADMA_SUMMARIZE {
     "${task.process}":
         summarize_gadma: \$(summarize_gadma.py --version)
     \$(py_versions.py python demes demesdraw moments matplotlib)
-    END_VERSIONS
+END_VERSIONS
     """
 
     stub:

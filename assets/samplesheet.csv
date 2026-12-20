@@ -1,0 +1,3 @@
+sample,population,fastq_1,fastq_2,bam,is_historical,year,library,gvcf
+P0_0,P0,reads/P0_0_R1.fastq.gz,reads/P0_0_R2.fastq.gz,,false,2010,,
+P0_1,P0,reads/P0_1_L1_R1.fastq.gz,reads/P0_1_L1_R2.fastq.gz,,false,2011,P0_1_lib1,
