@@ -44,7 +44,7 @@ process MUSEUM_BIAS {
     "${task.process}":
         museum_bias: \$(museum_bias.py --version)
     \$(py_versions.py python msprime moments demes numpy)
-    END_VERSIONS
+END_VERSIONS
     """
 
     stub:

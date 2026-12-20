@@ -61,7 +61,7 @@ process REPORT {
     "${task.process}":
         make_report: \$(make_report.py --version)
     \$(py_versions.py python numpy matplotlib cartopy)
-    END_VERSIONS
+END_VERSIONS
     """
 
     stub:

@@ -25,7 +25,7 @@ process TREEMIX {
     cat <<-END_VERSIONS > versions.yml
     "${task.process}":
         treemix: \$(treemix 2>&1 | grep -o 'TreeMix v\\. [0-9.]*' | sed 's/TreeMix v\\. //' || echo 1.13)
-    END_VERSIONS
+END_VERSIONS
     """
 
     stub:

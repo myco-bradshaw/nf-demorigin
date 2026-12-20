@@ -31,7 +31,7 @@ process PREPARE_REFERENCE {
         samtools: \$(samtools --version | head -n1 | sed 's/samtools //')
         gatk4: \$(gatk --version 2>/dev/null | grep -m1 'GATK' | sed 's/.*v//')
         bwa-mem2: \$(bwa-mem2 version 2>/dev/null | tail -1)
-    END_VERSIONS
+END_VERSIONS
     """
 
     stub:

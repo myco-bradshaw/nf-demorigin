@@ -38,7 +38,7 @@ process VCF_SAMPLE_QC {
     "${task.process}":
         vcf_sample_qc: \$(vcf_sample_qc.py --version)
     \$(py_versions.py python numpy matplotlib)
-    END_VERSIONS
+END_VERSIONS
     """
 
     stub:

@@ -54,7 +54,7 @@ process ADMIXTURE {
         plink: \$(plink --version 2>&1 | head -n1 | sed 's/^PLINK v//; s/ .*\$//')
         bcftools: \$(bcftools --version 2>&1 | head -n1 | sed 's/^.*bcftools //; s/ .*\$//')
         admixture: \$(admixture --version 2>&1 | grep -o 'Version [0-9.]*' | head -n1 | sed 's/Version //')
-    END_VERSIONS
+END_VERSIONS
     """
 
     stub:

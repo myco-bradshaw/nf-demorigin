@@ -41,7 +41,7 @@ process GADMA_CI_REFIT {
     "${task.process}":
         gadma_ci_refit: \$(gadma_ci_refit.py --version)
     \$(py_versions.py python moments demes numpy scipy)
-    END_VERSIONS
+END_VERSIONS
     """
 
     stub:

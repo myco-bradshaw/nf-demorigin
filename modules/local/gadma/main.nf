@@ -153,7 +153,7 @@ process GADMA {
     "${task.process}":
     \$(py_versions.py python gadma moments dadi numpy scipy)
         gadma_patch: \$(gadma_patched.py --patch-id)
-    END_VERSIONS
+END_VERSIONS
     """
 
     stub:

@@ -29,7 +29,7 @@ process GADMA_CI {
     "${task.process}":
         gadma_ci: \$(gadma_ci.py --version)
     \$(py_versions.py python moments demes numpy)
-    END_VERSIONS
+END_VERSIONS
     """
 
     stub:
