@@ -2,15 +2,15 @@
     "_comment": "Prebuilt images (Seqera community containers), one per environment. Written by .github/workflows/containers.yml from the files in containers/; do not edit by hand. Empty = not built yet.",
     "python": {
         "environment": "containers/environment.yml",
-        "md5": "",
-        "docker": "",
-        "singularity": ""
+        "md5": "81c6bdff252465dc9e1aa08da0e0a0d3",
+        "docker": "community.wave.seqera.io/library/procps-ng_python_numpy_scipy_pruned:030324a2235c0dc8",
+        "singularity": "oras://community.wave.seqera.io/library/procps-ng_python_numpy_scipy_pruned:d127ce4cf5531aae"
     },
     "gadma": {
         "environment": "containers/environment.gadma.yml",
-        "md5": "",
-        "docker": "",
-        "singularity": ""
+        "md5": "24a06a9eb67e65ddeda0a5464039e7f2",
+        "docker": "community.wave.seqera.io/library/procps-ng_python_numpy_scipy_pruned:d1f176e36293ed37",
+        "singularity": "oras://community.wave.seqera.io/library/procps-ng_python_numpy_scipy_pruned:95456c9db4ff46d1"
     },
     "tools": {
         "environment": "containers/environment.tools.yml",
