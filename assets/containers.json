@@ -1,7 +1,27 @@
 {
     "_comment": "Prebuilt images (Seqera community containers), one per environment. Written by .github/workflows/containers.yml from the files in containers/; do not edit by hand. Empty = not built yet.",
-    "python":  {"environment": "containers/environment.yml",         "md5": "", "docker": "", "singularity": ""},
-    "gadma":   {"environment": "containers/environment.gadma.yml",   "md5": "", "docker": "", "singularity": ""},
-    "tools":   {"environment": "containers/environment.tools.yml",   "md5": "", "docker": "", "singularity": ""},
-    "calling": {"environment": "containers/environment.calling.yml", "md5": "", "docker": "", "singularity": ""}
+    "python": {
+        "environment": "containers/environment.yml",
+        "md5": "",
+        "docker": "",
+        "singularity": ""
+    },
+    "gadma": {
+        "environment": "containers/environment.gadma.yml",
+        "md5": "",
+        "docker": "",
+        "singularity": ""
+    },
+    "tools": {
+        "environment": "containers/environment.tools.yml",
+        "md5": "4e64c94c8cccaaa007ad91a175ceec07",
+        "docker": "community.wave.seqera.io/library/procps-ng_python_bcftools_samtools_pruned:cd304b698de9a703",
+        "singularity": "oras://community.wave.seqera.io/library/procps-ng_python_bcftools_samtools_pruned:9b9ca152e1abb5a3"
+    },
+    "calling": {
+        "environment": "containers/environment.calling.yml",
+        "md5": "d3fe05724c51a2c5ba859d4739fec846",
+        "docker": "community.wave.seqera.io/library/procps-ng_gatk4_bwa-mem2_fastp_pruned:3b3e581cd7900c28",
+        "singularity": "oras://community.wave.seqera.io/library/procps-ng_gatk4_bwa-mem2_fastp_pruned:5d1975470e8e3c9d"
+    }
 }
