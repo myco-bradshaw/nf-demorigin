@@ -125,6 +125,19 @@ jobs:
       - uses: nf-core/setup-nextflow@v2
         with:
           version: "25.10.4"
+      - uses: conda-incubator/setup-miniconda@v3
+        with:
+          miniforge-version: latest
+          channels: conda-forge,bioconda
+      - name: Speed of the GADMA image against the same environment from conda
+        shell: bash -el {0}
+        run: |
+          img=$(python3 -c "import json; print(json.load(open('assets/containers.json'))['gadma']['docker'])")
+          echo "== image $img"
+          docker run --rm -u "$(id -u):$(id -g)" -e DEMORIGIN_CPUS=2 -v "$PWD:/w" -w /w "$img" python tests/bench_gadma_env.py
+          echo "== conda (containers/environment.gadma.yml)"
+          conda env create -q -n gadma_bench -f containers/environment.gadma.yml
+          conda run -n gadma_bench python tests/bench_gadma_env.py
       - name: Calling route with the prebuilt images
         run: nextflow run . -profile test_calling,docker --outdir results_img_calling -ansi-log false
       - name: Check against the simulated truth
@@ -138,6 +151,15 @@ jobs:
           test -s results_img_vcf/report/demorigin_report.html
           echo "== refinement"; cat results_img_vcf/refinement/refined.md
           echo "== software versions"; cat results_img_vcf/pipeline_info/demorigin_software_mqc_versions.yml
+      - name: GADMA tasks (processes, run time, CPU use)
+        if: always()
+        run: |
+          for d in work/*/*; do
+            [ -f "$d/.command.sh" ] && grep -q "gadma_checkpointed\|gadma_batches" "$d/.command.sh" || continue
+            echo "== $d"
+            grep -h "Number of processes" "$d"/*.params "$d"/*/*.params 2>/dev/null | head -2
+            grep -E "^(realtime|%cpu|cpus)=" "$d/.command.trace" 2>/dev/null | tr '\n' ' '; echo
+          done
       - name: Results
         if: always()
         uses: actions/upload-artifact@v4
