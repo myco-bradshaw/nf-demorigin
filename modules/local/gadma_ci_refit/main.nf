@@ -5,7 +5,7 @@ process GADMA_CI_REFIT {
     label 'demorigin_python'
     // CPU count reaches the script through the environment, not the script text, so changing
     // the CPU limit does not change the task hash (beforeScript is not hashed)
-    beforeScript { "export DEMORIGIN_CPUS=${task.cpus}" }
+    beforeScript { "export DEMORIGIN_CPUS=${task.cpus}; mkdir -p \"\$PWD/.tmp\" && export TMPDIR=\"\$PWD/.tmp\"" }
 
     conda "${moduleDir}/environment.yml"
 

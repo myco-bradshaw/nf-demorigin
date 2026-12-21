@@ -331,9 +331,14 @@ def test_cpu_count_reaches_containers():
         s = open(f).read()
         if "DEMORIGIN_CPUS" in s:
             users.append(f)
-            assert 'beforeScript { "export DEMORIGIN_CPUS=${task.cpus}" }' in s, f
+            assert 'beforeScript { "export DEMORIGIN_CPUS=${task.cpus}; ' in s, f
+            # their own beforeScript replaces base.config's, so it must also set the task's temporary folder
+            assert r'export TMPDIR=\"\$PWD/.tmp\"' in s, f
     assert len(users) >= 4
+    # every other step keeps temporary files in its work folder, not the node's /tmp (GADMA filled one in 1.25)
+    base = open(os.path.join(ROOT, "conf", "base.config")).read()
+    assert """beforeScript = 'mkdir -p "$PWD/.tmp" && export TMPDIR="$PWD/.tmp"'""" in base
     cfg = open(os.path.join(ROOT, "nextflow.config")).read()
     for engine in ("docker", "singularity", "apptainer"):
         m = re.search(rf"^{engine}\.envWhitelist\s*=\s*'([^']*)'", cfg, re.M)
-        assert m and "DEMORIGIN_CPUS" in m.group(1).split(","), engine
+        assert m and {"DEMORIGIN_CPUS", "TMPDIR"} <= set(m.group(1).split(",")), engine

@@ -42,7 +42,7 @@ import os
 import sys
 from collections import Counter, OrderedDict
 
-VERSION = "1.26.0dev"
+VERSION = "1.26.0"
 EVIDENCE_RANK = {"strong": 2, "moderate": 1}
 
 
