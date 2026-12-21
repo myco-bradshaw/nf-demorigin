@@ -134,7 +134,7 @@ jobs:
         run: |
           img=$(python3 -c "import json; print(json.load(open('assets/containers.json'))['gadma']['docker'])")
           echo "== image $img"
-          docker run --rm -u "$(id -u):$(id -g)" -e DEMORIGIN_CPUS=2 -v "$PWD:/w" -w /w "$img" python tests/bench_gadma_env.py
+          docker run --rm -u "$(id -u):$(id -g)" -e HOME=/tmp -e MPLCONFIGDIR=/tmp/demorigin-matplotlib -e XDG_CACHE_HOME=/tmp/demorigin-cache -e DEMORIGIN_CPUS=2 -v "$PWD:/w" -w /w "$img" python tests/bench_gadma_env.py
           echo "== conda (containers/environment.gadma.yml)"
           conda env create -q -n gadma_bench -f containers/environment.gadma.yml
           conda run -n gadma_bench python tests/bench_gadma_env.py
