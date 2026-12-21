@@ -236,8 +236,14 @@ workflow DEMORIGIN {
             params.sample_coords ? channel.fromPath(params.sample_coords, checkIfExists: true).first() : channel.value([]),
             refinement.mode == 'auto' ? 'this run' : refinement.path.toString()
         )
+        // checked against the samples that passed QC: the refinement only sees those (the rest are already out)
         ch_refine_table = REFINE_POPULATIONS.out.samples
-            .map { t -> checkRefinement(readRefinement(t.toString()), sample_pop, null, null); t }
+            .combine(ch_popmap_qc)
+            .map { t, pm ->
+                def kept = pm.readLines().findAll { it.trim() && !it.startsWith('#') }.collect { it.trim().split(/\s+/)[0] }
+                checkRefinement(readRefinement(t.toString()), sample_pop.findAll { it[0] in kept }, null, null)
+                t
+            }
             .first()
         ch_refine_files = REFINE_POPULATIONS.out.populations.mix(REFINE_POPULATIONS.out.md, REFINE_POPULATIONS.out.pop_coords)
         ch_versions = ch_versions.mix(REFINE_POPULATIONS.out.versions)

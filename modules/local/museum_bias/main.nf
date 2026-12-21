@@ -28,7 +28,9 @@ process MUSEUM_BIAS {
     def g  = params.generation_time ?: (gr ? Math.sqrt(gr[0] * gr[1]) : 1)
     def cis_arg = cis ? "--cis ${cis}" : ''
     """
-    export OMP_NUM_THREADS=1
+    # one thread per process for every numerical library: parallelism comes from DEMORIGIN_CPUS processes, and
+    # BLAS / OpenMP threads on top of them oversubscribed the CPUs (seen as >1000% CPU on a 2-CPU task)
+    export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 NUMEXPR_NUM_THREADS=1 VECLIB_MAXIMUM_THREADS=1
     museum_bias.py \\
         --summaries ${summaries} ${cis_arg} --gadma-dirs ${gadma_dirs} --fs ${fs} \\
         --popmap ${popmap} --years ${years} \\

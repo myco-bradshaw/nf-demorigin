@@ -26,7 +26,9 @@ process GADMA_CI_REFIT {
         if (ckp.toUri().scheme == 'file') store = "${ckp.toAbsolutePath()}/ci_refit"
     }
     """
-    export OMP_NUM_THREADS=1
+    # one thread per process for every numerical library: parallelism comes from DEMORIGIN_CPUS processes, and
+    # BLAS / OpenMP threads on top of them oversubscribed the CPUs (seen as >1000% CPU on a 2-CPU task)
+    export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 NUMEXPR_NUM_THREADS=1 VECLIB_MAXIMUM_THREADS=1
     gadma_ci_refit.py \\
         --summaries ${summaries} --cis ${cis} \\
         --gadma-dirs ${gadma_dirs} --fs ${fs} --bootstrap-dirs ${boot_dirs} \\

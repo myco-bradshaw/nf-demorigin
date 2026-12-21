@@ -4,8 +4,8 @@
 #                                                  nf-test pipeline tests (tests/default.nf.test, stub)
 #   full          weekly + on demand     (~45 min) real -profile test_calling run (GATK, GADMA) checked
 #                                                  against the simulated truth by tests/check_truth.py
-#   images        weekly + on demand     (~60 min) the same with the prebuilt Docker images, plus the VCF
-#                                                  route with structure and --refine_populations auto
+#   images        weekly + on demand     (~90 min) the same with the prebuilt Docker images, plus the VCF
+#                                                  route with structure and --refine_populations auto (no GADMA)
 name: ci
 on:
   push:
@@ -142,10 +142,12 @@ jobs:
         run: nextflow run . -profile test_calling,docker --outdir results_img_calling -ansi-log false
       - name: Check against the simulated truth
         run: python3 tests/check_truth.py results_img_calling
-      - name: VCF route with the prebuilt images, structure and --refine_populations auto
+      - name: VCF route with the prebuilt images, structure and --refine_populations auto (no GADMA)
         run: |
+          # GADMA already ran in the calling route above: here the tools image, structure and the refinement,
+          # with the model steps that build on GADMA left out (a dozen fits do not fit a 4-CPU runner's hours)
           nextflow run . -profile test,docker --outdir results_img_vcf -ansi-log false \
-              --refine_populations auto --pop_sets auto
+              --refine_populations auto --pop_sets auto --skip_gadma
           test -s results_img_vcf/refinement/refined_samples.tsv
           test -s results_img_vcf/structure/admixture/cv_errors.tsv
           test -s results_img_vcf/report/demorigin_report.html
