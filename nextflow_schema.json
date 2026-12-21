@@ -202,7 +202,7 @@
                 },
                 "engine": {
                     "type": "string",
-                    "description": "GADMA engine.",
+                    "description": "SFS engine GADMA fits the models with: moments (default) or dadi.",
                     "default": "moments",
                     "enum": [
                         "moments",
@@ -499,7 +499,7 @@
                 },
                 "seed": {
                     "type": "integer",
-                    "description": "Random seed.",
+                    "description": "Random seed for every resampling and stochastic step (SFS and psi bootstraps, permutations, ADMIXTURE, TreeMix, simulations), so reruns give the same numbers.",
                     "default": 42
                 },
                 "origin_pops": {
@@ -526,12 +526,12 @@
             "properties": {
                 "skip_gadma": {
                     "type": "boolean",
-                    "description": "Skip GADMA.",
+                    "description": "Skip the GADMA demographic models (and the steps built on them: CIs, refits, museum bias, lineage dating).",
                     "default": false
                 },
                 "skip_origin": {
                     "type": "boolean",
-                    "description": "Skip psi/diversity origin inference.",
+                    "description": "Skip the origin inference (psi/TDOA and the diversity cline).",
                     "default": false
                 }
             }
@@ -984,7 +984,7 @@
                 "cohort_name": {
                     "type": "string",
                     "default": "cohort",
-                    "description": "Name of the joint-genotyped VCF."
+                    "description": "File name (without extension) of the jointly genotyped VCF on the reads route."
                 },
                 "min_read_length": {
                     "type": "integer",

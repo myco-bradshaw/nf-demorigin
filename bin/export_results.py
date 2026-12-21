@@ -126,7 +126,7 @@ SHEET_DOCS = {
                         "derived-allele share (transversions) on year, its block-bootstrap 95% CI, date-randomisation "
                         "p values, the rate per site per year (or its upper bound) and whether the ends of the "
                         "mutation rate / generation time range are ruled out.", {}),
-    "Population_refinement": ("Population changes of this run's population models (--population_refinement from "
+    "Population_refinement": ("Population changes of this run's population models (--refine_populations, from "
                               "scripts/refine_populations.py) and related samples removed by the QC.",
                               {"new_population": "population in GADMA, psi/TDOA and the cline (empty = left out)",
                                "action": "unchanged / relabelled / excluded / removed by QC"}),

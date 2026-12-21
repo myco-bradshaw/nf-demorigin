@@ -1,5 +1,26 @@
 Changes in component 'nf-core/admixture'
-'modules/nf-core/admixture/meta.yml' is unchanged
+Changes in 'admixture/meta.yml':
+--- modules/nf-core/admixture/meta.yml
++++ modules/nf-core/admixture/meta.yml
+@@ -64,6 +64,17 @@
+           description: Space-delimited files containing the allele frequencies of the inferred ancestral populations. The output filenames have the number of populations (K) that was assumed for the analysis.
+           pattern: "*.{P}"
+           ontologies: []
++  log:
++    - - meta:
++          type: map
++          description: |
++            Groovy Map containing sample information
++            e.g. [ id:'test', single_end:false ]
++      - "*.log":
++          type: file
++          description: ADMIXTURE's output for the run, including the cross-validation error with --cv (demorigin patch)
++          pattern: "*.{log}"
++          ontologies: []
+   versions_admixture:
+     - - ${task.process}:
+           type: string
+
 Changes in 'admixture/main.nf':
 --- modules/nf-core/admixture/main.nf
 +++ modules/nf-core/admixture/main.nf
