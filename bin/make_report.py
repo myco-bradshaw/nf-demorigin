@@ -1522,16 +1522,19 @@ def pilot_summary(summaries, cis, full_fits, max_cpus):
             notes.append(f"{r['run_id']}: too few bootstrap spectra for this model's parameters — raise --n_bootstrap.")
         if r["runtime_hours"] and full_fits:
             cpus = r["cpus"] or 1
-            par = max(1, (max_cpus or cpus) // cpus)
+            par = max(1, max_cpus // cpus) if max_cpus else None   # None: a cluster, every fit its own job
             if r["repeats"] and cpus < r["repeats"]:
                 notes.append(f"{r['run_id']}: {r['repeats']} repeats ran on {cpus} CPUs, i.e. in "
                              f"{-(-r['repeats'] // cpus)} batches; give GADMA >= {r['repeats']} CPUs to run them at once.")
+            if par:
+                wall = (f"≈ {full_fits * r['runtime_hours'] / par:.1f} h wall time on this machine, {par} fit(s) at a "
+                        f"time ({max_cpus} CPUs)")
+            else:
+                wall = ("on a cluster every fit is its own job, so wall time approaches that of the slowest fit "
+                        f"(≈ {r['runtime_hours']:.1f} h here) when the queue runs them side by side")
             notes.append(f"Projected full run: {full_fits} fits × {r['runtime_hours']:.2f} h ≈ "
-                         f"{full_fits * r['runtime_hours'] * cpus:.0f} CPU-hours; ≈ "
-                         f"{full_fits * r['runtime_hours'] / par:.1f} h wall time with {par} fit(s) at a time "
-                         f"({max_cpus or cpus} CPUs). Other models (1,1,1, no-migration) are usually faster; "
-                         "other population sets differ with sample size. With -profile slurm every fit is its own "
-                         f"job, so wall time approaches that of the slowest fit (≈ {r['runtime_hours']:.1f} h here).")
+                         f"{full_fits * r['runtime_hours'] * cpus:.0f} CPU-hours; {wall}. Other models (1,1,1, "
+                         "no-migration) are usually faster; other population sets differ with sample size.")
     return rows, notes
 
 
@@ -2143,7 +2146,8 @@ def main():
     ap.add_argument("--coords", required=True)
     ap.add_argument("--pilot", action="store_true", help="add the pilot-run summary")
     ap.add_argument("--pilot-full-fits", type=int, default=0, help="GADMA fits in the full run")
-    ap.add_argument("--max-cpus", type=int, default=0, help="CPUs available to the full run")
+    ap.add_argument("--max-cpus", type=int, default=0,
+                    help="CPUs of the machine running the full run (local executor); 0 = a cluster, one job per fit")
     ap.add_argument("--mutation-rate", type=float, default=None)
     ap.add_argument("--mutation-rate-range", default=None, help="lo,hi per site per generation")
     ap.add_argument("--mutation-rate-source", choices=["given", "default"], default="given",

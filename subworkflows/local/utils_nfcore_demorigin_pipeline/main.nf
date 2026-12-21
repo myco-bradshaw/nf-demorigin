@@ -158,9 +158,9 @@ def checkRetiredParameters() {
     def text_typed = cliTextParams()
     if (text_typed) {
         error "These options arrived as text, not numbers or true/false: ${text_typed.collect { n -> '--' + n + ' ' + params[n] }.join(', ')}.\n" +
-            "Nextflow ${nextflow.version} reads command-line values as text. Either run with NXF_SYNTAX_PARSER=v1\n" +
-            "(run_demorigin.sh, submit_slurm.sh and test_setup.sh from scripts/demorigin_setup.py set it), or put these values\n" +
-            "in a params file (-params-file, JSON or YAML), where numbers and true/false keep their type."
+            "Nextflow ${nextflow.version} reads command-line values as text. Either put these values in a params file\n" +
+            "(-params-file params.yaml, as scripts/demorigin_setup.py writes), where numbers and true/false keep their\n" +
+            "type, or run with NXF_SYNTAX_PARSER=v1 (run scripts made by the setup before 1.26 set it)."
     }
     def old_limits = ['max_cpus', 'max_memory', 'max_time'].findAll { n -> params.containsKey(n) }
     if (old_limits) {
@@ -168,7 +168,8 @@ def checkRetiredParameters() {
             "per-task ceilings with process.resourceLimits in a -c config, e.g.\n" +
             "    process { resourceLimits = [ cpus: 16, memory: 64.GB, time: 72.h ] }\n" +
             "or use an institutional profile (-profile clark). A run folder from scripts/demorigin_setup.py:\n" +
-            "rerun it with --answers answers.json, which moves them into demorigin.config, and take them out of its params file."
+            "rerun the setup with --answers answers.json, which writes params.yaml without them (and local.config with\n" +
+            "the ceilings when you run on one machine)."
     }
 }
 

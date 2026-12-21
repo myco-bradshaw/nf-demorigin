@@ -1,5 +1,7 @@
 # demorigin: Usage
 
+> Every parameter, with its type and default, is listed in [parameters.md](parameters.md) (generated from `nextflow_schema.json`; `nextflow run myco-bradshaw/nf-demorigin --help --help_full` prints the same). This page explains the ones that need it.
+
 How to prepare the inputs, run the pipeline and choose its options. What each output means is in [output.md](output.md); how each analysis works, in [methods.md](methods.md). Sections refer to each other by name in *italics*; they may be in any of the three documents.
 
 ## Contents

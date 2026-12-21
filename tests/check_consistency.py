@@ -28,7 +28,7 @@ for d in schema.get("$defs", schema.get("definitions", {})).values():
 used = set()
 for f in glob.glob("**/*.nf", recursive=True) + glob.glob("conf/*.config") + ["nextflow.config"]:
     used |= set(re.findall(r"params\.(\w+)\b(?!\s*[\{\(])", open(f).read()))   # not params.method(...)
-used -= {"findAll", "collect", "each"}          # Groovy map methods called on params
+used -= {"findAll", "collect", "each", "yaml", "json"}   # Groovy map methods; params.yaml / .json file names in messages
 for name, s in (("declared but not in schema", declared - in_schema), ("in schema but not declared", in_schema - declared),
                 ("used but not declared", used - declared)):
     if s:
@@ -67,6 +67,14 @@ try:
         problems.append("pyflakes:\n" + r.stdout.strip())
 except FileNotFoundError:
     pass
+
+# docs/parameters.md is generated from the schema: every schema parameter must be in it
+_pdoc = open("docs/parameters.md").read()
+_missing = [k for g in json.load(open("nextflow_schema.json"))["$defs"].values() for k in g["properties"]
+            if f"| `{k}` |" not in _pdoc]
+if _missing:
+    problems.append("docs/parameters.md is out of date (missing " + ", ".join(_missing[:5]) +
+                    "): run nf-core pipelines schema docs --output docs/parameters.md --force --format markdown .")
 
 # the prebuilt-image config must be generated from assets/containers.json (stale images are only reported)
 import subprocess  # noqa: E402

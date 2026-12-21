@@ -486,3 +486,10 @@ nf-core structure, phase 3 (modules and containers). The science and the reads r
 - **Rerunning an older run folder** with this version reruns read trimming and everything after it (`-resume` cannot reuse them), because the trimming step changed module.
 - **Test profiles:** `test` and `test_calling` now fit 2 GADMA repeats with no extra batches. Since 1.23 the defaults asked 3 repeats to agree and added batches up to 30 repeats, so the real (non-stub) test runs took hours and hit their 2 h task limit.
 - **Software versions in real runs:** every step's `versions.yml` is tidied into one layout before the report, the workbook and MultiQC read it (process at column 0, tools under it), and heredoc end markers start at column 0. In real (non-stub) runs a script's indentation, or a helper's multi-line output, could make the file unreadable and stop the run at the end; stub runs never showed it.
+
+Review before release:
+- **Pilot projection:** the full-run wall-time estimate assumed one GADMA fit at a time since `--max_cpus` was retired. It now uses the machine's CPUs on one machine, and the per-job estimate on a cluster.
+- **Messages:** the advice for text-typed options and for the retired `--max_*` options no longer points to the run scripts that 1.26 removed.
+- **ADMIXTURE module:** its `meta.yml` describes the `log` output added by the local patch (nf-core module lint passes).
+- **Docs:** `docs/parameters.md` lists every option, generated from the schema; the consistency check keeps it in step. Clearer descriptions for `--engine`, `--seed`, `--skip_gadma`, `--skip_origin` and `--cohort_name`. CITATIONS.md adds dadi, samtools/bcftools, ADMIXTURE, TreeMix, PLINK, msprime, minimap2 and MultiQC. The README names the analyses beyond the three lines of evidence.
+- **CI:** a new `images` job (weekly and on demand) runs the real tests with the prebuilt Docker images: the calling route against the simulated truth, and the VCF route with structure and `--refine_populations auto`.

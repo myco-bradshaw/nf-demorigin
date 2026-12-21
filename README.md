@@ -14,6 +14,8 @@ VCF ────┴──────────────┬─► BUILD_SFS
                         └─► DIVERSITY_CLINE (He ~ distance)        ─┘
 ```
 
+Alongside these: population structure and introductions (f-statistics, ADMIXTURE, TreeMix, lineage dating), optional population refinement before the models (`--refine_populations`), a temporal-signal test of the mutation rate, museum-specimen checks, an Excel workbook of every statistic and a MultiQC report of the QC steps.
+
 [![Nextflow](https://img.shields.io/badge/version-%E2%89%A525.10.4-green?style=flat&logo=nextflow&logoColor=white&color=%230DC09D&link=https%3A%2F%2Fnextflow.io)](https://www.nextflow.io/)
 [![nf-core template version](https://img.shields.io/badge/nf--core_template-4.2.2-green?style=flat&logo=nfcore&logoColor=white&color=%2324B064&link=https%3A%2F%2Fnf-co.re)](https://github.com/nf-core/tools/releases/tag/4.2.2)
 [![run with singularity](https://img.shields.io/badge/run%20with-singularity-1d355c.svg?labelColor=000000)](https://sylabs.io/docs/)
@@ -54,6 +56,7 @@ Per-task resource ceilings are set with Nextflow's `process.resourceLimits` in a
 ## Documentation
 
 - [Usage](docs/usage.md): inputs, setup, options, containers, the cluster, pilot runs, testing
+- [Parameters](docs/parameters.md): every option, its type and default
 - [Output](docs/output.md): every output folder and file, and how to read the report
 - [Methods](docs/methods.md): how each analysis works and what it assumes, with the validation results
 - [CHANGELOG](CHANGELOG.md)
