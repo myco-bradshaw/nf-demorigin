@@ -67,6 +67,8 @@ demorigin was written by Alexander J. Bradshaw (Clark University).
 
 ## Citations
 
+To cite demorigin itself, use the citation in [CITATION.cff](CITATION.cff) (GitHub's "Cite this repository" button gives it as BibTeX or APA). Give the version you ran, which the report and `pipeline_info/` record.
+
 If you use demorigin, please cite the tools and methods it relies on, listed in [CITATIONS.md](CITATIONS.md).
 
 This pipeline uses code and infrastructure developed and maintained by the [nf-core](https://nf-co.re) community, reused here under the [MIT license](https://github.com/nf-core/tools/blob/main/LICENSE).

@@ -7,7 +7,7 @@ template:
   org: myco-bradshaw
   author: Alexander J. Bradshaw
   description: Demographic modelling with GADMA2 and inference of geographic origin and spread from a population VCF or from reads
-  version: 1.26.0dev
+  version: 1.26.0
 lint:
   nextflow_config:
     - manifest.name        # must start with nf-core/
