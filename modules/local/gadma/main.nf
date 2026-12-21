@@ -121,9 +121,7 @@ process GADMA {
     printf 'Mutation rate: %s\\nSequence length: %s\\nNumber of processes: %s\\n' "${mu}" "\$L" "\${DEMORIGIN_CPUS:-1}" >> ${meta.id}.params
 
     export MPLBACKEND=Agg
-    # one thread per process for every numerical library: parallelism comes from DEMORIGIN_CPUS processes, and
-    # BLAS / OpenMP threads on top of them oversubscribed the CPUs (seen as >1000% CPU on a 2-CPU task)
-    export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 NUMEXPR_NUM_THREADS=1 VECLIB_MAXIMUM_THREADS=1
+    export OMP_NUM_THREADS=1
     gadma_checkpointed.sh ${meta.id}.params ${meta.id}_gadma "${ck_root}" ${(params.gadma_checkpoint_minutes as int) * 60} ${params.gadma_keep_finished ? 'true' : 'false'} ${fs}
 
     # While fewer than --min_repeats_agree repeats reach the best log-likelihood, run another batch of
