@@ -333,12 +333,17 @@ def test_cpu_count_reaches_containers():
             users.append(f)
             assert 'beforeScript { "export DEMORIGIN_CPUS=${task.cpus}; ' in s, f
             # their own beforeScript replaces base.config's, so it must also set the task's temporary folder
-            assert r'export TMPDIR=\"\$PWD/.tmp\"' in s, f
+            assert r'mktemp -d \"\$HOME/.demorigin_tmp/XXXXXXXX\") && export TMPDIR=\"\$DEMORIGIN_TMP\"' in s, f
     assert len(users) >= 4
-    # every other step keeps temporary files in its work folder, not the node's /tmp (GADMA filled one in 1.25)
+    # every other step: a short temporary folder under $HOME, not the node's /tmp (GADMA filled one in 1.25) and
+    # not the work folder (multiprocessing's socket path got too long), removed when the step ends
     base = open(os.path.join(ROOT, "conf", "base.config")).read()
-    assert """beforeScript = 'mkdir -p "$PWD/.tmp" && export TMPDIR="$PWD/.tmp"'""" in base
+    assert 'mktemp -d "$HOME/.demorigin_tmp/XXXXXXXX") && export TMPDIR="$DEMORIGIN_TMP"' in base
+    assert 'rm -rf "$DEMORIGIN_TMP"' in base
     cfg = open(os.path.join(ROOT, "nextflow.config")).read()
     for engine in ("docker", "singularity", "apptainer"):
         m = re.search(rf"^{engine}\.envWhitelist\s*=\s*'([^']*)'", cfg, re.M)
-        assert m and {"DEMORIGIN_CPUS", "TMPDIR"} <= set(m.group(1).split(",")), engine
+        names = set(m.group(1).split(",")) if m else set()
+        assert "DEMORIGIN_CPUS" in names, engine
+        # Docker doesn't mount $HOME, so its tasks keep the container's own /tmp
+        assert ("TMPDIR" in names) == (engine != "docker"), engine

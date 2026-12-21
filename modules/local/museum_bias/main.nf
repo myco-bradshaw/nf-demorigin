@@ -4,7 +4,7 @@ process MUSEUM_BIAS {
     label 'process_long'
     label 'demorigin_gadma'
     // CPU count through the environment (beforeScript is not hashed), as in GADMA_CI_REFIT
-    beforeScript { "export DEMORIGIN_CPUS=${task.cpus}; mkdir -p \"\$PWD/.tmp\" && export TMPDIR=\"\$PWD/.tmp\"" }
+    beforeScript { "export DEMORIGIN_CPUS=${task.cpus}; if mkdir -p \"\$HOME/.demorigin_tmp\" 2>/dev/null; then DEMORIGIN_TMP=\$(mktemp -d \"\$HOME/.demorigin_tmp/XXXXXXXX\") && export TMPDIR=\"\$DEMORIGIN_TMP\"; fi" }
 
     conda "${moduleDir}/environment.yml"
 
