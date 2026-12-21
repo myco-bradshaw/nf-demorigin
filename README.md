@@ -36,11 +36,11 @@ The report then checks agreement: is the population nearest the ψ origin also G
 ## Usage
 
 ```bash
-# guided: checks the software, asks about your data, writes a ready-to-run folder
+# guided: checks the software, asks about your data, writes params.yaml and prints the command to run
 python3 scripts/demorigin_setup.py
-bash demorigin_run/run_demorigin.sh          # or: sbatch demorigin_run/submit_slurm.sh
 
 # direct
+# the software comes as prebuilt images, pulled on first use (or -profile conda)
 nextflow run myco-bradshaw/nf-demorigin -profile singularity \
     --vcf raw_calls.vcf.gz --popmap popmap.txt --pop_coords coords.csv \
     --outgroup_pop OUTGROUP --pop_sets 'PopA,PopB,PopC' --outdir results

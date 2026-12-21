@@ -1,6 +1,8 @@
 include { VCF_SITE_FILTER } from '../../../modules/local/vcf_site_filter/main'
 include { VCF_SAMPLE_QC   } from '../../../modules/local/vcf_sample_qc/main'
 include { BCFTOOLS_FILTER } from '../../../modules/local/bcftools_filter/main'
+include { BCFTOOLS_STATS  } from '../../../modules/nf-core/bcftools/stats/main'
+include { versionTuplesToYaml } from '../utils_nfcore_demorigin_pipeline'
 include { OUTGROUP_ALIGN     } from '../../../modules/local/outgroup_align/main'
 include { ANNOTATE_ANCESTRAL } from '../../../modules/local/annotate_ancestral/main'
 include { CLONALITY          } from '../../../modules/local/clonality/main'
@@ -102,6 +104,10 @@ workflow PREPARE_DATA {
     ch_versions = ch_versions.mix(BCFTOOLS_FILTER.out.versions)
     ch_qc = ch_qc.mix(BCFTOOLS_FILTER.out.log)
 
+    // bcftools stats of the analysis VCF (nf-core module; also read by MultiQC)
+    BCFTOOLS_STATS ( BCFTOOLS_FILTER.out.vcf_index, [ [:], [] ], [ [:], [] ], [ [:], [] ], [ [:], [] ], [ [:], [] ] )
+    ch_versions = ch_versions.mix(versionTuplesToYaml(BCFTOOLS_STATS.out.versions_bcftools))
+
     // 4. CLONALITY: multilocus LD (r̄d) per population on the analysis VCF — clonal reproduction,
     //    selfing or hidden substructure violate the random mating the SFS models assume
     if (!params.skip_clonality) {
@@ -118,6 +124,6 @@ workflow PREPARE_DATA {
     mixture  = ch_mixture                   // MIXTURE_QC summary (flags for GENOTYPE_QC to reuse) or []
     popmap   = ch_popmap_out                // cleaned popmap (value channel)
     qc       = ch_qc.collect()              // list of QC files for the report
-    stats    = BCFTOOLS_FILTER.out.stats
+    stats    = BCFTOOLS_STATS.out.stats
     versions = ch_versions
 }

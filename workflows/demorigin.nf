@@ -162,6 +162,7 @@ workflow DEMORIGIN {
 
     PREPARE_DATA ( ch_vcf, ch_popmap, ch_years, ch_sample_callable, ch_haploid )
     ch_versions = ch_versions.mix(PREPARE_DATA.out.versions)
+    ch_multiqc_files = ch_multiqc_files.mix(PREPARE_DATA.out.stats.map { it[1] })
     ch_popmap_qc = PREPARE_DATA.out.popmap
     //
     // 1b. Callable sites from the GVCFs (--input): genome-wide callable length for absolute units and
@@ -350,6 +351,13 @@ workflow DEMORIGIN {
         ch_temporal
     )
     ch_versions = ch_versions.mix(REPORT.out.versions)
+    // every versions.yml in one layout before it is read: "PROCESS": at column 0, one tool per line under it,
+    // no heredoc end marker. A script's indentation (Nextflow strips it only when every line shares it) or a
+    // multi-line helper's output (py_versions.py) must not make the file unreadable.
+    ch_versions_clean = ch_versions
+        .map { f -> normalisedVersions(f) }
+        .unique()                                  // every task of a process writes the same text
+        .collectFile { nt -> nt }
 
     //
     // 5. Excel workbook of all statistics + consolidated software versions
@@ -368,7 +376,7 @@ workflow DEMORIGIN {
     ch_run_info = channel.of(run_info).collectFile(name: 'run_info.json')
 
     EXPORT_RESULTS (
-        ch_versions.unique().collect(),
+        ch_versions_clean.collect(),
         ch_run_info,
         PREPARE_DATA.out.qc.mix(ch_sens, ch_call_qc).flatten().collect().ifEmpty([]),
         ch_psi,
@@ -384,7 +392,7 @@ workflow DEMORIGIN {
     // 6. MultiQC: read QC (fastp, MarkDuplicates) on the reads route, software versions, run summary.
     //    The science report is REPORT's demorigin_report.html.
     //
-    def ch_collated_versions = softwareVersionsToYAML(ch_versions)
+    def ch_collated_versions = softwareVersionsToYAML(ch_versions_clean.map { f -> f.text })
         .collectFile(
             storeDir: "${outdir}/pipeline_info",
             name:  'demorigin_software_'  + 'mqc_'  + 'versions.yml',
@@ -678,4 +686,17 @@ def readRefinement(String path) {
         error "The population refinement table ${path} needs the columns sample and new_population (the _samples.tsv of refine_populations.py)"
     return lines.drop(1).collect { it.split('\t', -1) }.findAll { it.size() > Math.max(iS, iN) }
         .collectEntries { r -> [ r[iS].trim(), r[iN].trim() ] }
+}
+
+/*
+ * A versions.yml rewritten in the nf-core layout, as [ file name, text ] for collectFile: the process key at
+ * column 0, each "tool: version" indented under it; blank lines and a leaked END_VERSIONS line dropped.
+ * The name is taken from the process, so each process keeps one file.
+ */
+def normalisedVersions(f) {
+    def lines = f.text.readLines().collect { it.trim() }.findAll { it && it != 'END_VERSIONS' }
+    if (!lines) return [ "empty.versions.yml", "" ]
+    def key = lines[0]
+    def name = key.replaceAll(/[^A-Za-z0-9_.-]/, '_').replaceAll(/_+/, '_') + '.versions.yml'
+    return [ name, ([ key ] + lines.drop(1).collect { "    ${it}" }).join('\n') + '\n' ]
 }

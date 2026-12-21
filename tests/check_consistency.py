@@ -68,6 +68,14 @@ try:
 except FileNotFoundError:
     pass
 
+# the prebuilt-image config must be generated from assets/containers.json (stale images are only reported)
+import subprocess  # noqa: E402
+r = subprocess.run([sys.executable, ".github/scripts/containers_config.py", "check"], capture_output=True, text=True)
+if r.returncode:
+    problems.append(r.stderr.strip() or r.stdout.strip())
+elif r.stdout.strip():
+    print("note:", r.stdout.strip())
+
 # module conda environments must match the container environment of their label (copies drift otherwise)
 ENV_OF_LABEL = {"demorigin_python": "containers/environment.yml",
                 "demorigin_gadma": "containers/environment.gadma.yml",

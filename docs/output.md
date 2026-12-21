@@ -13,13 +13,14 @@ The output folders and files, and how to read the report. How each analysis work
 results/
 ├── variant_calling/         (--input) cohort.vcf.gz(.tbi): joint-genotyped raw VCF; gvcf/ per-sample GVCFs;
 │                            fastp/ trimming reports; qc/ read_mapping_qc.tsv, mapping_summary.json (warnings),
-│                            <sample>.bam_qc.json, mapping_damage.png, mapping_depth.png; bam/ (--save_alignments);
+│                            <sample>.bam_qc.json, mapping_damage.png, mapping_depth.png; qc/samtools_stats/
+│                            <sample>.stats (samtools stats of the duplicate-marked BAM); bam/ (--save_alignments);
 │                            callable_sites.json/.tsv (joint, per-population, per-sample callable bp)
 ├── genotype_qc/             genotype_qc_samples.tsv, genotype_qc_populations.tsv, genotype_qc_summary.json
 ├── vcf_site_filter/         site/genotype-filtered VCF, site_filter_summary.tsv (sites kept per step), bcftools stats
 ├── vcf_sample_qc/qc/        sample_qc.tsv, keep_samples.txt, popmap.qc.txt, clone_groups.tsv, relatedness.tsv, pca.tsv,
 │                            qc_summary.json (incl. warnings), figures/ (sample_qc, pairwise_distance, pca)
-├── filtered_vcf/            final analysis VCF + bcftools stats
+├── filtered_vcf/            final analysis VCF + <name>.filtered.bcftools_stats.txt
 ├── sfs/                     <set>__<order>.fs (dadi/moments format) + .json (projections, sites used, site_fraction)
 ├── gadma/<set>/             full GADMA output directory per topology run + params file
 ├── gadma_summary/<set>/     .summary.json (topology, splits, sizes, migrations, recomputed logL), demes YAML, demesdraw plot
@@ -27,7 +28,7 @@ results/
 ├── gadma_ci/                <run>.ci.tsv / .ci.json: 95% CIs for each best model;
 │                            <run>.ci_refit.json/.tsv: fallback CIs for each set's best model when Godambe failed
 ├── old_sample_sensitivity/  sensitivity_populations/psi/samples/specimens.tsv, sensitivity_summary.json (with --sample_years)
-├── structure/               fstats_*.tsv, admixture/ (cv_errors, K*.Q), treemix/ (m*.treeout.gz …)
+├── structure/               fstats_*.tsv, admixture/ (cv_errors, K*.Q, K*.log), treemix/ (m*.treeout.gz …)
 ├── refinement/              (--refine_populations auto or a previous run) refined_samples.tsv, refined_populations.tsv,
 │                            refined_pop_coords.csv, refined_popmap.txt, refined.md (every change and why)
 ├── temporal_signal/        temporal_signal.json (slope, bootstrap CI, randomisation p, rate per year, verdict), temporal_signal_samples.tsv
@@ -46,7 +47,8 @@ results/
 │                                 spread_map_<set>, split_timeline, CI plots (PNG + PDF)
 ├── tables/
 │   └── demorigin_results.xlsx    every reported statistic, one sheet per table (see below)
-├── multiqc/                 multiqc_report.html: read trimming (fastp) and duplicate marking (reads route), software
+├── multiqc/                 multiqc_report.html: read trimming (fastp), duplicate marking and samtools stats (reads
+│                            route), bcftools stats of the analysis VCF, software
 │                            versions, parameters and a methods paragraph; multiqc_data/, multiqc_plots/
 └── pipeline_info/
     ├── software_versions.yml     nf-core style: process -> {tool: version}, plus Nextflow and pipeline version

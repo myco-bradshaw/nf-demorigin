@@ -3,10 +3,19 @@
         "content": [
             {
                 "ADMIXTURE": {
-                    "admixture": "stub"
+                    "admixture": ""
+                },
+                "ADMIXTURE_GATHER": {
+                    "coreutils": "stub"
+                },
+                "ADMIXTURE_PREP": {
+                    "plink": "stub"
                 },
                 "BCFTOOLS_FILTER": {
                     "bcftools": 1.2
+                },
+                "BCFTOOLS_STATS": {
+                    "bcftools": ""
                 },
                 "BUILD_SFS": {
                     "demorigin_tools": "stub"
@@ -65,8 +74,8 @@
                 "clonality/clonality_rbard.tsv",
                 "clonality/clonality_summary.json",
                 "filtered_vcf",
+                "filtered_vcf/raw.filtered.bcftools_stats.txt",
                 "filtered_vcf/raw.filtered.filter_log.tsv",
-                "filtered_vcf/raw.filtered.stats.txt",
                 "filtered_vcf/raw.filtered.thinned.vcf.gz",
                 "filtered_vcf/raw.filtered.vcf.gz",
                 "filtered_vcf/raw.filtered.vcf.gz.csi",
@@ -184,6 +193,6 @@
             "nf-test": "0.9.3",
             "nextflow": "25.10.4"
         },
-        "timestamp": "2026-12-20T08:32:36.35989315"
+        "timestamp": "2026-12-20T09:31:48.320494905"
     }
 }

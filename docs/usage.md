@@ -68,21 +68,20 @@ OUTGROUP,yes,,,outgroup,no
 ### Guided setup (recommended for a first run)
 
 ```bash
-python3 scripts/demorigin_setup.py            # checks the software, asks about your data, writes ./demorigin_run/
-bash demorigin_run/test_setup.sh             # optional: a short run on the bundled test data
-bash demorigin_run/run_demorigin.sh          # or: sbatch demorigin_run/submit_slurm.sh
+python3 scripts/demorigin_setup.py            # checks the software, asks about your data, writes ./demorigin_run/params.yaml
+# then run the command it prints, e.g. on a SLURM cluster:
+sbatch -p bio -t 90-00:00:00 -c 2 --mem 8G -J demorigin --wrap \
+    'nextflow run myco-bradshaw/nf-demorigin -profile singularity,clark -params-file demorigin_run/params.yaml -resume'
 ```
 
 The setup script needs only Python 3.8+. It:
-1. **Checks the machine:** Java 17+, Nextflow 24.04+, conda/mamba, Docker, Singularity/Apptainer, SLURM, CPUs, memory and free disk, with an install hint for anything missing (`--check` does only this).
-2. **Asks about the run:** VCF or reads; the metadata table (it builds the samplesheet or popmap and the coordinates from it, see below); outgroup; ploidy; population sets; mutation rate, generation time and callable length; which populations to analyse and any samples to leave out; software profile; local or SLURM (one partition, or three tiered partitions you name); resource caps; output and work folders. Defaults are shown in brackets.
+1. **Checks the machine:** Java 17+, Nextflow, conda/mamba, Docker, Singularity/Apptainer, SLURM, CPUs, memory and free disk, with an install hint for anything missing (`--check` does only this).
+2. **Asks about the run:** VCF or reads; the metadata table (it builds the samplesheet or popmap and the coordinates from it, see below); outgroup; ploidy; population sets; mutation rate, generation time and callable length; which populations to analyse and any samples to leave out; software profile; local or SLURM (one partition, or three tiered partitions you name); output and work folders. Defaults are shown in brackets.
 3. **Checks the inputs against each other:** every ingroup population has coordinates; the outgroup and `--pop_sets` names exist; the samplesheet passes the pipeline's own rules; popmap names are in the VCF.
-4. **Writes a run folder:**
-   - `params.json` (every choice; edit and re-run);
-   - `demorigin.config` (executor, caps, cache folders);
-   - `run_demorigin.sh` (resumes on re-run; extra options pass through, e.g. `bash run_demorigin.sh --pilot --outdir pilot`);
-   - `submit_slurm.sh` (head job), `build_containers.sh` (docker/singularity/apptainer images) and `test_setup.sh`;
-   - `answers.json`, which `--answers answers.json -y` replays without questions (e.g. on the cluster after testing on a laptop).
+4. **Writes a run folder:** `params.yaml` (every choice; edit it and run again), `answers.json` (replays the setup without questions: `--answers answers.json -y`), the samplesheet or popmap and coordinates it made, and, when running on this machine rather than SLURM, `local.config` with the per-task CPU, memory and time ceilings.
+5. **Prints the commands:** a short test run on the bundled data, and the run itself: `nextflow run … -profile <software>[,clark | slurm_tiered | slurm] -params-file params.yaml -resume`, on SLURM wrapped in an `sbatch` head job. Run the same command again to resume. The images (or conda environments) go to one cache folder shared by every run (`~/.cache/demorigin/<profile>`, through `NXF_SINGULARITY_CACHEDIR` and the like), so they download once.
+
+There is nothing to build: the software comes as prebuilt images (see *Running with containers*). Run folders made by setup scripts before 1.26 (`run_demorigin.sh`, `demorigin.config`, `build_containers.sh`) still work with the version they were made for; for this one, rerun the setup with `--answers answers.json`.
 
 ### Building the samplesheet or popmap from a metadata table
 
@@ -123,7 +122,7 @@ nextflow run demorigin/ -profile conda \
     --outdir results
 ```
 
-Profiles: `conda`/`mamba`, `wave` (builds containers from the module conda envs), or `docker`/`singularity` with `--python_container` built from `containers/Dockerfile`. bcftools uses its biocontainer in all container profiles.
+Profiles: `singularity`/`apptainer` or `docker` (prebuilt images, pulled on first use), `conda`/`mamba` (environments from the module recipes), or `wave` (images built on the fly). Add `clark`, `slurm_tiered` or `slurm` to run on a SLURM cluster.
 
 Test on simulated data (5-population serial-founder transect + outgroup):
 
@@ -431,39 +430,16 @@ The TDOA location search assumes gradual spread over land. When some populations
 
 ## Running with containers
 
-Separate images keep pinned toolchains apart (GADMA needs numpy < 2, which conflicts with newer libraries): python, gadma, tools, and calling (only for `--input`).
+Every step runs in a prebuilt, pinned image: `-profile singularity` (or `apptainer`, or `docker`) pulls each one the first time it is needed. There is nothing to build.
 
-### Singularity / Apptainer (no Docker needed)
-
-```bash
-bash containers/build_singularity.sh images/            # or name the ones you need: ... images/ python gadma tools
-nextflow run . -profile singularity \
-    --python_container images/demorigin-python-1.22.0.sif --gadma_container images/demorigin-gadma-1.22.0.sif \
-    --tools_container images/demorigin-tools-1.22.0.sif --calling_container images/demorigin-calling-1.22.0.sif ...
-```
-
-- The images are built from the definition files `containers/demorigin-*.def`, which use the same environment recipes as the Dockerfiles. Docker is not involved at any point.
-- The build needs internet and the right to build without root: unprivileged user namespaces (the Apptainer ≥ 1.1 default) or `--fakeroot`. The script tries a plain build first, then `--fakeroot`.
-- If the login node refuses both, try a compute node, ask your admins about fakeroot, build on another Linux machine and copy the `.sif` files over, or use `-profile conda`, which needs no images.
-- `scripts/demorigin_setup.py` writes `build_containers.sh` with these commands and puts the image paths in `params.json`. Use `-profile apptainer` when the cluster has only the `apptainer` command (the setup script switches automatically).
-- bcftools-only steps pull their biocontainer image themselves, into `singularity.cacheDir`.
-- **CPU counts inside containers.** GADMA, its CIs, the CI refits and `MUSEUM_BIAS` read their CPU count from `DEMORIGIN_CPUS`, which is set outside the container. `nextflow.config` passes it into Docker, Singularity and Apptainer (`envWhitelist`). Before 1.21.1 it did not, so under containers these steps ran on 1 CPU: GADMA's repeats ran one after another, and the bootstrap refits serially. Check a refit log for `bootstrap refits: 20 spectra on N CPUs`.
-
-### Docker
-
-```bash
-docker build -f containers/Dockerfile       -t demorigin-python:1.22.0 containers/
-docker build -f containers/Dockerfile.gadma -t demorigin-gadma:1.22.0  containers/
-docker build -f containers/Dockerfile.tools -t demorigin-tools:1.22.0  containers/
-docker build -f containers/Dockerfile.calling -t demorigin-calling:1.22.0 containers/   # only for --input
-nextflow run . -profile docker --python_container demorigin-python:1.22.0 \
-    --gadma_container demorigin-gadma:1.22.0 --tools_container demorigin-tools:1.22.0 ...
-# with --input, add: --calling_container demorigin-calling:1.22.0
-```
-
-Rebuild the images when you update the pipeline: the GADMA image needs msprime and tskit for `MUSEUM_BIAS` (since 1.14), and an older image fails there. `scripts/demorigin_setup.py` writes `build_containers.sh` with the current tags.
-
-`-profile wave` builds the images automatically (it needs Docker), and `-profile conda` uses the per-module environments. The GADMA environment compiles dadi from source (PyPI has no Linux wheel), so with `-profile conda` a C compiler must be on the PATH (`module load gcc` on most clusters); the images include one. Under docker or singularity the pipeline stops if an image is missing, rather than silently running host software.
+- **The pipeline's own steps** use four images, one per conda environment in `containers/`: python (analysis and report), gadma (GADMA, moments, dadi, msprime; numpy < 2), tools (PLINK, ADMIXTURE, TreeMix, minimap2) and calling (GATK4, bwa-mem2, samtools; `--input` only). They are Seqera community containers, built from those files by Seqera's Wave service. `assets/containers.json` lists them, and `conf/containers_<engine>.config` hands them to the steps.
+- **Steps from nf-core/modules** (fastp, samtools stats, bcftools stats, ADMIXTURE, MultiQC) and the bcftools filters use their own BioContainers or Seqera images.
+- **Singularity / Apptainer** pull the images as `oras://` addresses. Point `NXF_SINGULARITY_CACHEDIR` (or `NXF_APPTAINER_CACHEDIR`) at one folder so every run shares the downloads; the setup script does. Compute nodes without internet: run once on a node that has it, or pull into the cache folder first.
+- **Your own image** for an environment: `--python_container`, `--gadma_container`, `--tools_container` or `--calling_container` (a `.sif` path or another registry). To build them yourself without Docker, `bash containers/build_singularity.sh <folder> [python gadma tools calling]` still works.
+- **`-profile conda`** uses the per-module environments. The GADMA environment compiles dadi from source (PyPI has no Linux wheel); it brings its own compiler.
+- **When an environment changes**, the *containers* workflow (GitHub Actions) runs on the push, asks Wave for the new images and commits their addresses to the branch. Environments with pip packages (python, gadma) need a Seqera Platform access token, as the repository secret `TOWER_ACCESS_TOKEN`; the others build without one. CI reports environments whose image is out of date.
+- **CPU counts inside containers.** GADMA, its CIs, the CI refits and `MUSEUM_BIAS` read their CPU count from `DEMORIGIN_CPUS`, which is set outside the container. `nextflow.config` passes it into Docker, Singularity and Apptainer (`envWhitelist`). Check a refit log for `bootstrap refits: 20 spectra on N CPUs`.
+- Under docker or singularity the pipeline stops if an environment has neither a prebuilt image nor your own, rather than silently running host software.
 
 ## Pilot run (do this before the full runs)
 
@@ -513,7 +489,7 @@ nextflow run demorigin -profile slurm,singularity -c cluster.config \
 
 Put `slurm_options` in a config or params file, as shown, rather than on the command line: a value that starts with `--` is read as a separate option.
 
-**Nextflow 26.04 and later** read command-line values as text with their new syntax parser: `--gadma_repeats 10` arrives as `"10"`, and `--pilot false` would count as true. The pipeline stops with a message naming such options. Either run with `NXF_SYNTAX_PARSER=v1`, as the scripts written by `demorigin_setup.py` do, or put numbers and true/false in the params file (JSON or YAML keeps their type). Text options such as `--outdir` are unaffected.
+**Nextflow 26.04 and later** read command-line values as text with their new syntax parser: `--gadma_repeats 10` arrives as `"10"`, and `--pilot false` would count as true. The pipeline stops with a message naming such options. Either put numbers and true/false in the params file (YAML or JSON keeps their type), as `demorigin_setup.py` does, or run with `NXF_SYNTAX_PARSER=v1`. Text options such as `--outdir` are unaffected.
 
 **Several partitions (tiered by job length).** `conf/slurm_tiered.config` sends each job to a partition by how long it runs and moves a job killed for time or memory up one tier on retry, with more memory and time. Name your cluster's three partitions and the hours each may run:
 
@@ -525,7 +501,7 @@ Put `slurm_options` in a config or params file, as shown, rather than on the com
 
 ```bash
 sinfo -o "%P %l %m %c"      # your partitions: time limit, MB and CPUs per node
-nextflow run demorigin -profile singularity -c conf/slurm_tiered.config -params-file params.json \
+nextflow run myco-bradshaw/nf-demorigin -profile singularity,slurm_tiered -params-file params.yaml \
     --slurm_queues 'short,long,unlimited' --slurm_hours '11,47,720' -resume
 ```
 
@@ -534,7 +510,7 @@ nextflow run demorigin -profile singularity -c conf/slurm_tiered.config -params-
 - Jobs outside the unlimited tier ask for at most 120 GB, to fit a 128 GB node. Jobs ask for at most 62 CPUs, leaving room for the head job within a 64-core per-user limit.
 - GADMA fits checkpoint, so a fit stopped at the long tier's limit resumes on the unlimited one rather than restarting. They keep `--gadma_max_retries` retries (default 3).
 - Exit codes 175–177 are also retried, as well as 104 and 130–145.
-- The setup script writes all of this when you choose the `tiered` scheme: it asks for the three partitions and their hours, copies the file to the run folder, writes a `demorigin.config` that includes it with your values, and puts the head job on the unlimited partition. It offers the scheme by default when `sinfo` lists Clark's three partitions. Clark University's settings ship with the pipeline as a profile: `-profile clark,singularity` (`conf/clark_slurm.config`, which includes the tiered file with Clark's partitions).
+- The setup script sets this up when you choose the `tiered` scheme: it asks for the three partitions and their hours, puts them in `params.yaml` with `--slurm_options` (e.g. an account) and `--slurm_queue_size`, and puts the head job on the unlimited partition. It offers the scheme by default when `sinfo` lists Clark's three partitions. Clark University's settings ship with the pipeline as a profile: `-profile singularity,clark` (`conf/clark_slurm.config`, the tiered file with Clark's partitions); `-profile slurm_tiered` is the same for any cluster.
 
 Run Nextflow itself inside `screen`/`tmux` or a small long-running job. GADMA jobs ask for `--gadma_repeats` CPUs each. Set the time in `resourceLimits` to your partition's limit: with checkpoints, a fit longer than the limit simply continues in its next attempt.
 
