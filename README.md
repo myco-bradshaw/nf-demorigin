@@ -47,12 +47,12 @@ Both routes meet here. For a VCF you have already filtered, `--skip_qc` goes str
 
 Four lines of analysis run from the filtered VCF. GADMA infers a population tree, sizes, split times and migration, but it never places ancestors in space, so the origin is judged from [several lines of evidence](docs/methods.md#why-three-lines-of-evidence) together.
 
-| Line | Steps | What it tells you | Turn off with |
-| --- | --- | --- | --- |
-| **Population structure** | Introductions per region → f-statistics → [`TreeMix`](https://bitbucket.org/nygcresearch/treemix) → [`ADMIXTURE`](https://dalexander.github.io/admixture/) → GADMA2 dating of each lineage | How populations are related and mixed, and whether a region was colonised once or several times | `--skip_structure` |
-| **Geographic origin** | ψ directionality index with TDOA → diversity cline | Where the expansion started. Both need at least 3 populations with coordinates; ψ also needs polarised alleles | `--skip_origin` |
-| **Demography** | SFS → [`GADMA2`](https://github.com/ctlab/GADMA) → model summary → confidence intervals, refitted where needed → museum-date bias | Which population is ancestral, with split times, sizes and gene flow. At most 3 populations per set | `--skip_gadma` |
-| **Dated specimens** | Old-specimen sensitivity → temporal signal | Whether old specimens change the results, and whether collection years give a mutation rate. Needs collection years | leave out the years |
+| Line                     | Steps                                                                                                                                                                                      | What it tells you                                                                                                   | Turn off with       |
+| ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------- | ------------------- |
+| **Population structure** | Introductions per region → f-statistics → [`TreeMix`](https://bitbucket.org/nygcresearch/treemix) → [`ADMIXTURE`](https://dalexander.github.io/admixture/) → GADMA2 dating of each lineage | How populations are related and mixed, and whether a region was colonised once or several times                     | `--skip_structure`  |
+| **Geographic origin**    | ψ directionality index with TDOA → diversity cline                                                                                                                                         | Where the expansion started. Both need at least 3 populations with coordinates; ψ also needs polarised alleles      | `--skip_origin`     |
+| **Demography**           | SFS → [`GADMA2`](https://github.com/ctlab/GADMA) → model summary → confidence intervals, refitted where needed → museum-date bias                                                          | Which population is ancestral, with split times, sizes and gene flow. At most 3 populations per set                 | `--skip_gadma`      |
+| **Dated specimens**      | Old-specimen sensitivity → temporal signal                                                                                                                                                 | Whether old specimens change the results, and whether collection years give a mutation rate. Needs collection years | leave out the years |
 
 **Refine populations** _(optional: `--refine_populations`)_ uses the introductions to split regions that hold several lineages, before the origin and demography lines. Details: [Refining the populations](docs/usage.md#refining-the-populations---refine_populations).
 
@@ -83,13 +83,13 @@ python3 scripts/demorigin_setup.py
 
 ### What you need
 
-| Input | Option | Format |
-| --- | --- | --- |
-| Genotypes | `--vcf`, or `--input` with `--reference` | Multi-sample VCF, or a samplesheet of reads, BAMs or GVCFs and the reference FASTA |
-| Populations | `--popmap` | `sample population`, no header. Built from the samplesheet with `--input` |
-| Coordinates | `--pop_coords` | CSV: `population,latitude,longitude` |
-| Outgroup | `--outgroup_pop` or `--outgroup_genomes` | Optional. A population in the VCF, or a CSV of genomes or reads |
-| Collection years | `--sample_years` | Optional. CSV: `sample,year`. Taken from the samplesheet with `--input` |
+| Input            | Option                                   | Format                                                                             |
+| ---------------- | ---------------------------------------- | ---------------------------------------------------------------------------------- |
+| Genotypes        | `--vcf`, or `--input` with `--reference` | Multi-sample VCF, or a samplesheet of reads, BAMs or GVCFs and the reference FASTA |
+| Populations      | `--popmap`                               | `sample population`, no header. Built from the samplesheet with `--input`          |
+| Coordinates      | `--pop_coords`                           | CSV: `population,latitude,longitude`                                               |
+| Outgroup         | `--outgroup_pop` or `--outgroup_genomes` | Optional. A population in the VCF, or a CSV of genomes or reads                    |
+| Collection years | `--sample_years`                         | Optional. CSV: `sample,year`. Taken from the samplesheet with `--input`            |
 
 ### Start from a VCF
 
