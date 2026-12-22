@@ -1,55 +1,122 @@
 # demorigin
 
-Demographic modelling with **GADMA2** plus inference of the **geographic origin and spread** of any species (fungi, plants, animals; haploid, diploid or mixed), for the populations you choose, starting from a **raw** population VCF (QC is built in) — or from reads/BAMs, which it maps and genotypes with **GATK4** first (`--input`). Built with the conventions of the [nf-core](https://nf-co.re) template.
-
-```
-samplesheet (--input) ─► FASTP ─► BWAMEM2 ─► MARKDUPLICATES ─► [historical: DAMAGE_MASK] ─► HAPLOTYPECALLER ─► JOINT_GENOTYPING ─┐
-                                                                                                                          │ raw VCF
-        ┌─────────────────────────────────────────────────────────────────────────────────────────────────────────────────┘
-raw VCF ─► VCF_SITE_FILTER ─► VCF_SAMPLE_QC ─► BCFTOOLS_FILTER ─┐   (QC; --skip_qc for pre-filtered VCFs)
-                                                                 │
-        ┌────────────────────────────────────────────────────────┘
-VCF ────┴──────────────┬─► BUILD_SFS ─► GADMA ─► GADMA_SUMMARIZE ─┐   (one run per population set × candidate topology)
-                        ├─► PSI_ORIGIN  (ψ + TDOA, block bootstrap) ├─► REPORT ─► demorigin_report.html + figures
-                        └─► DIVERSITY_CLINE (He ~ distance)        ─┘
-```
-
-Alongside these: population structure and introductions (f-statistics, ADMIXTURE, TreeMix, lineage dating), optional population refinement before the models (`--refine_populations`), a temporal-signal test of the mutation rate, museum-specimen checks, an Excel workbook of every statistic and a MultiQC report of the QC steps.
-
 [![Nextflow](https://img.shields.io/badge/version-%E2%89%A525.10.4-green?style=flat&logo=nextflow&logoColor=white&color=%230DC09D&link=https%3A%2F%2Fnextflow.io)](https://www.nextflow.io/)
 [![nf-core template version](https://img.shields.io/badge/nf--core_template-4.2.2-green?style=flat&logo=nfcore&logoColor=white&color=%2324B064&link=https%3A%2F%2Fnf-co.re)](https://github.com/nf-core/tools/releases/tag/4.2.2)
 [![run with singularity](https://img.shields.io/badge/run%20with-singularity-1d355c.svg?labelColor=000000)](https://sylabs.io/docs/)
 [![run with conda](https://img.shields.io/badge/run%20with-conda-3EB049?labelColor=000000&logo=anaconda)](https://docs.conda.io/en/latest/)
 
-## Why three lines of evidence
+## Introduction
 
-GADMA infers a population tree, sizes, split times and migration rates — but it never places ancestors in space. So "site of origin" is answered by combining:
+**demorigin** fits demographic models with **GADMA2** and infers the **geographic origin and spread** of a species, for the populations you choose. It works for any organism (fungi, plants, animals; haploid, diploid or mixed). Start from a **raw** population VCF, or from reads, BAMs or GVCFs, which it maps and genotypes with **GATK4** first. It is built with the conventions of the [nf-core](https://nf-co.re) template.
 
-| Evidence | What it gives | Requirement |
-|---|---|---|
-| **GADMA topology comparison** | Which population is the first-diverging (ancestral) lineage; timing and direction of splits and gene flow | ≤ 3 populations per set |
-| **ψ directionality index + TDOA** (Peter & Slatkin 2013) | A point estimate of the expansion origin with bootstrap CI, and an ordering of populations by distance from it | Polarised alleles (outgroup or INFO/AA), ≥ 3 populations with coordinates |
-| **Diversity cline** (serial founder effect) | Location from which heterozygosity declines most steeply | ≥ 3 populations with coordinates |
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/nf-demorigin_metro_map_dark.svg">
+  <img alt="Metro map of the pipeline: variant calling from reads, VCF quality control, four lines of population models, and the report" src="docs/images/nf-demorigin_metro_map_light.svg">
+</picture>
 
-**How topologies are tested.** GADMA labels populations "most ancient first", and the most recently formed population joins the next split, so label order *is* the topology. For each set of 3 populations the pipeline runs GADMA once per distinct rooted topology (3 runs; swapping labels 2 and 3 gives an equivalent model) and recomputes the log-likelihood of each best model from its demes graph against the same SFS with moments. All runs in a set have the same number of parameters, so ΔlogL is directly comparable (= ΔAIC/2).
+Each coloured line is a route through the pipeline, and the four numbered sections below follow the map. Steps marked _(optional)_ are off by default.
 
-The report then checks agreement: is the population nearest the ψ origin also GADMA's ancestral lineage?
+## Pipeline summary
+
+### 1. Variant calling from reads (`--input`)
+
+Skip this stage by giving a VCF with `--vcf`. Details: [Starting from reads](docs/usage.md#starting-from-reads-gatk4-variant-calling---input).
+
+1. Index the reference ([`samtools`](https://www.htslib.org/), [`bwa-mem2`](https://github.com/bwa-mem2/bwa-mem2), [`GATK4`](https://gatk.broadinstitute.org/))
+2. Trim reads ([`fastp`](https://github.com/OpenGene/fastp)); overlapping pairs of historical specimens are also merged
+3. Map reads (`bwa-mem2`). BAMs given in the samplesheet join after this step, with their read groups set (`samtools`)
+4. Mark duplicates within each library (`GATK4 MarkDuplicates`), with merged fragments compared by both ends
+5. Mapping QC (`samtools stats`) and each sample's DNA-damage profile
+6. Mask read ends in samples whose measured damage calls for it
+7. Call variants per sample (`GATK4 HaplotypeCaller`). Existing GVCFs join after this step
+8. Joint genotyping (`GATK4 GenomicsDBImport`, `GenotypeGVCFs`)
+
+### 2. Polarise alleles and VCF quality control
+
+Both routes meet here. For a VCF you have already filtered, `--skip_qc` goes straight to the final filter. Details: [VCF QC](docs/usage.md#vcf-qc-runs-by-default).
+
+1. Align outgroup genomes or reads ([`minimap2`](https://github.com/lh3/minimap2)) and write the ancestral allele of each SNP ([`bcftools`](https://samtools.github.io/bcftools/)) _(optional: `--outgroup_genomes`)_
+2. Site and genotype filters (`bcftools`)
+3. Sample QC: missingness, clones, relatedness, mislabelled samples, PCA
+4. Check for mixed or contaminated samples from allele depths
+5. Final filter, giving one VCF with every SNP and one thinned for linkage (`bcftools`)
+6. Callable sites from the GVCFs (reads route only), for absolute units and diversity per base pair
+7. Genotype QC (reference bias, diversity) and clonality within populations
+
+### 3. Population models
+
+Four lines of analysis run from the filtered VCF. GADMA infers a population tree, sizes, split times and migration, but it never places ancestors in space, so the origin is judged from [several lines of evidence](docs/methods.md#why-three-lines-of-evidence) together.
+
+| Line | Steps | What it tells you | Turn off with |
+| --- | --- | --- | --- |
+| **Population structure** | Introductions per region → f-statistics → [`TreeMix`](https://bitbucket.org/nygcresearch/treemix) → [`ADMIXTURE`](https://dalexander.github.io/admixture/) → GADMA2 dating of each lineage | How populations are related and mixed, and whether a region was colonised once or several times | `--skip_structure` |
+| **Geographic origin** | ψ directionality index with TDOA → diversity cline | Where the expansion started. Both need at least 3 populations with coordinates; ψ also needs polarised alleles | `--skip_origin` |
+| **Demography** | SFS → [`GADMA2`](https://github.com/ctlab/GADMA) → model summary → confidence intervals, refitted where needed → museum-date bias | Which population is ancestral, with split times, sizes and gene flow. At most 3 populations per set | `--skip_gadma` |
+| **Dated specimens** | Old-specimen sensitivity → temporal signal | Whether old specimens change the results, and whether collection years give a mutation rate. Needs collection years | leave out the years |
+
+**Refine populations** _(optional: `--refine_populations`)_ uses the introductions to split regions that hold several lineages, before the origin and demography lines. Details: [Refining the populations](docs/usage.md#refining-the-populations---refine_populations).
+
+### 4. Report
+
+1. `report/demorigin_report.html`: the conclusions, their caveats, maps and figures
+2. `tables/demorigin_results.xlsx`: every reported statistic, one sheet per table
+3. `multiqc/multiqc_report.html`: read and VCF quality control ([`MultiQC`](https://multiqc.info/)), with software versions
+
+Every output file is described in [Output](docs/output.md).
 
 ## Usage
 
-```bash
-# guided: checks the software, asks about your data, writes params.yaml and prints the command to run
-python3 scripts/demorigin_setup.py
+> [!NOTE]
+> New to Nextflow? See the [nf-core installation guide](https://nf-co.re/docs/usage/installation). The software comes as prebuilt images, pulled on first use; `-profile conda` works too.
 
-# direct
-# the software comes as prebuilt images, pulled on first use (or -profile conda)
+Try it on the bundled simulated data first:
+
+```bash
+nextflow run myco-bradshaw/nf-demorigin -profile test,singularity --outdir results_test
+```
+
+The guided setup is the easiest start with your own data. From a copy of this repository, it checks the software, asks about your data, writes `params.yaml` and prints the command to run:
+
+```bash
+python3 scripts/demorigin_setup.py
+```
+
+### What you need
+
+| Input | Option | Format |
+| --- | --- | --- |
+| Genotypes | `--vcf`, or `--input` with `--reference` | Multi-sample VCF, or a samplesheet of reads, BAMs or GVCFs and the reference FASTA |
+| Populations | `--popmap` | `sample population`, no header. Built from the samplesheet with `--input` |
+| Coordinates | `--pop_coords` | CSV: `population,latitude,longitude` |
+| Outgroup | `--outgroup_pop` or `--outgroup_genomes` | Optional. A population in the VCF, or a CSV of genomes or reads |
+| Collection years | `--sample_years` | Optional. CSV: `sample,year`. Taken from the samplesheet with `--input` |
+
+### Start from a VCF
+
+```bash
 nextflow run myco-bradshaw/nf-demorigin -profile singularity \
     --vcf raw_calls.vcf.gz --popmap popmap.txt --pop_coords coords.csv \
     --outgroup_pop OUTGROUP --pop_sets 'PopA,PopB,PopC' --outdir results
-
-# test on the bundled simulated data
-nextflow run myco-bradshaw/nf-demorigin -profile test,singularity --outdir results_test
 ```
+
+### Start from reads
+
+`samplesheet.csv`, one row per lane, library or BAM:
+
+```csv
+sample,population,fastq_1,fastq_2,bam,is_historical,year,library,gvcf
+S01,PopA,reads/S01_R1.fastq.gz,reads/S01_R2.fastq.gz,,false,2019,,
+S02,PopB,,,bams/S02.bam,true,1904,,
+```
+
+```bash
+nextflow run myco-bradshaw/nf-demorigin -profile singularity \
+    --input samplesheet.csv --reference reference.fa --pop_coords coords.csv \
+    --outgroup_pop OUTGROUP --pop_sets 'PopA,PopB,PopC' --outdir results
+```
+
+> [!TIP]
+> GADMA fits can take a day or more. Add `--pilot` for [a one-model trial](docs/usage.md#pilot-run-do-this-before-the-full-runs) that reports run time and convergence before the full run.
 
 Per-task resource ceilings are set with Nextflow's `process.resourceLimits` in a `-c` config or an institutional profile. Clark University's cluster profile ships with the pipeline (`-profile clark,singularity`), and any profile from [nf-core/configs](https://github.com/nf-core/configs) works too.
 
