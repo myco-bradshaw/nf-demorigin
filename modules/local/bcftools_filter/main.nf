@@ -16,7 +16,6 @@ process BCFTOOLS_FILTER {
     tuple val(meta), path("${prefix}.vcf.gz"), path("${prefix}.vcf.gz.csi"), emit: vcf_index
     tuple val(meta), path("${prefix}.vcf.gz")                               , emit: vcf
     tuple val(meta), path("${prefix}.thinned.vcf.gz")                       , emit: thinned
-    tuple val(meta), path("${prefix}.stats.txt")                            , emit: stats
     path "${prefix}.filter_log.tsv"                                         , emit: log
     path "versions.yml"                                                     , emit: versions
 
@@ -113,13 +112,12 @@ process BCFTOOLS_FILTER {
     printf "snp_subsample\t%s\nsnp_subsample_thinned_set\t%s\nsnps_before_transversion_filter\t%s\nsnps_after_transversion_filter\t%s\nsnps_before_thinning\t%s\nsnps_after_thinning\t%s\nanalysis_vcf\t%s\n" \\
         "\$sub" "\$sub_thin" "\$n_pre_tv" "\$n_post_tv" "\$n_pre_thin" "\$n_post_thin" "${thin_all ? 'thinned (--thin_all)' : 'all SNPs (thinned set only for structure/clonality)'}" >> ${prefix}.filter_log.tsv
     bcftools index --threads ${task.cpus} ${prefix}.vcf.gz
-    bcftools stats ${prefix}.vcf.gz > ${prefix}.stats.txt
     rm -f step0.bcf step1.bcf step1.bcf.csi step2.bcf step3.bcf step4.bcf
 
     cat <<-END_VERSIONS > versions.yml
     "${task.process}":
         bcftools: \$(bcftools --version 2>&1 | head -n1 | sed 's/^.*bcftools //; s/ .*\$//')
-    END_VERSIONS
+END_VERSIONS
     """
 
     stub:
@@ -127,7 +125,7 @@ process BCFTOOLS_FILTER {
     """
     echo "" | gzip > ${prefix}.vcf.gz
     echo "" | gzip > ${prefix}.thinned.vcf.gz
-    touch ${prefix}.vcf.gz.csi ${prefix}.stats.txt ${prefix}.filter_log.tsv
+    touch ${prefix}.vcf.gz.csi ${prefix}.filter_log.tsv
     echo '"${task.process}": {bcftools: 1.20}' > versions.yml
     """
 }

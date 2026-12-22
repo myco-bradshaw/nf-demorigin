@@ -17,7 +17,10 @@ run() {   # run <expect: ok|fail> <expected message (fail)> <profile> [nextflow 
     n=$((n + 1))
     local d="$root/case$n"
     rm -rf "$d"; mkdir -p "$d"
-    ( cd "$d" && nextflow run "$here" -profile "$profile" -stub --max_memory 4.GB --outdir o -ansi-log false "$@" > run.log 2>&1 )
+    # small resource ceilings for CI runners; the v2 cases rely on the test profiles' own ceilings
+    local limits=(-c "$here/tests/stub_limits.config")
+    [ "${NXF_SYNTAX_PARSER:-}" = v2 ] && limits=()
+    ( cd "$d" && nextflow run "$here" -profile "$profile" -stub "${limits[@]}" --outdir o -ansi-log false "$@" > run.log 2>&1 )
     local rc=$?
     local label="[$profile $*]"
     if [ "$expect" = ok ]; then
@@ -63,9 +66,17 @@ awk 'BEGIN{OFS="\t"; print "sample","original_population","new_population","acti
        if ($2=="P3") {np=""; a="excluded"}
        print $1,$2,np,a,""}' "$here/tests/data/popmap_raw.txt" > "$root/refine_samples.tsv"
 { cat "$here/tests/data/coords.csv"; echo "P1_L1,40.8,-97.0"; echo "P1_L2,41.5,-96.0"; } > "$root/refine_coords.csv"
+# a finished run's folder for --refine_populations <previous run> (stub files: the refinement stub keeps every population)
+mkdir -p "$root/prevrun/structure" "$root/prevrun/qc" "$root/norun/qc"
+: > "$root/prevrun/structure/introductions_regions.tsv"; : > "$root/prevrun/structure/introductions_lineages.tsv"
+printf 'sample\tpopulation\n' > "$root/prevrun/qc/sample_qc.tsv"; cp "$root/prevrun/qc/sample_qc.tsv" "$root/norun/qc/"
 # --- must succeed
 run ok "" test
 run ok "" test --population_refinement "$root/refine_samples.tsv" --pop_coords "$root/refine_coords.csv" --pop_sets auto --remove_relatives --sample_years "$here/tests/data/sample_years.csv" --scale_length_by_site_filters
+run ok "" test --refine_populations "$root/refine_samples.tsv" --pop_coords "$root/refine_coords.csv" --pop_sets auto
+run ok "" test --refine_populations auto --pop_sets auto --remove_relatives
+run ok "" test --refine_populations "$root/prevrun" --pop_sets auto
+run ok "" test --refine_populations off --pilot
 run ok "" test --skip_qc --thin_window null --ploidy haploid --transversions_only
 run ok "" test --pilot
 run ok "" test --model_structures '1,1,1;1,2,2' --test_migration --mutation_rate 0.00000001 --callable_length 40000000
@@ -89,11 +100,20 @@ run ok "" test --callable_length 40000000 --generation_time_range 0.5,2 --sample
 run ok "" test --callable_length 40000000 --dating_rate temporal --sample_years "$here/tests/data/sample_years.csv"
 run ok "" test --mutation_rate_default 0 --temporal_signal false --sample_years "$here/tests/data/sample_years.csv"
 run fail "dating_rate" test --dating_rate sometimes
-# Nextflow's strict syntax (the future default parser): the calling route with lanes and libraries
-NXF_SYNTAX_PARSER=v2 run ok "" test_calling --pop_sets auto
-NXF_SYNTAX_PARSER=v2 run ok "" test --pop_sets auto
+# Nextflow's strict syntax (the default parser from 26.04): the calling route with lanes and libraries.
+# Nextflow 25.10's preview of it drops the params of configs a profile includes (fixed in 26.04), so these run
+# on 26.04 or later only.
+nxf_ver=$(nextflow -version 2>/dev/null | sed -n 's/.*version \([0-9][0-9]*\.[0-9][0-9]*\).*/\1/p' | head -1)
+if [ -n "$nxf_ver" ] && [ "$(printf '%s\n26.04\n' "$nxf_ver" | sort -V | head -1)" = "26.04" ]; then
+    NXF_SYNTAX_PARSER=v2 run ok "" test_calling --pop_sets auto
+    NXF_SYNTAX_PARSER=v2 run ok "" test --pop_sets auto
+else
+    echo "SKIP strict-syntax cases (Nextflow ${nxf_ver:-?} < 26.04)"
+fi
 # --- must be rejected with a clear message
 run fail "--damage_mask_bp" test_calling --damage_mask_bp abc
+run fail "no longer an option" test --max_cpus 4
+run fail "leave --damage_mask_bp unset" test_calling --damage_mask_bp auto
 run fail "either --vcf or --input" test --input "$root/ok.csv" --reference "$D/reference.fa"
 run fail "rows give different populations" test_calling --input "$root/two_pops.csv"
 run fail "a gvcf row must be the sample's only row" test_calling --input "$root/gvcf_plus_reads.csv"
@@ -101,6 +121,11 @@ run fail "rows disagree on is_historical" test_calling --input "$root/hist_disag
 run fail "some samples are marked diploid" test --ploidy haploid --sample_ploidy "$root/diploid_only.csv"
 run fail "not in the refined populations" test --population_refinement "$root/refine_samples.tsv" --pop_coords "$root/refine_coords.csv" --pop_sets 'P0,P1,P2'
 run fail "has no coordinates for the refined" test --population_refinement "$root/refine_samples.tsv" --pop_sets auto
+run fail "which --pilot turns off" test --refine_populations auto --pilot
+run fail "no introductions_regions.tsv in that folder" test --refine_populations "$root/norun" --pop_sets auto
+run fail "no such folder or file" test --refine_populations "$root/missing_run"
+run fail "not both" test --refine_populations auto --population_refinement "$root/refine_samples.tsv"
+run fail "refine_split_evidence" test --refine_populations auto --refine_split_evidence weak
 
 # --- population selection (1.22.0)
 printf 'population,include,latitude,longitude,role,origin\nP0,yes,40.0,-100.0,ingroup,yes\nP1,no,40.8,-97.0,ingroup,no\nP2,yes,41.6,-94.0,ingroup,yes\nP3,,42.4,-91.0,ingroup,yes\nP4,no,43.2,-88.0,ingroup,no\nOUT,yes,,,outgroup,no\n' > "$root/pops.csv"

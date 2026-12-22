@@ -1,0 +1,95 @@
+# Builds the pipeline's prebuilt images with Seqera's Wave service (public Seqera community containers, the source
+# nf-core uses), from the conda environments in containers/, and commits their addresses to assets/containers.json
+# and conf/containers_<engine>.config on the branch it runs on. Only environments whose file changed since their last
+# build are rebuilt (or all of them with "rebuild all").
+#
+# It runs on any push that changes an environment file (or this workflow), and from the Actions tab
+# (Run workflow, pick the branch; available once this file is on the default branch).
+# The images hold only public conda/PyPI packages; nothing from this repository goes into them.
+# If Wave refuses anonymous builds, add a free Seqera Platform access token as the repository secret
+# TOWER_ACCESS_TOKEN.
+name: containers
+on:
+  push:
+    paths:
+      - "containers/environment*.yml"
+      - ".github/workflows/containers.yml"
+      - ".github/scripts/containers_config.py"
+  workflow_dispatch:
+    inputs:
+      rebuild_all:
+        description: "rebuild all"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: containers-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Wave CLI
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # the latest release's Linux x86-64 binary (its file name changes between releases)
+          gh release view --repo seqeralabs/wave-cli --json tagName,assets --jq '.tagName, (.assets[].name)'
+          asset=$(gh release view --repo seqeralabs/wave-cli --json assets --jq '.assets[].name' \
+                  | grep -i linux | grep -iE 'x86_64|amd64' | grep -viE '\.(sha|md5|sig|asc)' | head -n1)
+          [ -n "$asset" ] || { echo "no Linux x86-64 binary in the latest wave-cli release" >&2; exit 1; }
+          gh release download --repo seqeralabs/wave-cli --pattern "$asset" --output "$RUNNER_TEMP/wave"
+          chmod +x "$RUNNER_TEMP/wave"
+          "$RUNNER_TEMP/wave" --version
+      - name: Build the images that are missing or out of date
+        env:
+          TOWER_ACCESS_TOKEN: ${{ secrets.TOWER_ACCESS_TOKEN }}
+          REBUILD_ALL: ${{ inputs.rebuild_all || 'false' }}
+        run: |
+          set -euo pipefail
+          wave="$RUNNER_TEMP/wave"
+          names=$(python .github/scripts/containers_config.py stale)
+          [ "$REBUILD_ALL" = "true" ] && names="python gadma tools calling"
+          [ -n "$names" ] || { echo "all images are up to date"; exit 0; }
+          failed=""
+          for name in $names; do
+            env=$(python -c "import json; print(json.load(open('assets/containers.json'))['$name']['environment'])")
+            echo "== $name ($env)"
+            docker=""; sing=""
+            # anonymous builds go to the public community registry (community.wave.seqera.io/library); environments
+            # with pip packages need a Seqera Platform token (secret TOWER_ACCESS_TOKEN)
+            if docker=$("$wave" --conda-file "$env" --freeze --await --platform linux/amd64 2>&1 | tail -n 1) && \
+               sing=$("$wave" --conda-file "$env" --freeze --await --platform linux/amd64 --singularity 2>&1 | tail -n 1) && \
+               [[ "$docker" == *community.wave.seqera.io* || "$docker" == *wave.seqera.io* ]]; then
+              case "$sing" in oras://*) ;; *) sing="oras://$sing" ;; esac
+              echo "   docker:      $docker"
+              echo "   singularity: $sing"
+              python .github/scripts/containers_config.py set "$name" "$docker" "$sing"
+            else
+              echo "   not built: $docker $sing"
+              failed="$failed $name"
+            fi
+          done
+          echo "FAILED=$failed" >> "$GITHUB_ENV"
+          python .github/scripts/containers_config.py write
+      - name: Commit the image addresses
+        if: always()
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add assets/containers.json conf/containers_docker.config conf/containers_singularity.config
+          git diff --cached --quiet && { echo "nothing changed"; exit 0; }
+          git commit -m "Prebuilt images: update Seqera community container addresses"
+          # a rerun of an older run: put the commit on top of the branch as it is now
+          git pull --rebase origin "${GITHUB_REF_NAME}"
+          git push
+      - name: Report images not built
+        if: env.FAILED != ''
+        run: |
+          echo "::error::not built:${FAILED}. Environments with pip packages need a Seqera Platform access token: add it as the repository secret TOWER_ACCESS_TOKEN and run this workflow again."
+          exit 1

@@ -26,7 +26,7 @@ process OUTGROUP_ALIGN {
         cat <<-END_VERSIONS > versions.yml
         "${task.process}":
             samtools: \$(samtools --version | head -n1 | sed 's/samtools //')
-        END_VERSIONS
+END_VERSIONS
         """
     else
         """
@@ -39,7 +39,7 @@ process OUTGROUP_ALIGN {
         "${task.process}":
             minimap2: \$(minimap2 --version)
             samtools: \$(samtools --version | head -n1 | sed 's/samtools //')
-        END_VERSIONS
+END_VERSIONS
         """
 
     stub:

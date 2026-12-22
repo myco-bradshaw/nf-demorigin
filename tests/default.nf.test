@@ -1,0 +1,73 @@
+// Pipeline tests as stub runs (-stub: the wiring, channels and outputs, no real tools; a few minutes). The real
+// tools run in CI's weekly 'full' job (-profile test_calling) and are checked against the simulated truth there.
+nextflow_pipeline {
+
+    name "demorigin pipeline (stub)"
+    script "../main.nf"
+    tag "pipeline"
+    options "-stub"
+
+    test("-profile test") {
+
+        when {
+            params {
+                outdir = "$outputDir"
+            }
+        }
+
+        then {
+            // stub outputs are placeholders, so only the set of output paths is snapshotted
+            def stable_path = getAllFilesFromDir(params.outdir, relative: true, includeDir: true,
+                ignore: ['pipeline_info/*.{html,json,txt}', 'multiqc/**'])
+            assertAll(
+                { assert workflow.success },
+                { assert file("$outputDir/report/demorigin_report.html").exists() },
+                { assert file("$outputDir/multiqc/multiqc_report.html").exists() },
+                { assert !file("$outputDir/refinement").exists() },
+                { assert snapshot(
+                    // the software versions (stub entries), without the Nextflow version, and the output paths
+                    removeNextflowVersion("$outputDir/pipeline_info/demorigin_software_mqc_versions.yml"),
+                    stable_path
+                ).match() }
+            )
+        }
+    }
+
+    test("-profile test --refine_populations auto") {
+
+        when {
+            params {
+                outdir             = "$outputDir"
+                refine_populations = 'auto'
+                pop_sets           = 'auto'
+            }
+        }
+
+        then {
+            assertAll(
+                { assert workflow.success },
+                { assert file("$outputDir/refinement/refined_samples.tsv").exists() },
+                { assert file("$outputDir/refinement/refined.md").exists() },
+                { assert file("$outputDir/refinement/refined_popmap.txt").exists() }
+            )
+        }
+    }
+
+    test("--refine_populations auto with --pilot is refused") {
+
+        when {
+            params {
+                outdir             = "$outputDir"
+                refine_populations = 'auto'
+                pilot              = true
+            }
+        }
+
+        then {
+            assertAll(
+                { assert workflow.failed },
+                { assert workflow.stdout.any { it.contains('which --pilot turns off') } || workflow.stderr.any { it.contains('which --pilot turns off') } }
+            )
+        }
+    }
+}

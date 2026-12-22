@@ -5,6 +5,7 @@ channels:
   - conda-forge
   - bioconda
 dependencies:
+  - conda-forge::procps-ng=4.0.4   # ps, for Nextflow task metrics inside the container
   - python=3.11
   - numpy=1.26.4
   - scipy=1.11.4

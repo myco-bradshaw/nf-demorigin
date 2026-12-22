@@ -80,7 +80,7 @@ def test_refine_splits_lineages_and_drops_small_ones(tmp_path):
     coords = open(f"{out}_pop_coords.csv").read()
     assert "Antilles_L2,18,-72" in coords            # region coordinates without --sample-coords
     md = open(f"{out}.md").read()
-    assert "A4: Antilles → **Antilles_L2**" in md and "--population_refinement" in md
+    assert "A4: Antilles → **Antilles_L2**" in md and "--refine_populations" in md
     pm = open(f"{out}_popmap.txt").read()
     assert "U1" not in pm and "A5\tAntilles_L2" in pm
 

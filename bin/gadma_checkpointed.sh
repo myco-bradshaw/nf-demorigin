@@ -17,7 +17,7 @@
 #
 # KEEP_FINISHED (true/false): when GADMA finishes, the result is kept in CHECKPOINT_DIR/finished
 # under the same fingerprint, and a later task with identical inputs reuses it instead of fitting
-# again. Nextflow re-runs a task whenever its script text changes (e.g. a different --max_cpus,
+# again. Nextflow re-runs a task whenever its script text changes (e.g. a different CPU limit,
 # which sets GADMA's process count, or an edit to this wrapper), and its cache is lost when the work
 # directory is cleaned; neither changes the fit, so neither should cost a refit.
 #

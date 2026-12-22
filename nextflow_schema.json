@@ -1,8 +1,8 @@
 {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
-    "$id": "https://example.org/demorigin/nextflow_schema.json",
-    "title": "demorigin pipeline parameters",
-    "description": "GADMA2 demographic modelling + geographic origin inference",
+    "$id": "https://raw.githubusercontent.com/myco-bradshaw/nf-demorigin/main/nextflow_schema.json",
+    "title": "myco-bradshaw/nf-demorigin pipeline parameters",
+    "description": "Demographic modelling with GADMA2 and inference of geographic origin and spread from a population VCF or from reads (GATK4)",
     "type": "object",
     "$defs": {
         "input_output_options": {
@@ -23,7 +23,8 @@
                     "pattern": "^\\S+\\.(csv|tsv)$",
                     "schema": "assets/schema_input.json",
                     "description": "Samplesheet (.csv or .tsv) to call variants from instead of --vcf: sample,population,fastq_1,fastq_2,bam,is_historical,year (one row per lane/library/BAM). Needs --reference.",
-                    "help_text": "Rows with the same sample are merged before duplicate marking. is_historical blank = year < --old_sample_year. The popmap (and, without --sample_years, the sample years) are built from it."
+                    "help_text": "Rows with the same sample are merged before duplicate marking. is_historical blank = year < --old_sample_year. The popmap (and, without --sample_years, the sample years) are built from it.",
+                    "mimetype": "text/csv"
                 },
                 "popmap": {
                     "type": "string",
@@ -53,11 +54,46 @@
                     "default": "results",
                     "format": "directory-path"
                 },
+                "refine_populations": {
+                    "type": "string",
+                    "default": "off",
+                    "description": "Population refinement for the models: off, auto, a previous run's results folder, or a samples table",
+                    "help_text": "The population models (GADMA, psi/TDOA, the diversity cline) assume each population is one randomly mating group. 'auto' splits regions holding several introduced lineages and leaves out populations too small to model, using this run's introductions and sample QC (needs the structure and introductions steps, so not with --pilot). A previous run's --outdir does the same from that run's files. A samples table (refined_samples.tsv) is used as it is. 'off' keeps the populations as given.",
+                    "fa_icon": "fas fa-object-ungroup"
+                },
+                "refine_split_evidence": {
+                    "type": "string",
+                    "default": "moderate",
+                    "enum": [
+                        "moderate",
+                        "strong"
+                    ],
+                    "description": "Split a region into lineages at this introductions evidence or stronger",
+                    "fa_icon": "fas fa-code-branch"
+                },
+                "refine_min_samples": {
+                    "type": "integer",
+                    "default": 3,
+                    "minimum": 1,
+                    "description": "Smallest population the models keep (relatives counted once with --remove_relatives)",
+                    "fa_icon": "fas fa-users"
+                },
+                "refine_drop_regions": {
+                    "type": "string",
+                    "description": "Comma-separated regions to leave out of the models",
+                    "fa_icon": "fas fa-minus-circle"
+                },
+                "refine_keep_regions": {
+                    "type": "string",
+                    "description": "Comma-separated regions never to split",
+                    "fa_icon": "fas fa-lock"
+                },
                 "population_refinement": {
                     "type": "string",
                     "format": "file-path",
                     "exists": true,
-                    "description": "Sample table from scripts/refine_populations.py (sample, original_population, new_population, action, reason). GADMA, psi/TDOA and the diversity cline use the refined populations (lineages split, small ones left out); QC, structure and introductions keep the original ones. The report lists every change."
+                    "description": "Older name of --refine_populations <samples table>",
+                    "hidden": true
                 }
             },
             "required": [
@@ -166,7 +202,7 @@
                 },
                 "engine": {
                     "type": "string",
-                    "description": "GADMA engine.",
+                    "description": "SFS engine GADMA fits the models with: moments (default) or dadi.",
                     "default": "moments",
                     "enum": [
                         "moments",
@@ -344,19 +380,13 @@
                     "description": "Plausible range of the mutation rate, 'lo,hi' (per site per generation). Dated split intervals are widened to cover it (times scale with 1/rate). Write small numbers in full or as 1.0e-8 in a params file."
                 },
                 "mutation_rate_default": {
-                    "type": [
-                        "number",
-                        "null"
-                    ],
+                    "type": "number",
                     "default": 2e-08,
                     "description": "Mutation rate per site per generation used when --mutation_rate is not given (Baranova et al. 2015, Schizophyllum commune parent-offspring sequencing). GADMA fits in generations with it; the report re-dates with the temporal-signal rate or the default range. Set to 0 for relative units.",
                     "minimum": 0
                 },
                 "mutation_rate_default_range": {
-                    "type": [
-                        "string",
-                        "null"
-                    ],
+                    "type": "string",
                     "default": "3.6e-9,4.1e-8",
                     "pattern": "^[0-9.eE+-]+,[0-9.eE+-]+$",
                     "description": "Range used with the default rate, 'lo,hi' per site per generation. Upper end: the 95% upper bound of Baranova et al. 2015. Lower end: the Marasmius oreades rate per year (7.25e-9 per site per year; Hiltunen et al. 2019) over a 0.5-year generation."
@@ -397,11 +427,7 @@
                     "description": "Years between the oldest and newest dated specimen needed to test for temporal signal."
                 },
                 "temporal_old_min_depth": {
-                    "type": [
-                        "number",
-                        "null"
-                    ],
-                    "default": null,
+                    "type": "number",
                     "minimum": 0,
                     "description": "Read depth (FORMAT/DP, else summed AD) below which genotypes of specimens collected before --old_sample_year are left out of the temporal-signal test. The test always checks whether derived share follows read depth; this floor tests whether a slope survives on well-covered genotypes."
                 },
@@ -473,7 +499,7 @@
                 },
                 "seed": {
                     "type": "integer",
-                    "description": "Random seed.",
+                    "description": "Random seed for every resampling and stochastic step (SFS and psi bootstraps, permutations, ADMIXTURE, TreeMix, simulations), so reruns give the same numbers.",
                     "default": 42
                 },
                 "origin_pops": {
@@ -500,12 +526,12 @@
             "properties": {
                 "skip_gadma": {
                     "type": "boolean",
-                    "description": "Skip GADMA.",
+                    "description": "Skip the GADMA demographic models (and the steps built on them: CIs, refits, museum bias, lineage dating).",
                     "default": false
                 },
                 "skip_origin": {
                     "type": "boolean",
-                    "description": "Skip psi/diversity origin inference.",
+                    "description": "Skip the origin inference (psi/TDOA and the diversity cline).",
                     "default": false
                 }
             }
@@ -538,24 +564,6 @@
                     ],
                     "hidden": true
                 },
-                "max_cpus": {
-                    "type": "integer",
-                    "description": "Max cpus per process.",
-                    "default": 16,
-                    "hidden": true
-                },
-                "max_memory": {
-                    "type": "string",
-                    "description": "Max memory per process.",
-                    "default": "64.GB",
-                    "hidden": true
-                },
-                "max_time": {
-                    "type": "string",
-                    "description": "Max time per process.",
-                    "default": "72.h",
-                    "hidden": true
-                },
                 "gadma_container": {
                     "type": "string",
                     "description": "Image for GADMA (build from containers/Dockerfile.gadma)."
@@ -573,6 +581,85 @@
                 "calling_container": {
                     "type": "string",
                     "description": "Image built from containers/Dockerfile.calling (GATK4, bwa-mem2, fastp, samtools, bamUtil, pysam)."
+                },
+                "help_full": {
+                    "type": "boolean",
+                    "description": "Display the full detailed help message."
+                },
+                "show_hidden": {
+                    "type": "boolean",
+                    "description": "Display hidden parameters in the help message (only works when --help or --help_full are provided)."
+                },
+                "version": {
+                    "type": "boolean",
+                    "description": "Display version and exit.",
+                    "fa_icon": "fas fa-question-circle",
+                    "hidden": true
+                },
+                "validate_params": {
+                    "type": "boolean",
+                    "description": "Boolean whether to validate parameters against the schema at runtime",
+                    "default": true,
+                    "fa_icon": "fas fa-check-square",
+                    "hidden": true
+                },
+                "monochrome_logs": {
+                    "type": "boolean",
+                    "description": "Do not use coloured log outputs.",
+                    "fa_icon": "fas fa-palette",
+                    "hidden": true
+                },
+                "email": {
+                    "type": "string",
+                    "description": "Email address for completion summary.",
+                    "fa_icon": "fas fa-envelope",
+                    "help_text": "Set this parameter to your e-mail address to get a summary e-mail with details of the run sent to you when the workflow exits. If set in your user config file (`~/.nextflow/config`) then you don't need to specify this on the command line for every run.",
+                    "pattern": "^([a-zA-Z0-9_\\-\\.]+)@([a-zA-Z0-9_\\-\\.]+)\\.([a-zA-Z]{2,5})$"
+                },
+                "email_on_fail": {
+                    "type": "string",
+                    "description": "Email address for completion summary, only when pipeline fails.",
+                    "fa_icon": "fas fa-exclamation-triangle",
+                    "pattern": "^([a-zA-Z0-9_\\-\\.]+)@([a-zA-Z0-9_\\-\\.]+)\\.([a-zA-Z]{2,5})$",
+                    "help_text": "An email address to send a summary email to when the pipeline is completed - ONLY sent if the pipeline does not exit successfully.",
+                    "hidden": true
+                },
+                "plaintext_email": {
+                    "type": "boolean",
+                    "description": "Send plain-text email instead of HTML.",
+                    "fa_icon": "fas fa-remove-format",
+                    "hidden": true
+                },
+                "multiqc_config": {
+                    "type": "string",
+                    "format": "file-path",
+                    "description": "Custom config file to supply to MultiQC.",
+                    "fa_icon": "fas fa-cog",
+                    "hidden": true
+                },
+                "multiqc_title": {
+                    "type": "string",
+                    "description": "MultiQC report title. Printed as page header, used for filename if not otherwise specified.",
+                    "fa_icon": "fas fa-file-signature"
+                },
+                "multiqc_logo": {
+                    "type": "string",
+                    "description": "Custom logo file to supply to MultiQC. File name must also be set in the MultiQC config file",
+                    "fa_icon": "fas fa-image",
+                    "hidden": true
+                },
+                "max_multiqc_email_size": {
+                    "type": "string",
+                    "description": "File size limit when attaching MultiQC reports to summary emails.",
+                    "pattern": "^\\d+(\\.\\d+)?\\.?\\s*(K|M|G|T)?B$",
+                    "default": "25.MB",
+                    "fa_icon": "fas fa-file-upload",
+                    "hidden": true
+                },
+                "multiqc_methods_description": {
+                    "type": "string",
+                    "description": "Custom MultiQC yaml file containing HTML including a methods description.",
+                    "fa_icon": "fas fa-cog"
                 }
             }
         },
@@ -706,26 +793,26 @@
                 "skip_clonality": {
                     "type": "boolean",
                     "default": false,
-                    "description": "Skip the multilocus linkage disequilibrium (r\u0304d) test per population."
+                    "description": "Skip the multilocus linkage disequilibrium (r̄d) test per population."
                 },
                 "clonality_max_missing": {
                     "type": "number",
                     "default": 0.2,
                     "minimum": 0,
                     "maximum": 1,
-                    "description": "Loci missing in more than this fraction of a population's samples are not used for r\u0304d."
+                    "description": "Loci missing in more than this fraction of a population's samples are not used for r̄d."
                 },
                 "clonality_permutations": {
                     "type": "integer",
                     "default": 199,
                     "minimum": 19,
-                    "description": "Permutations for the r\u0304d test (smallest p-value = 1/(n+1))."
+                    "description": "Permutations for the r̄d test (smallest p-value = 1/(n+1))."
                 },
                 "clonality_block_bp": {
                     "type": "integer",
                     "default": 100000,
                     "minimum": 1,
-                    "description": "Loci further apart than this on a contig, or on different contigs, count as unlinked for the between-block r\u0304d."
+                    "description": "Loci further apart than this on a contig, or on different contigs, count as unlinked for the between-block r̄d."
                 },
                 "ab_min_depth": {
                     "type": "integer",
@@ -874,7 +961,7 @@
                 "gadma_keep_finished": {
                     "type": "boolean",
                     "default": true,
-                    "description": "Keep each finished GADMA fit in the checkpoint directory, keyed by its inputs and GADMA version; a task re-run with identical inputs (e.g. after changing --max_cpus or cleaning the work directory) reuses it instead of fitting again."
+                    "description": "Keep each finished GADMA fit in the checkpoint directory, keyed by its inputs and GADMA version; a task re-run with identical inputs (e.g. after changing the CPU limit or cleaning the work directory) reuses it instead of fitting again."
                 },
                 "slurm_queues": {
                     "type": "string",
@@ -897,7 +984,7 @@
                 "cohort_name": {
                     "type": "string",
                     "default": "cohort",
-                    "description": "Name of the joint-genotyped VCF."
+                    "description": "File name (without extension) of the jointly genotyped VCF on the reads route."
                 },
                 "min_read_length": {
                     "type": "integer",
@@ -916,25 +1003,16 @@
                     "description": "Extra fastp options for every sequencing unit."
                 },
                 "damage_mask_bp": {
-                    "anyOf": [
-                        {
-                            "type": "integer",
-                            "minimum": 0
-                        },
-                        {
-                            "type": "string",
-                            "pattern": "^(auto|[0-9]+)$"
-                        }
-                    ],
-                    "default": "auto",
-                    "description": "Read-end bases masked (N, quality 0) before HaplotypeCaller. auto = each sample's own damage tail from its measured C\u2192T/G\u2192A profile (any sample, labelled historical or not); a number = that many bases for historical samples only; 0 = off.",
+                    "type": "integer",
+                    "minimum": 0,
+                    "description": "Read-end bases masked before calling: unset = each sample's measured damage tail (auto); a number = that many bases for historical samples (0 = off)",
                     "errorMessage": "--damage_mask_bp: 'auto' or a number of bases (0 = off)"
                 },
                 "damage_mask_threshold": {
                     "type": "number",
                     "default": 0.01,
                     "minimum": 0,
-                    "description": "auto mask: mask read positions whose excess C\u2192T (5\u2032) / G\u2192A (3\u2032) over the interior rate is at least this."
+                    "description": "auto mask: mask read positions whose excess C→T (5′) / G→A (3′) over the interior rate is at least this."
                 },
                 "damage_mask_max": {
                     "type": "integer",
@@ -1000,6 +1078,54 @@
                     "description": "MarkDuplicates OPTICAL_DUPLICATE_PIXEL_DISTANCE: 100 for unpatterned flowcells, 2500 for patterned ones (NovaSeq, HiSeq X/4000). It only decides whether a duplicate is counted as optical or PCR in the metrics (and the library-size estimate); every duplicate is flagged either way."
                 }
             }
+        },
+        "institutional_config_options": {
+            "title": "Institutional config options",
+            "type": "object",
+            "fa_icon": "fas fa-university",
+            "description": "Parameters used to describe centralised config profiles. These should not be edited.",
+            "help_text": "The centralised nf-core configuration profiles use a handful of pipeline parameters to describe themselves. This information is then printed to the Nextflow log when you run a pipeline. You should not need to change these values when you run a pipeline.",
+            "properties": {
+                "custom_config_version": {
+                    "type": "string",
+                    "description": "Git commit id for Institutional configs.",
+                    "default": "master",
+                    "hidden": true,
+                    "fa_icon": "fas fa-users-cog"
+                },
+                "custom_config_base": {
+                    "type": "string",
+                    "description": "Base directory for Institutional configs.",
+                    "default": "https://raw.githubusercontent.com/nf-core/configs/master",
+                    "hidden": true,
+                    "help_text": "If you're running offline, Nextflow will not be able to fetch the institutional config files from the internet. Set NXF_OFFLINE=true, or download the configs and point this parameter at their location.",
+                    "fa_icon": "fas fa-users-cog"
+                },
+                "config_profile_name": {
+                    "type": "string",
+                    "description": "Institutional config name.",
+                    "hidden": true,
+                    "fa_icon": "fas fa-users-cog"
+                },
+                "config_profile_description": {
+                    "type": "string",
+                    "description": "Institutional config description.",
+                    "hidden": true,
+                    "fa_icon": "fas fa-users-cog"
+                },
+                "config_profile_contact": {
+                    "type": "string",
+                    "description": "Institutional config contact information.",
+                    "hidden": true,
+                    "fa_icon": "fas fa-users-cog"
+                },
+                "config_profile_url": {
+                    "type": "string",
+                    "description": "Institutional config URL link.",
+                    "hidden": true,
+                    "fa_icon": "fas fa-users-cog"
+                }
+            }
         }
     },
     "allOf": [
@@ -1035,6 +1161,9 @@
         },
         {
             "$ref": "#/$defs/gadma_run_control"
+        },
+        {
+            "$ref": "#/$defs/institutional_config_options"
         }
     ]
 }

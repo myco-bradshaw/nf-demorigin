@@ -4,8 +4,8 @@ process GADMA {
     label 'process_long'
     label 'demorigin_gadma'
     // CPU count reaches the script through the environment, not the script text, so changing
-    // --max_cpus does not change the task hash (beforeScript is not hashed)
-    beforeScript { "export DEMORIGIN_CPUS=${task.cpus}" }
+    // the CPU limit does not change the task hash (beforeScript is not hashed)
+    beforeScript { "export DEMORIGIN_CPUS=${task.cpus}; if mkdir -p \"\$HOME/.demorigin_tmp\" 2>/dev/null; then DEMORIGIN_TMP=\$(mktemp -d \"\$HOME/.demorigin_tmp/XXXXXXXX\") && export TMPDIR=\"\$DEMORIGIN_TMP\"; fi" }
 
     conda "${moduleDir}/environment.yml"
 
@@ -153,7 +153,7 @@ process GADMA {
     "${task.process}":
     \$(py_versions.py python gadma moments dadi numpy scipy)
         gadma_patch: \$(gadma_patched.py --patch-id)
-    END_VERSIONS
+END_VERSIONS
     """
 
     stub:

@@ -5,8 +5,8 @@ process GADMA_CI {
     // inputs compared by content: a reused or re-run GADMA fit with identical models does not rerun the CIs
     cache 'deep'
     // CPU count reaches the script through the environment, not the script text, so changing
-    // --max_cpus does not change the task hash (beforeScript is not hashed)
-    beforeScript { "export DEMORIGIN_CPUS=${task.cpus}" }
+    // the CPU limit does not change the task hash (beforeScript is not hashed)
+    beforeScript { "export DEMORIGIN_CPUS=${task.cpus}; if mkdir -p \"\$HOME/.demorigin_tmp\" 2>/dev/null; then DEMORIGIN_TMP=\$(mktemp -d \"\$HOME/.demorigin_tmp/XXXXXXXX\") && export TMPDIR=\"\$DEMORIGIN_TMP\"; fi" }
 
     conda "${moduleDir}/environment.yml"
 
@@ -29,7 +29,7 @@ process GADMA_CI {
     "${task.process}":
         gadma_ci: \$(gadma_ci.py --version)
     \$(py_versions.py python moments demes numpy)
-    END_VERSIONS
+END_VERSIONS
     """
 
     stub:

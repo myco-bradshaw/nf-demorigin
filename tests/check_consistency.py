@@ -27,8 +27,8 @@ for d in schema.get("$defs", schema.get("definitions", {})).values():
     in_schema |= set(d.get("properties", {}))
 used = set()
 for f in glob.glob("**/*.nf", recursive=True) + glob.glob("conf/*.config") + ["nextflow.config"]:
-    used |= set(re.findall(r"params\.(\w+)\b(?!\s*\{)", open(f).read()))
-used -= {"findAll", "collect", "each"}          # Groovy map methods called on params
+    used |= set(re.findall(r"params\.(\w+)\b(?!\s*[\{\(])", open(f).read()))   # not params.method(...)
+used -= {"findAll", "collect", "each", "yaml", "json"}   # Groovy map methods; params.yaml / .json file names in messages
 for name, s in (("declared but not in schema", declared - in_schema), ("in schema but not declared", in_schema - declared),
                 ("used but not declared", used - declared)):
     if s:
@@ -46,6 +46,10 @@ for mod in sorted(glob.glob("modules/local/*/main.nf")):
         problems.append(f"{d}: no environment.yml")
     if "stub:" not in txt:
         problems.append(f"{d}: no stub block")
+    # the heredoc's end marker at column 0: bash's <<- strips tabs only, and Nextflow strips the script's indent
+    # only when every line keeps it (else versions.yml swallows an indented END_VERSIONS and is no YAML)
+    if re.search(r"^[ \t]+END_VERSIONS\s*$", txt, re.M):
+        problems.append(f"{d}: END_VERSIONS must start at column 0")
     if 'emit: versions' not in txt.replace(" ", "").replace("emit:versions", "emit: versions"):
         problems.append(f"{d}: does not emit versions")
 
@@ -63,6 +67,22 @@ try:
         problems.append("pyflakes:\n" + r.stdout.strip())
 except FileNotFoundError:
     pass
+
+# docs/parameters.md is generated from the schema: every schema parameter must be in it
+_pdoc = open("docs/parameters.md").read()
+_missing = [k for g in json.load(open("nextflow_schema.json"))["$defs"].values() for k in g["properties"]
+            if f"| `{k}` |" not in _pdoc]
+if _missing:
+    problems.append("docs/parameters.md is out of date (missing " + ", ".join(_missing[:5]) +
+                    "): run nf-core pipelines schema docs --output docs/parameters.md --force --format markdown .")
+
+# the prebuilt-image config must be generated from assets/containers.json (stale images are only reported)
+import subprocess  # noqa: E402
+r = subprocess.run([sys.executable, ".github/scripts/containers_config.py", "check"], capture_output=True, text=True)
+if r.returncode:
+    problems.append(r.stderr.strip() or r.stdout.strip())
+elif r.stdout.strip():
+    print("note:", r.stdout.strip())
 
 # module conda environments must match the container environment of their label (copies drift otherwise)
 ENV_OF_LABEL = {"demorigin_python": "containers/environment.yml",

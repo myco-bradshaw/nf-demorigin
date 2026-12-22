@@ -17,7 +17,7 @@ process REPORT {
     val  full_fits   // number of GADMA fits the full (non-pilot) run would make
     path lineage_files, stageAs: 'lineage/*'   // LINEAGE_DATING summaries and CIs, or []
     path map_data, stageAs: 'natural_earth'   // Natural Earth shapefiles (assets/natural_earth)
-    path refinement, stageAs: 'population_refinement_in.tsv'   // --population_refinement sample table, or []
+    path refinement, stageAs: 'population_refinement_in.tsv'   // population refinement samples table (--refine_populations), or []
     path temporal, stageAs: 'temporal_signal_in.json'          // TEMPORAL_SIGNAL result, or []
 
     output:
@@ -36,7 +36,10 @@ process REPORT {
     def ci   = ci_files ? '--ci-dir ci' : ''
     def lin  = lineage_files ? '--lineage-dir lineage' : ''
     def refi = refinement ? '--population-refinement population_refinement_in.tsv' : ''
-    def pilot = params.pilot ? "--pilot --pilot-full-fits ${full_fits} --max-cpus ${params.max_cpus}" : ''
+    // the full run's parallelism, for the pilot's projection: on one machine (local executor) its CPUs; on a
+    // cluster every fit is its own job (0: the report gives per-job wall time)
+    def run_cpus = task.executor == 'local' ? Runtime.runtime.availableProcessors() : 0
+    def pilot = params.pilot ? "--pilot --pilot-full-fits ${full_fits} --max-cpus ${run_cpus}" : ''
     // the rate GADMA used: --mutation_rate, else the default (published Agaricomycete estimate), with its range
     def mu_eff   = params.mutation_rate ?: params.mutation_rate_default
     def mu_range = params.mutation_rate_range ?: (params.mutation_rate ? null : params.mutation_rate_default_range)
@@ -61,7 +64,7 @@ process REPORT {
     "${task.process}":
         make_report: \$(make_report.py --version)
     \$(py_versions.py python numpy matplotlib cartopy)
-    END_VERSIONS
+END_VERSIONS
     """
 
     stub:

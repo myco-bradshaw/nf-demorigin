@@ -1,0 +1,198 @@
+{
+    "-profile test": {
+        "content": [
+            {
+                "ADMIXTURE": {
+                    "admixture": ""
+                },
+                "ADMIXTURE_GATHER": {
+                    "coreutils": "stub"
+                },
+                "ADMIXTURE_PREP": {
+                    "plink": "stub"
+                },
+                "BCFTOOLS_FILTER": {
+                    "bcftools": 1.2
+                },
+                "BCFTOOLS_STATS": {
+                    "bcftools": ""
+                },
+                "BUILD_SFS": {
+                    "demorigin_tools": "stub"
+                },
+                "CLONALITY": {
+                    "clonality": "stub"
+                },
+                "DIVERSITY_CLINE": {
+                    "demorigin_tools": "stub"
+                },
+                "GADMA": {
+                    "gadma": "stub"
+                },
+                "GADMA_CI": {
+                    "gadma_ci": "stub"
+                },
+                "GADMA_CI_REFIT": {
+                    "gadma_ci_refit": "stub"
+                },
+                "GADMA_SUMMARIZE": {
+                    "summarize_gadma": "stub"
+                },
+                "GENOTYPE_QC": {
+                    "genotype_qc": "stub"
+                },
+                "INTRODUCTIONS": {
+                    "introductions": "stub"
+                },
+                "MIXTURE_QC": {
+                    "genotype_qc": "stub"
+                },
+                "PSI_ORIGIN": {
+                    "demorigin_tools": "stub"
+                },
+                "REPORT": {
+                    "make_report": "stub"
+                },
+                "STRUCTURE_FSTATS": {
+                    "structure_stats": "stub"
+                },
+                "TREEMIX": {
+                    "treemix": "stub"
+                },
+                "VCF_SAMPLE_QC": {
+                    "vcf_sample_qc": "stub"
+                },
+                "VCF_SITE_FILTER": {
+                    "bcftools": "stub"
+                },
+                "Workflow": {
+                    "myco-bradshaw/nf-demorigin": "v1.26.0"
+                }
+            },
+            [
+                "clonality",
+                "clonality/clonality_rbard.tsv",
+                "clonality/clonality_summary.json",
+                "filtered_vcf",
+                "filtered_vcf/raw.filtered.bcftools_stats.txt",
+                "filtered_vcf/raw.filtered.filter_log.tsv",
+                "filtered_vcf/raw.filtered.thinned.vcf.gz",
+                "filtered_vcf/raw.filtered.vcf.gz",
+                "filtered_vcf/raw.filtered.vcf.gz.csi",
+                "gadma",
+                "gadma/P0-P2-P4",
+                "gadma/P0-P2-P4/P0-P2-P4__P0-P2-P4__st111.params",
+                "gadma/P0-P2-P4/P0-P2-P4__P0-P2-P4__st111_gadma",
+                "gadma/P0-P2-P4/P0-P2-P4__P0-P2-P4__st111_gadma/best_logLL_model_demes_code.py.yml",
+                "gadma/P0-P2-P4/P0-P2-P4__P2-P0-P4__st111.params",
+                "gadma/P0-P2-P4/P0-P2-P4__P2-P0-P4__st111_gadma",
+                "gadma/P0-P2-P4/P0-P2-P4__P2-P0-P4__st111_gadma/best_logLL_model_demes_code.py.yml",
+                "gadma/P0-P2-P4/P0-P2-P4__P4-P0-P2__st111.params",
+                "gadma/P0-P2-P4/P0-P2-P4__P4-P0-P2__st111_gadma",
+                "gadma/P0-P2-P4/P0-P2-P4__P4-P0-P2__st111_gadma/best_logLL_model_demes_code.py.yml",
+                "gadma/lineage_P0-P1",
+                "gadma/lineage_P0-P1/lineage_P0-P1__P0-P1__st12.params",
+                "gadma/lineage_P0-P1/lineage_P0-P1__P0-P1__st12_gadma",
+                "gadma/lineage_P0-P1/lineage_P0-P1__P0-P1__st12_gadma/best_logLL_model_demes_code.py.yml",
+                "gadma_ci",
+                "gadma_ci/P0-P2-P4",
+                "gadma_ci/P0-P2-P4/P0-P2-P4__P0-P2-P4__st111.ci.json",
+                "gadma_ci/P0-P2-P4/P0-P2-P4__P0-P2-P4__st111.ci.tsv",
+                "gadma_ci/P0-P2-P4/P0-P2-P4__P2-P0-P4__st111.ci.json",
+                "gadma_ci/P0-P2-P4/P0-P2-P4__P2-P0-P4__st111.ci.tsv",
+                "gadma_ci/P0-P2-P4/P0-P2-P4__P4-P0-P2__st111.ci.json",
+                "gadma_ci/P0-P2-P4/P0-P2-P4__P4-P0-P2__st111.ci.tsv",
+                "gadma_ci/lineage_P0-P1",
+                "gadma_ci/lineage_P0-P1/lineage_P0-P1__P0-P1__st12.ci.json",
+                "gadma_ci/lineage_P0-P1/lineage_P0-P1__P0-P1__st12.ci.tsv",
+                "gadma_ci_refit",
+                "gadma_ci_refit/P0-P2-P4.ci_refit.json",
+                "gadma_ci_refit/P0-P2-P4.ci_refit.tsv",
+                "gadma_summary",
+                "gadma_summary/P0-P2-P4",
+                "gadma_summary/P0-P2-P4/P0-P2-P4__P0-P2-P4__st111.summary.json",
+                "gadma_summary/P0-P2-P4/P0-P2-P4__P0-P2-P4__st111.summary.tubes.png",
+                "gadma_summary/P0-P2-P4/P0-P2-P4__P2-P0-P4__st111.summary.json",
+                "gadma_summary/P0-P2-P4/P0-P2-P4__P2-P0-P4__st111.summary.tubes.png",
+                "gadma_summary/P0-P2-P4/P0-P2-P4__P4-P0-P2__st111.summary.json",
+                "gadma_summary/P0-P2-P4/P0-P2-P4__P4-P0-P2__st111.summary.tubes.png",
+                "gadma_summary/lineage_P0-P1",
+                "gadma_summary/lineage_P0-P1/lineage_P0-P1__P0-P1__st12.summary.json",
+                "gadma_summary/lineage_P0-P1/lineage_P0-P1__P0-P1__st12.summary.tubes.png",
+                "genotype_qc",
+                "genotype_qc/genotype_qc_populations.tsv",
+                "genotype_qc/genotype_qc_samples.tsv",
+                "genotype_qc/genotype_qc_summary.json",
+                "genotype_qc/mixture_qc_samples.tsv",
+                "genotype_qc/mixture_qc_summary.json",
+                "multiqc",
+                "origin",
+                "origin/diversity_by_pop.tsv",
+                "origin/diversity_grid.tsv",
+                "origin/diversity_summary.json",
+                "origin/psi_bootstrap.tsv",
+                "origin/psi_grid.tsv",
+                "origin/psi_pairs.tsv",
+                "origin/psi_summary.json",
+                "pipeline_info",
+                "pipeline_info/demorigin_software_mqc_versions.yml",
+                "pipeline_info/software_methods.md",
+                "pipeline_info/software_versions.tsv",
+                "pipeline_info/software_versions.yml",
+                "report",
+                "report/demorigin_report.html",
+                "report/figures",
+                "report/figures/stub.png",
+                "report/stub_inputs.tsv",
+                "report/summary_verdicts.txt",
+                "report/topology_ranking.tsv",
+                "sfs",
+                "sfs/P0-P2-P4__P0-P2-P4.fs",
+                "sfs/P0-P2-P4__P0-P2-P4.json",
+                "sfs/P0-P2-P4__P0-P2-P4_bootstrap",
+                "sfs/P0-P2-P4__P2-P0-P4.fs",
+                "sfs/P0-P2-P4__P2-P0-P4.json",
+                "sfs/P0-P2-P4__P2-P0-P4_bootstrap",
+                "sfs/P0-P2-P4__P4-P0-P2.fs",
+                "sfs/P0-P2-P4__P4-P0-P2.json",
+                "sfs/P0-P2-P4__P4-P0-P2_bootstrap",
+                "sfs/lineage_P0-P1__P0-P1.fs",
+                "sfs/lineage_P0-P1__P0-P1.json",
+                "sfs/lineage_P0-P1__P0-P1_bootstrap",
+                "structure",
+                "structure/admixture",
+                "structure/admixture/cv_errors.tsv",
+                "structure/fstats_f3_admixture.tsv",
+                "structure/fstats_f4.tsv",
+                "structure/fstats_fstats_summary.json",
+                "structure/fstats_treemix.frq.gz",
+                "structure/introductions_clades.tsv",
+                "structure/introductions_lineage_popmap.txt",
+                "structure/introductions_lineage_sets.txt",
+                "structure/introductions_regions.tsv",
+                "structure/introductions_sample_sources.tsv",
+                "structure/introductions_summary.json",
+                "structure/introductions_tree.nwk",
+                "structure/treemix",
+                "structure/treemix/m0.llik",
+                "tables",
+                "tables/demorigin_results.xlsx",
+                "vcf_sample_qc",
+                "vcf_sample_qc/qc",
+                "vcf_sample_qc/qc/keep_samples.txt",
+                "vcf_sample_qc/qc/popmap.qc.txt",
+                "vcf_sample_qc/qc/qc_summary.json",
+                "vcf_site_filter",
+                "vcf_site_filter/raw.sitefilt.site_filter_summary.tsv",
+                "vcf_site_filter/raw.sitefilt.stats.txt",
+                "vcf_site_filter/raw.sitefilt.vcf.gz",
+                "vcf_site_filter/raw.sitefilt.vcf.gz.csi"
+            ]
+        ],
+        "meta": {
+            "nf-test": "0.9.3",
+            "nextflow": "25.10.4"
+        },
+        "timestamp": "2026-12-20T09:31:48.320494905"
+    }
+}

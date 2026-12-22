@@ -41,6 +41,10 @@ SEQ = "magma_r"
 
 
 # --------------------------------------------------------------------------- #
+
+# Leaflet tile template: its {s}/{z}/{x}/{y}/{r} are filled by Leaflet in the browser (kept out of f-strings)
+TILE_URL = "https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png"
+
 def read_tsv(path):
     if not path or not os.path.exists(path):
         return []
@@ -1518,16 +1522,19 @@ def pilot_summary(summaries, cis, full_fits, max_cpus):
             notes.append(f"{r['run_id']}: too few bootstrap spectra for this model's parameters — raise --n_bootstrap.")
         if r["runtime_hours"] and full_fits:
             cpus = r["cpus"] or 1
-            par = max(1, (max_cpus or cpus) // cpus)
+            par = max(1, max_cpus // cpus) if max_cpus else None   # None: a cluster, every fit its own job
             if r["repeats"] and cpus < r["repeats"]:
                 notes.append(f"{r['run_id']}: {r['repeats']} repeats ran on {cpus} CPUs, i.e. in "
                              f"{-(-r['repeats'] // cpus)} batches; give GADMA >= {r['repeats']} CPUs to run them at once.")
+            if par:
+                wall = (f"≈ {full_fits * r['runtime_hours'] / par:.1f} h wall time on this machine, {par} fit(s) at a "
+                        f"time ({max_cpus} CPUs)")
+            else:
+                wall = ("on a cluster every fit is its own job, so wall time approaches that of the slowest fit "
+                        f"(≈ {r['runtime_hours']:.1f} h here) when the queue runs them side by side")
             notes.append(f"Projected full run: {full_fits} fits × {r['runtime_hours']:.2f} h ≈ "
-                         f"{full_fits * r['runtime_hours'] * cpus:.0f} CPU-hours; ≈ "
-                         f"{full_fits * r['runtime_hours'] / par:.1f} h wall time with {par} fit(s) at a time "
-                         f"({max_cpus or cpus} CPUs). Other models (1,1,1, no-migration) are usually faster; "
-                         "other population sets differ with sample size. With -profile slurm every fit is its own "
-                         f"job, so wall time approaches that of the slowest fit (≈ {r['runtime_hours']:.1f} h here).")
+                         f"{full_fits * r['runtime_hours'] * cpus:.0f} CPU-hours; {wall}. Other models (1,1,1, "
+                         "no-migration) are usually faster; other population sets differ with sample size.")
     return rows, notes
 
 
@@ -1769,7 +1776,7 @@ def population_changes(path, qc):
         new_pops = {}
         for r in moved:
             new_pops.setdefault(r["new_population"], []).append(r["sample"])
-        notes.append(("Population refinement applied (--population_refinement): GADMA, ψ/TDOA and the diversity cline "
+        notes.append(("Population refinement applied (--refine_populations): GADMA, ψ/TDOA and the diversity cline "
                       f"use refined populations; {len(moved)} sample(s) were placed in new populations and {len(out)} "
                       "left out of these models. QC, structure and the introductions keep the original regions. "
                       + " ".join(f"{p} = {', '.join(ss)}." for p, ss in new_pops.items())
@@ -1785,7 +1792,7 @@ def population_changes(path, qc):
     body = "".join("<tr>" + "".join(f"<td>{esc(str(r.get(c, '')))}</td>" for c in cols) + "</tr>"
                    for r in sorted(rows, key=lambda r: (r.get("action") == "unchanged", r.get("new_population", ""))))
     h = ("<h2>Population changes in this run</h2><p class=\"sub\">Populations of the SFS models (GADMA, ψ/TDOA, "
-         "diversity cline) after --population_refinement; every sample stays in the QC, structure and introductions "
+         "diversity cline) after the population refinement (--refine_populations); every sample stays in the QC, structure and introductions "
          "under its original region. Also in population_refinement.tsv.</p>")
     if rows:
         h += ("<div class=\"card scroll\"><table><thead><tr>" + "".join(f"<th>{c}</th>" for c in cols)
@@ -2106,7 +2113,7 @@ Arrows: splits of the best GADMA topology per population set (ancestral demes pl
 const D={mapdata};
 try{{
 const map=L.map('map');
-L.tileLayer('https://{{s}}.basemaps.cartocdn.com/light_all/{{z}}/{{x}}/{{y}}{{r}}.png',{{attribution:'© OpenStreetMap, © CARTO',maxZoom:12}}).addTo(map);
+L.tileLayer('{TILE_URL}',{{attribution:'© OpenStreetMap, © CARTO',maxZoom:12}}).addTo(map);
 const b=[];
 if(D.grid.length){{const step=D.grid_step;const mx=Math.max(...D.grid.map(g=>g[2]));
 D.grid.forEach(g=>{{const a=1-(g[2]/mx);if(a<0.05)return;L.rectangle([[g[0]-step/2,g[1]-step/2],[g[0]+step/2,g[1]+step/2]],{{stroke:false,fillColor:'#c2410c',fillOpacity:0.55*a*a}}).addTo(map);}});}}
@@ -2139,7 +2146,8 @@ def main():
     ap.add_argument("--coords", required=True)
     ap.add_argument("--pilot", action="store_true", help="add the pilot-run summary")
     ap.add_argument("--pilot-full-fits", type=int, default=0, help="GADMA fits in the full run")
-    ap.add_argument("--max-cpus", type=int, default=0, help="CPUs available to the full run")
+    ap.add_argument("--max-cpus", type=int, default=0,
+                    help="CPUs of the machine running the full run (local executor); 0 = a cluster, one job per fit")
     ap.add_argument("--mutation-rate", type=float, default=None)
     ap.add_argument("--mutation-rate-range", default=None, help="lo,hi per site per generation")
     ap.add_argument("--mutation-rate-source", choices=["given", "default"], default="given",

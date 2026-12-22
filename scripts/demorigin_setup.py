@@ -6,14 +6,12 @@
   demorigin_setup.py --answers a.json -y   no questions: answers from a file (as saved by an earlier run)
 
 The run folder holds:
-  params.json         every pipeline parameter you chose (nextflow -params-file)
-  demorigin.config    executor (local or SLURM), resource caps, cache folders
-  run_demorigin.sh    the nextflow command (re-run it to resume after a failure)
-  submit_slurm.sh     the same as a SLURM head job (SLURM only)
-  test_setup.sh       a short run on the bundled test data with the same software settings
-  build_containers.sh image builds (docker / singularity / apptainer only)
+  params.yaml         every pipeline parameter you chose (nextflow -params-file params.yaml)
+  local.config        per-task CPU / memory / time ceilings (only when running on this machine, not SLURM)
   answers.json        your answers, for --answers next time
   samplesheet / popmap / coordinates, when made here from a metadata table (see make_samplesheet.py)
+and the setup prints the nextflow command (and the SLURM head job) to start the run. The software comes as
+prebuilt images (-profile singularity / apptainer / docker) or conda environments: nothing to build.
 
 Only the Python standard library is needed (Python >= 3.8).
 """
@@ -416,167 +414,86 @@ def validate(P, problems):
 
 # ---------------------------------------------------------------- writing
 
-def write_config(path, A, env, run_dir):
-    lines = [f"// written by demorigin_setup.py ({VERSION}); use with -c {os.path.basename(path)}", ""]
-    lines.append(f"workDir = '{A['work_dir']}'")
-    lines.append("")
-    if A["executor"] == "slurm" and A.get("slurm_scheme") == "tiered":
-        # a copy the user can edit: per-job CPUs / memory / time, retry tiers, ceilings
-        tiered = os.path.join(run_dir, "slurm_tiered.config")
-        if not os.path.exists(tiered):
-            shutil.copy(os.path.join(PIPELINE, "conf", "slurm_tiered.config"), tiered)
-        opts = A.get("slurm_options") or ""
-        lines += [f"includeConfig '{tiered}'", "",
-                  "// partitions (short, long, unlimited) and the hours each tier may run",
-                  f"params.slurm_queues = '{A['slurm_queues']}'",
-                  f"params.slurm_hours  = '{A['slurm_hours']}'", ""]
-        if opts:
-            lines += ["process {", f"    clusterOptions = '{opts}'", "}"]
-        lines += [f"executor.queueSize = {A.get('slurm_queue_size', 100)}"]
-    elif A["executor"] == "slurm":
-        opts = A.get("slurm_options") or ""
-        lines += ["process {", "    executor = 'slurm'"]
-        if A.get("slurm_queue"):
-            lines.append(f"    queue = '{A['slurm_queue']}'")
-        if opts:
-            lines.append(f"    clusterOptions = '{opts}'")
-        lines += ["}", "executor {", f"    queueSize = {A.get('slurm_queue_size', 50)}",
-                  "    submitRateLimit = '10/1min'", "    pollInterval = '1 min'", "}"]
-    else:
-        lines += ["executor {", "    name = 'local'", f"    cpus = {A['max_cpus']}",
-                  f"    memory = '{A['max_memory']}'", "}"]
-    lines.append("")
-    prof = A["profile"]
-    cache = os.path.join(run_dir, "cache")
-    if prof in ("conda", "mamba"):
-        lines.append(f"conda.cacheDir = '{os.path.join(cache, 'conda')}'")
-        lines.append("conda.createTimeout = '2 h'")
-    if prof in ("singularity", "apptainer"):
-        lines.append(f"{prof}.cacheDir = '{os.path.join(cache, prof)}'")
-    lines.append("")
+def yaml_value(v):
+    """A scalar for params.yaml: numbers and true/false as they are, text quoted (JSON strings are YAML)."""
+    if isinstance(v, bool):
+        return "true" if v else "false"
+    if isinstance(v, (int, float)):
+        return repr(v)
+    return json.dumps(str(v))
+
+
+def write_params(path, P):
+    lines = [f"# demorigin {VERSION}: written by demorigin_setup.py. Use with -params-file; edit freely.", ""]
+    lines += [f"{k}: {yaml_value(v)}" for k, v in P.items() if v not in (None, "")]
     with open(path, "w") as fh:
-        fh.write("\n".join(lines))
+        fh.write("\n".join(lines) + "\n")
 
 
-def existing_image(folder, name):
-    """Newest demorigin-<name>-<version>.sif already in folder (images often outlive a pipeline update)."""
-    def key(f):
-        v = f[len(f"demorigin-{name}-"):-len(".sif")]
-        return [int(x) if x.isdigit() else 0 for x in v.split(".")]
-    try:
-        found = [f for f in os.listdir(folder)
-                 if re.fullmatch(rf"demorigin-{re.escape(name)}-[0-9][0-9.]*\.sif", f)]
-    except OSError:
-        return None
-    return os.path.join(folder, max(found, key=key)) if found else None
-
-
-def write_script(path, body):
+def write_local_config(path, A):
     with open(path, "w") as fh:
-        fh.write(body)
-    os.chmod(path, 0o755)
+        fh.write(f"// demorigin {VERSION}: the most any one task may use on this machine (use with -c)\n"
+                 f"process {{\n    resourceLimits = [ cpus: {int(A['max_cpus'])}, memory: {groovy_unit(A['max_memory'])}, "
+                 f"time: {groovy_unit(A.get('max_time') or '72.h')} ]\n}}\n")
 
 
-def nf_command(profile, params_file, config, extra=""):
-    return (f"nextflow run {shlex.quote(PIPELINE)} \\\n    -profile {profile} \\\n"
-            f"    -params-file {shlex.quote(params_file)} \\\n    -c {shlex.quote(config)} \\\n"
-            f"    -resume{(' ' + extra) if extra else ''}")
-
-
-def write_outputs(run_dir, P, A, env):
-    os.makedirs(run_dir, exist_ok=True)
-    params = {k: v for k, v in P.items() if v not in (None, "")}
-    pf = os.path.join(run_dir, "params.json")
-    with open(pf, "w") as fh:
-        json.dump(params, fh, indent=2)
-    cfg = os.path.join(run_dir, "demorigin.config")
-    write_config(cfg, A, env, run_dir)
-    prof = A["profile"]
-    # Nextflow >= 26.04 reads command-line values as text with its new parser (--max_cpus 4 -> "4"); the
-    # previous parser keeps numbers and true/false, so options passed to these scripts still work
-    nf_env = "export NXF_OPTS='-Xms1g -Xmx4g'\nexport NXF_SYNTAX_PARSER=v1\n"
-    if A.get("java_home"):
-        nf_env += f"export JAVA_HOME={shlex.quote(A['java_home'])}\n"
-    write_script(os.path.join(run_dir, "run_demorigin.sh"), f"""#!/usr/bin/env bash
-# demorigin {VERSION}: re-run this script to resume after a failure or after changing params.json.
-# Extra options are passed to the pipeline, e.g. a pilot first:  bash run_demorigin.sh --pilot --outdir pilot
-set -euo pipefail
-cd "$(dirname "$0")"
-{nf_env}{nf_command(prof, pf, cfg)} \\
-    "$@" 2>&1 | tee -a demorigin_run.log
-""")
+def profiles_of(A):
+    """-profile: the software (images or conda) plus, on SLURM, the scheduler settings."""
+    prof = [A["profile"]]
     if A["executor"] == "slurm":
-        acct = A.get("slurm_options") or ""
-        tiered = A.get("slurm_scheme") == "tiered"
-        # tiered scheme: the head job sits on the unlimited partition, as slurm_tiered.config assumes
-        head_queue = A["slurm_queues"].split(",")[2].strip() if tiered else A.get("slurm_queue")
-        write_script(os.path.join(run_dir, "submit_slurm.sh"), f"""#!/usr/bin/env bash
-# head job: Nextflow itself needs little (1 CPU, 4-8 GB) but must outlive every task it submits
-#SBATCH --job-name=demorigin
-#SBATCH --cpus-per-task={2 if tiered else 1}
-#SBATCH --mem=8G
-#SBATCH --time={A.get('head_job_time', '7-00:00:00')}
-#SBATCH --output=demorigin_head_%j.log
-{('#SBATCH --partition=' + head_queue) if head_queue else ''}
-{chr(10).join('#SBATCH ' + o for o in shlex.split(acct))}
-# extra options reach the pipeline:  sbatch submit_slurm.sh --pilot --outdir pilot
-set -euo pipefail
-cd "{run_dir}"
-bash run_demorigin.sh "$@"
-""")
-    test_out = os.path.join(run_dir, "test_results")
-    test_cfg = f"--max_cpus {min(A['max_cpus'], 4)} --max_memory '{min_mem(A['max_memory'], 6)}'"
-    write_script(os.path.join(run_dir, "test_setup.sh"), f"""#!/usr/bin/env bash
-# a short run on the bundled simulated data with your software settings (about 30-60 min on 4 CPUs)
-set -euo pipefail
-cd "$(dirname "$0")"
-{nf_env}nextflow run {shlex.quote(PIPELINE)} -profile test,{prof} -c {shlex.quote(cfg)} \\
-    {container_flags(P)}{test_cfg} --outdir {shlex.quote(test_out)} -resume
-echo "test finished: open {test_out}/report/demorigin_report.html"
-""")
-    if prof in ("docker", "singularity", "apptainer"):
-        write_build_script(os.path.join(run_dir, "build_containers.sh"), prof, P, run_dir)
+        prof.append({"tiered": "slurm_tiered", "clark": "clark"}.get(A.get("slurm_scheme"), "slurm"))
+    return ",".join(prof)
+
+
+def commands(run_dir, P, A):
+    """The command that starts (and, re-run, resumes) the run, and its SLURM head job."""
+    pf = os.path.join(run_dir, "params.yaml")
+    cfg = f" -c {shlex.quote(os.path.join(run_dir, 'local.config'))}" if A["executor"] != "slurm" else ""
+    # images / environments are kept in one cache folder, shared by every run (downloaded or built once)
+    cache_var = {"singularity": "NXF_SINGULARITY_CACHEDIR", "apptainer": "NXF_APPTAINER_CACHEDIR",
+                 "conda": "NXF_CONDA_CACHEDIR", "mamba": "NXF_CONDA_CACHEDIR"}.get(A["profile"])
+    cache = ""
+    if cache_var:
+        A["cache_dir"] = A.get("cache_dir") or os.path.join(os.path.expanduser("~"), ".cache", "demorigin", A["profile"])
+        cache = f"{cache_var}={shlex.quote(A['cache_dir'])} "
+    cmd = (f"{cache}nextflow run {shlex.quote(PIPELINE)} -profile {profiles_of(A)} -params-file {shlex.quote(pf)}{cfg} "
+           f"-w {shlex.quote(A['work_dir'])} -resume")
+    head = None
+    if A["executor"] == "slurm":
+        tiered = A.get("slurm_scheme") in ("tiered", "clark")
+        # Nextflow itself needs little (1-2 CPUs, 8 GB) but must outlive every task it submits
+        queue = str(P.get("slurm_queues") or "").split(",")[2].strip() if tiered and P.get("slurm_queues") \
+            else (P.get("slurm_queue") or "")
+        opts = " ".join(filter(None, [f"-p {queue}" if queue else "", f"-t {A.get('head_job_time', '7-00:00:00')}",
+                                      "-c 2 --mem 8G -J demorigin -o demorigin_head_%j.log",
+                                      P.get("slurm_options") or ""]))
+        head = f"cd {shlex.quote(run_dir)} && sbatch {opts} --wrap {shlex.quote(cmd)}"
+    return cmd, head
+
+
+def write_outputs(run_dir, P, A):
+    os.makedirs(run_dir, exist_ok=True)
+    pf = os.path.join(run_dir, "params.yaml")
+    write_params(pf, P)
+    if A["executor"] != "slurm":
+        write_local_config(os.path.join(run_dir, "local.config"), A)
     with open(os.path.join(run_dir, "answers.json"), "w") as fh:
         json.dump(A, fh, indent=2, default=str)
-    return pf, cfg
+    return pf
 
 
-def min_mem(mem, cap_gb):
-    m = re.match(r"([\d.]+)\s*\.?\s*(GB|MB|TB)", str(mem), re.I)
+def groovy_unit(v):
+    """'64.GB', '64 GB', '64GB', '3.d' -> the Nextflow literal 64.GB / 3.d for a config file."""
+    m = re.fullmatch(r"\s*(\d+(?:\.\d+)?)\s*\.?\s*([A-Za-z]+)\s*", str(v))
     if not m:
-        return f"{cap_gb}.GB"
-    gb = float(m.group(1)) * {"MB": 1 / 1024, "GB": 1, "TB": 1024}[m.group(2).upper()]
-    return f"{int(min(gb, cap_gb))}.GB"
-
-
-def container_flags(P):
-    return "".join(f"--{k} {shlex.quote(P[k])} " for k in ("python_container", "gadma_container", "tools_container",
-                                                            "calling_container") if P.get(k))
-
-
-IMAGES = [("python", "Dockerfile"), ("gadma", "Dockerfile.gadma"), ("tools", "Dockerfile.tools"),
-          ("calling", "Dockerfile.calling")]
-
-
-def write_build_script(path, prof, P, run_dir):
-    lines = ["#!/usr/bin/env bash", "# builds the pipeline's images (once; about 20-40 min)", "set -euo pipefail",
-             f"cd {shlex.quote(os.path.join(PIPELINE, 'containers'))}"]
-    names = []
-    for name, df in IMAGES:
-        if name == "calling" and not P.get("input"):
-            continue
-        tag = f"demorigin-{name}:{VERSION}"
-        if prof == "docker":
-            lines.append(f"docker build -f {df} -t {tag} .")
-        else:
-            names.append(name)
-    if prof != "docker":
-        # Singularity / Apptainer: built from the definition files in containers/, no Docker involved
-        lines = lines[:3] + ["# No Docker needed. If the build is refused on the login node, see the notes at the top of",
-                             "# containers/build_singularity.sh (compute node, --fakeroot, or -profile conda).",
-                             f"bash {shlex.quote(os.path.join(PIPELINE, 'containers', 'build_singularity.sh'))} "
-                             f"{shlex.quote(os.path.join(run_dir, 'images'))} {' '.join(names)}"]
-    write_script(path, "\n".join(lines) + "\n")
+        raise ValueError(f"not a size or duration: {v!r}")
+    num, unit = m.groups()
+    unit = unit.upper() if unit.lower() in ("gb", "mb", "tb", "kb") else unit.lower()
+    smaller = {"TB": ("GB", 1024), "GB": ("MB", 1024), "MB": ("KB", 1024), "d": ("h", 24), "h": ("m", 60)}
+    while float(num) != int(float(num)) and unit in smaller:      # 1.5.TB is no literal: 1536.GB
+        unit, f = smaller[unit]
+        num = str(float(num) * f)
+    return f"{int(float(num))}.{unit}"
 
 
 # ---------------------------------------------------------------- main flow
@@ -587,7 +504,7 @@ def main():
     ap.add_argument("--answers", help="JSON answers (as written to answers.json by an earlier run)")
     ap.add_argument("-y", "--yes", action="store_true", help="no questions: use the answers file and defaults")
     ap.add_argument("--check", action="store_true", help="only check the software and resources")
-    ap.add_argument("--run-test", action="store_true", help="run test_setup.sh at the end")
+    ap.add_argument("--run-test", action="store_true", help="run the bundled test data with these settings at the end")
     a = ap.parse_args()
 
     run_dir = os.path.abspath(a.run_dir)
@@ -726,10 +643,10 @@ def main():
                              ("docker", eng.get("docker")), ("wave", eng.get("docker"))) if ok]
     choices = ["mamba", "conda", "docker", "singularity", "apptainer", "wave"]
     prof = ask.ask("profile", "how to provide the software", avail[0] if avail else "conda", choices=choices,
-                   help="singularity/apptainer: images built from containers/*.def by build_containers.sh (no Docker "
-                        "needed; the usual choice on a cluster). mamba/conda: environments built from the module "
-                        "recipes, no images. docker: images from the Dockerfiles. wave: images built on the fly "
-                        f"(needs Docker and internet). Found here: {', '.join(avail) or 'none'}.")
+                   help="singularity/apptainer: prebuilt images, pulled on first use (no Docker needed; the usual "
+                        "choice on a cluster). mamba/conda: environments built from the module recipes. docker: the "
+                        "same prebuilt images. wave: images built on the fly (needs Docker and internet). "
+                        f"Found here: {', '.join(avail) or 'none'}.")
     # singularity and apptainer are interchangeable for the images: use the one this machine has
     other = {"singularity": "apptainer", "apptainer": "singularity"}.get(prof)
     if other and prof not in avail and other in avail:
@@ -738,19 +655,6 @@ def main():
     A["profile"] = prof
     if prof not in avail:
         print(f"  note: {prof} was not found on this machine; install it before running")
-    if prof in ("docker", "singularity", "apptainer"):
-        for name, _ in IMAGES:
-            if name == "calling" and route != "reads":
-                continue
-            default = (f"demorigin-{name}:{VERSION}" if prof == "docker"
-                       else os.path.join(run_dir, "images", f"demorigin-{name}-{VERSION}.sif"))
-            if prof != "docker" and not os.path.exists(default):
-                older = existing_image(os.path.join(run_dir, "images"), name)
-                if older:
-                    print(f"  note: using the {name} image already built ({os.path.basename(older)}); "
-                          f"rebuild only if CHANGELOG.md says the containers changed")
-                    default = older
-            P[f"{name}_container"] = ask.ask(f"{name}_container", f"{name} image", default)
 
     print("\n--- compute")
     ex = ask.ask("executor", "where tasks run", "slurm" if env["slurm"] else "local", choices=["local", "slurm"])
@@ -775,19 +679,21 @@ def main():
                 if kind == "int" and not all(x.isdigit() and int(x) > 0 for x in xs):
                     return "three whole numbers of hours"
                 return None
-            A["slurm_queues"] = ask.ask("slurm_queues", "partitions short,long,unlimited",
+            P["slurm_queues"] = A["slurm_queues"] = ask.ask("slurm_queues", "partitions short,long,unlimited",
                                         ",".join(CLARK_PARTITIONS), check=lambda v: three(v, "str"))
-            A["slurm_hours"] = ask.ask("slurm_hours", "hours each may run, just under its limit (short,long,"
+            P["slurm_hours"] = A["slurm_hours"] = ask.ask("slurm_hours", "hours each may run, just under its limit (short,long,"
                                        "unlimited; 1440 = 60 days)", "23,143,1440",
                                        check=lambda v: three(v, "int"))
             missing = [q for q in str(A["slurm_queues"]).split(",") if parts and q.strip() not in parts]
             if missing:
                 print(f"  note: not among this cluster's partitions: {', '.join(missing)}")
         if scheme == "single":
-            A["slurm_queue"] = ask.ask("slurm_queue", "SLURM partition (blank: the default)", "")
-        A["slurm_options"] = ask.ask("slurm_options", "extra sbatch options, e.g. --account=mylab (blank: none)", "")
-        A["slurm_queue_size"] = ask.ask("slurm_queue_size", "max jobs queued at once",
+            P["slurm_queue"] = A["slurm_queue"] = ask.ask("slurm_queue", "SLURM partition (blank: the default)", "")
+        P["slurm_options"] = A["slurm_options"] = ask.ask("slurm_options", "extra sbatch options, e.g. --account=mylab (blank: none)", "")
+        P["slurm_queue_size"] = A["slurm_queue_size"] = ask.ask("slurm_queue_size", "max jobs queued at once",
                                         100 if scheme == "tiered" else 50, kind="int", check=positive)
+        if scheme == "tiered" and str(P.get("slurm_queues")) == ",".join(CLARK_PARTITIONS):
+            A["slurm_scheme"] = "clark"     # -profile clark: the same tiered settings
         A["head_job_time"] = ask.ask("head_job_time", "time limit of the Nextflow head job",
                                      "90-00:00:00" if scheme == "tiered" else "7-00:00:00")
         cpus_d, mem_d, time_d = 16, "64.GB", "72.h"
@@ -796,17 +702,15 @@ def main():
         mem = env.get("memory_gb") or 8
         mem_d = f"{max(2, int(mem * 0.9 - 1))}.GB"
         time_d = "72.h"
-    if scheme == "tiered":
-        # slurm_tiered.config sets each job's resources and the per-task ceilings; values in
-        # params.json would override its ceilings, so none are written there
-        A["max_cpus"], A["max_memory"] = 62, "1000.GB"
-        print("  resources: set per job in slurm_tiered.config (edit that file to change them)")
+    if ex == "slurm":
+        # the SLURM profiles set each job's resources and the per-task ceilings (resourceLimits)
+        print("  resources: set per job by the SLURM profile (conf/slurm_tiered.config / base.config); to change "
+              "them, add a -c config with process.resourceLimits")
     else:
-        A["max_cpus"] = P["max_cpus"] = ask.ask("max_cpus", "most CPUs one task may use", cpus_d, kind="int",
-                                                check=positive)
-        A["max_memory"] = P["max_memory"] = ask.ask("max_memory", "most memory one task may use", mem_d,
-                                                    check=memory_check)
-        P["max_time"] = ask.ask("max_time", "longest one task may run", time_d, check=time_check)
+        # per-task ceilings: written to local.config as process.resourceLimits (not params)
+        A["max_cpus"] = ask.ask("max_cpus", "most CPUs one task may use", cpus_d, kind="int", check=positive)
+        A["max_memory"] = ask.ask("max_memory", "most memory one task may use", mem_d, check=memory_check)
+        A["max_time"] = ask.ask("max_time", "longest one task may run", time_d, check=time_check)
     P["outdir"] = ask.ask("outdir", "results folder", os.path.join(run_dir, "results"), kind="str")
     P["outdir"] = os.path.abspath(os.path.expanduser(P["outdir"]))
     A["work_dir"] = os.path.abspath(os.path.expanduser(
@@ -819,7 +723,8 @@ def main():
     ok = prob.report()
     if ok:
         print("  inputs look consistent")
-    pf, cfg = write_outputs(run_dir, P, A, env)
+    cmd, head = commands(run_dir, P, A)
+    pf = write_outputs(run_dir, P, A)
     print(f"\nwrote {run_dir}/")
     for f in sorted(os.listdir(run_dir)):
         if os.path.isfile(os.path.join(run_dir, f)):
@@ -829,17 +734,21 @@ def main():
     if not env["ready"]:
         print(f"  {step}. install Java {MIN_JAVA}+ and Nextflow (see the hints above)")
         step += 1
-    if prof in ("docker", "singularity", "apptainer"):
-        print(f"  {step}. bash {run_dir}/build_containers.sh")
-        step += 1
-    print(f"  {step}. bash {run_dir}/test_setup.sh        (optional: a short run on the test data)")
-    print(f"  {step + 1}. " + (f"sbatch {run_dir}/submit_slurm.sh" if ex == "slurm" else f"bash {run_dir}/run_demorigin.sh"))
-    print(f"\nChange any option in {pf} (all options: nextflow run {PIPELINE} --help, or README.md) and run again; "
-          "-resume reuses finished steps.")
+    test_cmd = (f"nextflow run {shlex.quote(PIPELINE)} -profile test,{A['profile']} "
+                f"--outdir {shlex.quote(os.path.join(run_dir, 'test_results'))}")
+    print(f"  {step}. optional, a short run on the bundled test data (30-60 min on 4 CPUs):\n       {test_cmd}")
+    print(f"  {step + 1}. start the run (run the same command again to resume after a failure or a change):")
+    print(f"       {head if head else cmd}")
+    if head:
+        print("     (that submits Nextflow itself as a long SLURM job; it submits every task as its own job)")
+    print(f"\nChange any option in {pf} (all options: nextflow run {PIPELINE} --help --help_full, or docs/usage.md); "
+          "-resume reuses finished steps.\nA first pilot: copy params.yaml to pilot.yaml, add 'pilot: true' and a pilot outdir, and run the "
+          "command with -params-file pilot.yaml (options in a params file keep their type; on Nextflow 26.04 "
+          "--pilot on the command line arrives as text and the pipeline stops).")
     if not ok:
         print("\nthere were errors in the inputs (above): fix them before running")
     if a.run_test:
-        rc = subprocess.call(["bash", os.path.join(run_dir, "test_setup.sh")])
+        rc = subprocess.call(test_cmd, shell=True, cwd=run_dir)
         sys.exit(rc)
     sys.exit(0 if ok else 1)
 

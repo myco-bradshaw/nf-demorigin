@@ -1,0 +1,624 @@
+# demorigin: Usage
+
+> Every parameter, with its type and default, is listed in [parameters.md](parameters.md) (generated from `nextflow_schema.json`; `nextflow run myco-bradshaw/nf-demorigin --help --help_full` prints the same). This page explains the ones that need it.
+
+How to prepare the inputs, run the pipeline and choose its options. What each output means is in [output.md](output.md); how each analysis works, in [methods.md](methods.md). Sections refer to each other by name in *italics*; they may be in any of the three documents.
+
+## Contents
+
+- [Adapting to your data](#adapting-to-your-data)
+- [Quick start](#quick-start)
+- [Inputs](#inputs)
+- [Key parameters](#key-parameters)
+- [Starting from reads: GATK4 variant calling (`--input`)](#starting-from-reads-gatk4-variant-calling---input)
+- [VCF QC (runs by default)](#vcf-qc-runs-by-default)
+- [Polarising with an outgroup genome (no recalling)](#polarising-with-an-outgroup-genome-no-recalling)
+- [Designs with long-distance (e.g. human-mediated) dispersal](#designs-with-long-distance-eg-human-mediated-dispersal)
+- [Running with containers](#running-with-containers)
+- [Pilot run (do this before the full runs)](#pilot-run-do-this-before-the-full-runs)
+- [Long runs: checkpoints, retries and the cluster](#long-runs-checkpoints-retries-and-the-cluster)
+- [Refining the populations (`--refine_populations`)](#refining-the-populations---refine_populations)
+- [Power study: can your data answer the question?](#power-study-can-your-data-answer-the-question)
+- [Testing](#testing)
+
+## Adapting to your data
+
+Nothing in the pipeline is tied to one organism or study. What you supply:
+
+| You supply | How | Notes |
+|---|---|---|
+| Genotypes | `--vcf` (any caller) or `--input` reads/BAMs + `--reference` | haploid, diploid, or haploid samples among diploid ones (`--sample_ploidy`) |
+| Which sample is in which population | `--popmap` (VCF route) or the samplesheet's `population` column | any population names |
+| **Which populations to analyse** | `--populations 'A,B,C'`, a file of names, or a populations table | default: all; the outgroup is always kept |
+| Samples to leave out | `--exclude_samples 'S1,S2'` or a file | e.g. a failed library, without editing the popmap |
+| Where each population is | `--pop_coords` or the populations table | population centroids, decimal degrees |
+| An outgroup (optional) | `--outgroup_pop`, or `--outgroup_genomes` | polarises alleles; without one the spectra are folded |
+| Where the origin may be | `--origin_pops` or the table's `origin` column | e.g. the native range; default all |
+| Dating (optional) | `--mutation_rate`, `--generation_time`, ranges | `--dating_threshold_year` compares each split with a year that matters to your question (none by default) |
+| Your cluster (optional) | `-c conf/slurm_tiered.config` with `--slurm_queues`, `--slurm_hours` | or `-profile slurm` with one partition |
+
+The quickest start is `python3 scripts/demorigin_setup.py`, which lists the populations it finds in your data and asks which to use; or copy **`assets/params_template.yml`**, fill it in, and run with `-params-file`.
+
+**Choosing populations at run time.** The same data can be analysed for different questions without editing any input file:
+
+```bash
+nextflow run demorigin -profile singularity -params-file my_params.yml --populations 'Asia,Oceania,Americas'
+nextflow run demorigin -profile singularity -params-file my_params.yml --populations focal_pops.txt --outdir results_focal
+```
+
+- Unselected samples drop out before QC; on the reads route they are not even mapped. Population names are checked against the data, and an unknown name stops the run with the list of names present.
+- At least two ingroup populations must remain. `--pop_sets`, `--origin_pops` and `--sample_coords` should name only selected populations.
+- The log lists the populations analysed and those left out.
+
+**A populations table** (`assets/populations_template.csv`) keeps everything about the populations in one file and replaces `--pop_coords`:
+
+```
+population,include,latitude,longitude,role,origin
+PopA,yes,13.75,100.50,ingroup,yes
+PopB,yes,-27.47,153.03,ingroup,yes
+PopC,yes,18.47,-66.11,ingroup,no
+PopD,no,40.71,-74.01,ingroup,no
+OUTGROUP,yes,,,outgroup,no
+```
+
+- `include`: `no` leaves a population out (blank = yes). Only `population` is required; column names are case-insensitive (`pop`, `lat`, `lon` also work).
+- `role` and `origin` are checked against `--outgroup_pop` and `--origin_pops`: give those too (the error message names the exact values), so the table and the run settings cannot disagree.
+- Run with `--populations populations.csv --pop_coords false`, or set `pop_coords: null` in the params file.
+
+## Quick start
+
+### Guided setup (recommended for a first run)
+
+```bash
+python3 scripts/demorigin_setup.py            # checks the software, asks about your data, writes ./demorigin_run/params.yaml
+# then run the command it prints, e.g. on a SLURM cluster:
+sbatch -p bio -t 90-00:00:00 -c 2 --mem 8G -J demorigin --wrap \
+    'nextflow run myco-bradshaw/nf-demorigin -profile singularity,clark -params-file demorigin_run/params.yaml -resume'
+```
+
+The setup script needs only Python 3.8+. It:
+1. **Checks the machine:** Java 17+, Nextflow, conda/mamba, Docker, Singularity/Apptainer, SLURM, CPUs, memory and free disk, with an install hint for anything missing (`--check` does only this).
+2. **Asks about the run:** VCF or reads; the metadata table (it builds the samplesheet or popmap and the coordinates from it, see below); outgroup; ploidy; population sets; mutation rate, generation time and callable length; which populations to analyse and any samples to leave out; software profile; local or SLURM (one partition, or three tiered partitions you name); output and work folders. Defaults are shown in brackets.
+3. **Checks the inputs against each other:** every ingroup population has coordinates; the outgroup and `--pop_sets` names exist; the samplesheet passes the pipeline's own rules; popmap names are in the VCF.
+4. **Writes a run folder:** `params.yaml` (every choice; edit it and run again), `answers.json` (replays the setup without questions: `--answers answers.json -y`), the samplesheet or popmap and coordinates it made, and, when running on this machine rather than SLURM, `local.config` with the per-task CPU, memory and time ceilings.
+5. **Prints the commands:** a short test run on the bundled data, and the run itself: `nextflow run … -profile <software>[,clark | slurm_tiered | slurm] -params-file params.yaml -resume`, on SLURM wrapped in an `sbatch` head job. Run the same command again to resume. The images (or conda environments) go to one cache folder shared by every run (`~/.cache/demorigin/<profile>`, through `NXF_SINGULARITY_CACHEDIR` and the like), so they download once.
+
+There is nothing to build: the software comes as prebuilt images (see *Running with containers*). Run folders made by setup scripts before 1.26 (`run_demorigin.sh`, `demorigin.config`, `build_containers.sh`) still work with the version they were made for; for this one, rerun the setup with `--answers answers.json`.
+
+### Building the samplesheet or popmap from a metadata table
+
+`scripts/make_samplesheet.py` turns one spreadsheet row per specimen (sample, population, and optionally year or collection date, is_historical, latitude, longitude, library) into the pipeline's inputs. Column names are matched loosely (`Specimen ID`, `Pop`, `Collection date`, `Lat`…); name others with `--sample-col`, `--pop-col` or `--year-col`.
+
+```bash
+# reads route: find FASTQ/BAM/CRAM/GVCF files and write the samplesheet (.tsv or .csv)
+python3 scripts/make_samplesheet.py reads --reads raw_reads/ --metadata specimens.csv \
+    --out samplesheet.tsv --pop-coords pop_coords.csv --sample-coords sample_coords.csv
+
+# VCF route: popmap + sample_years from the VCF's sample names
+python3 scripts/make_samplesheet.py vcf --vcf calls.vcf.gz --metadata specimens.csv \
+    --popmap popmap.txt --sample-years sample_years.csv --pop-coords pop_coords.csv
+
+# check an existing samplesheet the way the pipeline will
+python3 scripts/make_samplesheet.py check samplesheet.tsv
+```
+
+How files are matched to samples:
+- **Sample names.** A file belongs to the metadata sample its name equals or starts with, followed by `_`, `.` or `-`. `PC12_S3_L001_R1_001.fastq.gz` goes to `PC12`, never to `PC1`; case is ignored as a last resort. `--sample-regex` overrides this.
+- **Read pairs.** Mates are paired from `_R1/_R2`, `_1/_2` or `.1/.2`. Each lane or file becomes its own row, and the pipeline merges them.
+- **Libraries.** By default all of a sample's files are one library. `--library-regex 'lib[A-Za-z0-9]+'` (or a `library` column) separates libraries for duplicate marking.
+- **Dates and names.** The 4-digit year is taken from collection dates. Names with spaces or other characters are changed to `_` (reported).
+- **Coordinates.** Population coordinates are the mean of the specimens' positions.
+
+Everything left out is listed: unmatched files, specimens without files, read 2 without read 1. The table is not written while errors remain (`--force` overrides).
+
+### Running directly
+
+```bash
+nextflow run demorigin/ -profile conda \
+    --vcf raw_calls.vcf.gz \
+    --popmap popmap.txt \
+    --ploidy haploid \
+    --pop_coords coords.csv \
+    --ancestral outgroup --outgroup_pop OUTGROUP \
+    --pop_sets 'PopA,PopB,PopC;PopA,PopD,PopE' \
+    --outdir results
+```
+
+Profiles: `singularity`/`apptainer` or `docker` (prebuilt images, pulled on first use), `conda`/`mamba` (environments from the module recipes), or `wave` (images built on the fly). Add `clark`, `slurm_tiered` or `slurm` to run on a SLURM cluster.
+
+Test on simulated data (5-population serial-founder transect + outgroup):
+
+```bash
+python tests/simulate_range_expansion.py --outdir tests/data   # needs msprime, demes
+python tests/make_raw_test_vcf.py tests/data                    # adds annotations + planted QC problems
+nextflow run . -profile test,conda --outdir results_test
+```
+
+Test the variant-calling route (3 populations × 4 simulated samples from reads, two of them damaged historical specimens, one on two lanes):
+
+```bash
+python tests/make_reads_test.py tests/data/calling                # needs msprime (data are bundled)
+nextflow run . -profile test_calling,conda --outdir results_test_calling
+```
+
+## Inputs
+
+**`--vcf`** — raw multi-sample VCF straight from your variant caller (plain or bgzipped). Indels, multiallelic sites and low-quality calls are handled by QC. Haploid and diploid GTs both work; set `--ploidy haploid` for haploid organisms.
+
+**Sample QC and old specimens.** With collection years (`--sample_years`, or the samplesheet `year` column), the sample-QC table gets a `year` column. Specimens older than `--old_sample_year` that the QC removes (missingness, clones…) are listed among the report's caveats, since the temporal signal rests on them.
+
+**`--input`** + **`--reference`** — instead of `--vcf`: a samplesheet (`.csv` or `.tsv`; `scripts/make_samplesheet.py` writes one) of FASTQ/BAM files to map and genotype first (see *Starting from reads* above). `--popmap` is then optional.
+
+**`--popmap`** — whitespace-separated, no header (GADMA format):
+```
+sample_01  PopA
+sample_02  PopA
+og_01      OUTGROUP
+```
+
+**`--pop_coords`** — CSV with a header (or put the coordinates in a `--populations` table instead):
+```
+population,latitude,longitude
+PopA,42.36,-71.06
+```
+
+## Key parameters
+
+| Parameter | Default | Notes |
+|---|---|---|
+| `--input` | – | Samplesheet for GATK4 calling from reads/BAMs (needs `--reference`) instead of `--vcf` |
+| `--populations` | all | Populations to analyse: `'A,B,C'`, a file of names, or a populations table (see *Adapting to your data*) |
+| `--exclude_samples` | – | Samples to leave out: `'S1,S2'` or a file, one name per line |
+| `--min_read_length`, `--historical_min_read_length` | 36, 30 | fastp minimum lengths |
+| `--damage_mask_bp`, `--damage_mask_threshold`, `--damage_mask_max` | unset (auto), 0.01, 10 | Read-end masking before calling: per-sample damage tail (unset) or a fixed count for historical samples (0 = off) |
+| `--exclude_mixed` | false | Leave flagged mixed/contaminated samples out of this run's analyses |
+| `--ab_min_depth`, `--ab_max_excess`, `--skip_genotype_qc` | 10, 0.05, false | Genotype QC: mixed/contaminated samples, reference bias |
+| `--hc_min_base_quality`, `--hc_min_mapq` | 20, 20 | HaplotypeCaller thresholds (`--hc_extra_args`, `--genotype_extra_args`, `--fastp_extra_args` pass further options) |
+| `--min_mapping_rate`, `--min_mean_depth` | 0.5, 5 | Mapping QC flags |
+| `--save_gvcf`, `--save_alignments` | true, false | Publish per-sample GVCFs / duplicate-marked BAMs |
+| `--reference`, `--outgroup_genomes` | – | Reference for `--input`; outgroup assemblies/reads/BAMs → INFO/AA (see above) |
+| `--n_bootstrap`, `--bootstrap_block_bp` | 100, 500 kb | Block bootstrap for CLAIC + CIs |
+| `--admixture_kmax`, `--treemix_max_m` | 6, 3 | Structure analyses (`--skip_structure` to omit) |
+| `--introductions_bootstrap`, `--skip_introductions` | 100, false | Sample tree and per-sample sources: separate lineages (introductions) per region |
+| `--lineage_dating`, `--lineage_min_samples`, `--lineage_structure` | true, 3, `1,2` | Date each lineage of a region holding several: two-population GADMA fit against its source, plus the oldest-specimen bound |
+| `--min_pop_call_rate` | 0.5 | Each population must have this fraction of its samples called at a site (replaces the global missingness filter) |
+| `--ancestral` | auto | `outgroup`, `aa` (INFO/AA), `ref`, `none`. `none` → folded SFS and ψ skipped |
+| `--outgroup_pop` | – | popmap population used for polarisation; excluded from all analyses |
+| `--pop_sets` | all pops if ≤ 3 | `A,B,C;A,D,E`, or `auto`: trios chosen so every pair of populations is fitted together at least once, with overlapping trios for the cross-set checks (4 trios for 5 populations). Required when you have > 3 populations |
+| `--topologies` | `all` | `fixed` runs only the order given |
+| `--projections` | auto | e.g. `20,20,16` (chromosomes); auto maximises sample size × site retention per population |
+| `--transversions_only` | false | Remove transitions (DNA damage in historical specimens) |
+| `--origin_pops` | all | Populations used for the TDOA origin search and diversity cline |
+| `--sample_coords` | – | Per-specimen ψ/TDOA within `--origin_pops` |
+| `--model_structures`, `--test_migration` | –, false | Compare GADMA structures / migration by CLAIC (see above) |
+| `--sample_years`, `--old_sample_year`, `--exclude_before` | –, 1950, – | Old-specimen sensitivity analysis / exclusion |
+| `--ploidy` | `auto` | `haploid` for haploid organisms (even if called as diploid) |
+| `--sample_ploidy` | – | `sample,ploidy` table marking haploid samples among diploid ones (reads route: samplesheet `ploidy` column) |
+| `--skip_qc` | false | true only if the VCF is already filtered |
+| `--max_sample_missing`, `--clone_threshold` | 0.5, 0.005 | sample QC; see above |
+| `--max_sample_missing_old` | – | looser missingness cap for specimens collected before `--old_sample_year` |
+| `--relatedness_threshold`, `--remove_relatives` | 0.35, false | flag (and optionally thin) related samples within populations; see above |
+| `--museum_bias_refit` | times | `MUSEUM_BIAS` refits the times only, or `all` parameters |
+| `--thin_window` | `10kb` | LD-thinned SNP set for ADMIXTURE, PCA, TreeMix and clonality. The SFS uses every SNP, so GADMA is told the SNPs are linked and ranks its models by CLAIC from the block-bootstrap spectra (`--linked_snps` overrides). With `--thin_all` the thinned set goes into the SFS too, and GADMA treats it as unlinked (AIC). Topology ranking uses the Godambe CLAIC either way when fits converge |
+| `--initial_structure` / `--final_structure` | `1,1,1` / `2,1,1` | GADMA model structure |
+| `--mutation_rate_range`, `--generation_time_range`, `--sampling_year`, `--dating_threshold_year` | –, –, median collection year, – | Date splits with rate uncertainty and, optionally, compare them with a threshold year (see *Dating the splits*) |
+| `--mutation_rate_default`, `--mutation_rate_default_range` | 2.0e-8, '3.6e-9,4.1e-8' | Rate (and range) used without `--mutation_rate` (*S. commune*, Baranova et al. 2015); `0` = relative units |
+| `--temporal_old_min_depth` | – | Depth floor for old specimens' genotypes in the temporal test |
+| `--temporal_signal`, `--dating_rate` | true, auto | Rate per year from collection years; which rate dates the splits (auto / temporal / given) |
+| `--optical_duplicate_distance` | 100 | 2500 for patterned flowcells (NovaSeq, HiSeq X/4000); only changes the optical/PCR split in the duplicate metrics |
+| `--damage_mask_mode` | aware | `aware`: only T on C (5′) / A on G (3′) get quality 0; `symmetric`: every read at ref C/T (5′) / G/A (3′), the same for both alleles; `all`: the whole tail |
+| `--scale_length_by_site_filters` | false | Absolute units: also scale the callable length by the share of SNPs the QUAL/GATK hard filters keep |
+| `--mutation_rate`, `--callable_length`, `--generation_time` | – | Absolute units. `callable_length` is the genome-wide callable bp; each fit uses it × its SFS's site fraction, so times are comparable across sets. On the command line write the rate as `0.00000001`: `1e-8` is read as text and fails validation (in a params YAML, `1.0e-8` is fine) |
+| `--sequence_length` | – | Legacy: one fixed L for every set (times not comparable across sets) |
+| `--gadma_checkpoint_dir`, `--gadma_checkpoint_minutes`, `--gadma_max_retries` | `<outdir>/gadma_checkpoints`, 15, 3 | Checkpoint / resume of long GADMA fits (see above) |
+| `--gadma_keep_finished` | true | Keep finished fits; a rerun with identical inputs reuses them |
+| `--ci_refit`, `--ci_refit_bootstraps`, `--ci_refit_maxiter` | true, 20, 200 | Fallback CIs for each set's best model when Godambe fails |
+| `--skip_clonality`, `--clonality_block_bp`, `--clonality_permutations`, `--clonality_max_missing` | false, 100000, 199, 0.2 | Multilocus LD (r̄d) per population |
+| `--gadma_stuck_generations`, `--gadma_global_maxiter`, `--gadma_local_maxiter` | 200, GADMA defaults | Stopping rules (GADMA's own stuck default is 100); the pilot suggests a value |
+| `-profile slurm` + `--slurm_queue`, `--slurm_options`, `--slurm_queue_size` | –, –, 50 | One SLURM job per fit |
+| `-c conf/slurm_tiered.config` + `--slurm_queues`, `--slurm_hours` | Clark's partitions | Three partitions by job length, moving up on retry (see *Long runs: checkpoints, retries and the cluster*) |
+| `--pilot` | false | One set × one topology × 1,2,2 model at real settings: runtime and convergence (see above) |
+| `--gadma_repeats` | 10 | Also sets cpus for each GADMA task |
+| `--min_repeats_agree` | 3 | Independent repeats that must reach the best logL before a fit is interpreted |
+| `--gadma_max_repeats` | 30 | While fewer agree, more batches of `--gadma_repeats` up to this many repeats (= `--gadma_repeats`: off) |
+| `--founder_tests` | true | CI refit step: adjusted LRT of every size change after a split |
+| `--refine_populations` | `off` | Population refinement for GADMA, ψ/TDOA and the cline: `off`, `auto` (from this run's introductions and QC), a previous run's results folder, or a refinement samples table (see *Refining the populations*) |
+| `--refine_split_evidence` | `moderate` | Split a region into lineages at this introductions evidence or stronger (`moderate` ≥ 70% bootstrap, `strong` ≥ 95%) |
+| `--refine_min_samples` | 3 | Smallest population the models keep (relatives counted once with `--remove_relatives`) |
+| `--refine_drop_regions` / `--refine_keep_regions` | – | Comma-separated regions to leave out of the models / never to split |
+| `--psi_downsample` | 2 | chromosomes per population for ψ |
+| `--psi_bootstrap`, `--psi_block_bp` | 100, 1 Mb | Block bootstrap of the ψ origin and the cline (blocks of fixed genomic length) |
+| `--grid_step`, `--grid_margin`, `--grid_margin_max` | 0.25°, 5°, 40° | Origin search grid (follows the shortest longitude arc, across 180° when needed). While the optimum is on the grid edge the margin doubles, up to `--grid_margin_max`; still on the edge, the origin is reported as a direction, with no interval |
+| `--gadma_extra_params` | – | File of additional GADMA parameter lines (e.g. `Directory with bootstrap: ...`, split-time bounds) |
+
+## Starting from reads: GATK4 variant calling (`--input`)
+
+Give a samplesheet and the reference instead of `--vcf`/`--popmap`:
+
+```bash
+nextflow run demorigin/ -profile conda --input samples.csv --reference genome.fa --pop_coords coords.csv ...
+```
+
+```
+sample,population,fastq_1,fastq_2,bam,is_historical,year,library,gvcf,ploidy
+CUB001,Asia,reads/CUB001_R1.fq.gz,reads/CUB001_R2.fq.gz,,,2019,,,
+CUB002,Asia,reads/CUB002_L1_R1.fq.gz,reads/CUB002_L1_R2.fq.gz,,,2021,,,
+CUB002,Asia,reads/CUB002_L2_R1.fq.gz,reads/CUB002_L2_R2.fq.gz,,,2021,,,
+MUS1904,Americas,reads/MUS1904_A_R1.fq.gz,reads/MUS1904_A_R2.fq.gz,,,1904,MUS1904_libA,,
+MUS1904,Americas,reads/MUS1904_B_R1.fq.gz,reads/MUS1904_B_R2.fq.gz,,,1904,MUS1904_libB,,
+OLD07,Australia,,,bams/OLD07.bam,true,,,,
+CUL03,Australia,reads/CUL03_R1.fq.gz,reads/CUL03_R2.fq.gz,,false,2021,,,haploid
+CUB050,Asia,,,,,2018,,gvcf/CUB050.g.vcf.gz,
+```
+
+- One row per sequencing unit (lane, library or BAM); rows with the same `sample` are merged before duplicate marking. Single-end reads: leave `fastq_2` blank.
+- A BAM must be aligned to `--reference`, and a GVCF called against it. Both are checked at the start: contig names and lengths must match the reference, and a GVCF must hold one sample. A file from another genome build stops the run within seconds with the differences listed, instead of failing hours later in GenomicsDB, or giving wrong genotypes when contig names coincide. Its own read groups are kept: a BAM holding several libraries keeps them apart for duplicate marking. Only the sample name (SM) is set to the samplesheet's; a missing LB becomes the sample name, and reads without a read group get one. If you give a `library` for a BAM row, every read gets that one library instead.
+- **`library`**: duplicates are only marked between reads of the *same* library. Reads from different libraries cannot be PCR copies of one another, and with short museum fragments many independent molecules share a start position by chance, so treating two libraries as one throws real data away. Blank = all of a sample's rows are one library (the usual case: one library on several lanes). Give each library its own name when a specimen has several (e.g. a re-extraction).
+- **`gvcf`**: an existing per-sample GVCF made against the same `--reference` (e.g. published by an earlier run in `variant_calling/gvcf/`). The sample then skips trimming, mapping and calling and goes straight into joint genotyping, so adding new specimens costs only their own calling plus one joint step. It must be the sample's only row; a `.tbi` next to it is used, otherwise it is indexed. It gets no mapping or damage QC, and if it is historical it must already have been called from damage-masked reads (a warning reminds you).
+- **`ploidy`** (optional; `haploid`/`diploid`, blank = `--ploidy`): see *Haploid samples among diploid ones* below.
+- Relative paths are resolved against the samplesheet's folder.
+- Read names: both files of a pair must list the same reads in the same order. Mate suffixes are removed before mapping, both `/1` `/2` and the `.1` `.2` after the spot number that SRA downloads often carry (`@SRR123.45.1` / `@SRR123.45.2`), which bwa-mem2 otherwise rejects. Files whose first reads differ in any other way stop the run with a message.
+- `is_historical` blank → historical when `year` < `--old_sample_year` (default 1950). The years also become the `--sample_years` table for the old-specimen analyses (unless you give one), and the popmap is built from `population` (unless you give `--popmap`, e.g. to regroup samples without recalling).
+
+**Steps.**
+1. `PREPARE_REFERENCE`: `.fai`, `.dict` and bwa-mem2 index, once.
+2. `FASTP`: adapter/quality trimming, minimum length `--min_read_length` (36). **Historical** paired units also have their overlapping pairs **merged**: museum fragments are often shorter than the read length, so merging gives each molecule once, with both of its ends and with overlap errors corrected (minimum length `--historical_min_read_length`, 30).
+3. `BWAMEM2_MEM`: merged fragments are mapped as single reads, the remaining pairs as pairs, with read group SM = sample.
+4. `MARKDUPLICATES` (GATK): all units of a sample together, comparing reads within each library (read-group `LB` from the `library` column); duplicates are flagged, and HaplotypeCaller ignores them.
+   - MarkDuplicates compares an unpaired read by its 5′ end only. For a **merged** pair the read is the whole molecule, so two merged reads that share a start but end elsewhere are different molecules. With short museum fragments such coincidences are common: in duplicate-free test data, MarkDuplicates discarded 3.5% of merged reads this way.
+   - Merged pairs are therefore mapped in their own read group (`<sample>.<unit>.merged`, same library). `bin/dedup_merged.py` then re-marks them by **both ends** (library, contig, unclipped start and end, strand), keeping the read with the highest summed base quality. Read pairs keep MarkDuplicates' marks.
+   - The read-mapping table reports merged-fragment duplicates both ways.
+   - Supplied BAMs: the pipeline cannot tell their merged reads from single-end ones, so they keep 5′-only marking, unless their merged reads sit in read groups whose ID ends in `.merged`. FASTQ input avoids this.
+5. `BAM_QC` + `MAPPING_SUMMARY`: mapping rate, duplicate rate, non-duplicate depth, fragment length, and the **damage profile** (C→T by distance from the 5′ end, G→A from the 3′ end of merged reads), measured *before* masking. Flags samples that map poorly (`--min_mapping_rate` 0.5: contamination or a divergent reference) or have low depth (`--min_mean_depth` 5). It also flags samples whose damage disagrees with their label: a historical sample with almost no terminal C→T is either very well preserved or mostly modern contaminant DNA, and a "modern" sample with an aDNA pattern is probably a mislabelled old specimen that skipped merging and masking.
+6. `DAMAGE_MASK` (`bin/mask_damage.py`): within *n* bases of a molecule end, bases that **could be deamination** get base quality 0, so HaplotypeCaller ignores them:
+   - a T where the reference has C, toward the 5′ end of every read;
+   - an A where the reference has G, toward the 3′ end of merged and single-end reads.
+
+   All other bases keep their information (`--damage_mask_mode aware`, default; `all` masks every tail base).
+   - **Allele asymmetry.** This rule touches only reads that differ from the reference. At a C/T or G/A polymorphism the alt reads in the tail lose evidence and the reference reads do not, and damage that turns a real C allele into a reference T is not caught. In principle that pulls museum samples toward the reference at transition hets by ~1–2%.
+   - In the test data it was not measurable: the historical samples' reference share at true transition hets was 0.501, against 0.529 at transversions. The genotype QC measures the same contrast on your data and warns if transitions show a reference excess.
+   - `--damage_mask_mode symmetric` masks every read at reference C/T (5′) and G/A (3′) positions, whatever base it shows, so both alleles lose the same evidence. That is about half of the tail bases. In the test data it cost the historical samples heterozygote recall (0.93 → 0.88; more true hets became missing or homozygous) and ~5 points of missingness. Use it when the genotype QC reports the transition excess.
+
+   In the test data the default rule blanked 2% of tail bases instead of all of them:
+   - the historical samples' missingness fell from 0.51 / 0.42 to 0.27 / 0.21;
+   - one of them no longer failed the sample QC;
+   - their genotype concordance rose from 0.992 / 0.980 to 0.996 / 0.989;
+   - damage-type false SNPs stayed at 3, the same as full masking.
+
+   One cost: at a true C/T SNP, a T allele within the tail of a historical read gives no support, so such alleles need a little more coverage.
+
+   With `--damage_mask_bp` unset (the default, auto), *n* is each sample's own **damage tail** from its BAM_QC profile: the furthest position from either molecule end where C→T (5′) or G→A (3′) still exceeds the interior rate by `--damage_mask_threshold` (0.01), capped at `--damage_mask_max` (10).
+   - Every sample is judged by its data. A well-preserved specimen loses nothing; a heavily damaged one loses 7–10 bp; an old specimen mislabelled as modern is masked anyway.
+   - Too few reads to measure a profile: 3 bp for historical samples, 0 for the others.
+   - A number instead of `auto` masks that many bases in historical samples only.
+   - The masks used are listed in the report. The VCF-level damage proxy and `--transversions_only` remain available on top.
+7. `HAPLOTYPECALLER` per sample in GVCF mode (the sample's `ploidy`, else `--ploidy haploid` → ploidy 1, otherwise 2; dikaryotic fungal tissue is called as diploid), with base/mapping quality ≥ 20.
+8. `JOINT_GENOTYPING`: GenomicsDBImport over all contigs (small contigs packed into shared partitions, so fragmented assemblies work) and GenotypeGVCFs, in one job.
+
+The cohort VCF then goes through the normal **VCF QC**. Its GATK hard filters (QD < 2, FS > 60, MQ < 40, SOR > 3, MQRankSum < −12.5, ReadPosRankSum < −8; `--gatk_hard_filters`), QUAL, depth and genotype masking apply exactly as they would to a VCF you called yourself. The report gets a "Read mapping and variant calling" section (per-sample table, damage-profile and depth plots), and the workbook a `Read_mapping` sheet.
+
+**Memory.** GATK steps leave part of the task memory outside the Java heap: 20% for HaplotypeCaller, 30% for GenomicsDB, which works largely in native memory. A Java out-of-memory error (`bin/gatk_oom.sh`) or a kill is retried twice, with the memory growing each attempt.
+
+**Callable sites (`CALLABLE_SITES`).** After sample QC, the per-sample GVCFs of the retained samples give, for every position, whether each sample is callable under the *same* rules the VCF QC applies to the SNPs:
+- genotype depth ≥ `--min_gt_depth` and GQ ≥ `--min_gq` (reference blocks included);
+- each population at `--min_pop_call_rate`;
+- summed depth (over all samples, like INFO/DP) at most the **same cap** the site filter applied to the SNPs (from its summary);
+- not within `--snp_gap` bp of an indel and not at another variant type (multiallelic sites, MNPs), where the site filter cannot keep a SNP; read from the raw joint VCF, with the same window bcftools `--SnpGap` uses;
+- `--max_missing` if set, counted over all samples including the outgroup, as bcftools does for the SNPs.
+
+The per-population counts pass the same depth, indel and missingness masks, and π per callable bp counts a SNP for a population only where that population passes its call rate (the rule its callable bp uses). Before 1.13.0 neither held: the numerator took every SNP and the denominator skipped the depth cap, inflating π per bp by 1–3% in the test data, more for populations with more missing data.
+
+**Site-quality filters.** QUAL and the GATK hard filters remove SNPs but have no invariant-site counterpart, so if the removed SNPs were real, θ, sizes and split times in absolute units come out too small by the share removed (dates too recent: biased toward a recent, human-mediated split). The share is in `callable_sites.json` (`site_quality_snp_survival`) and the report. `--scale_length_by_site_filters` scales the callable length by it; it is off by default because these filters also remove false SNPs, so the truth lies between the two.
+
+With `--skip_qc` the SNPs get no genotype masking or depth cap, so the callable sites are counted without them too (any called position), with a warning.
+
+This gives the genome-wide **callable length** for absolute units. With `--input --mutation_rate …` and no `--callable_length`, GADMA uses it automatically, so the length matches the SNPs instead of being a guess. It also gives per-population and per-sample callable bp for diversity per callable base pair (`callable_sites.tsv`, Excel `Callable_sites`).
+
+**Cost.** On a ~50 Mb genome, mapping and HaplotypeCaller take roughly 0.5–3 h per sample at 10–30× and run side by side; joint genotyping is one job that grows with the sample count. Per-sample GVCFs are published (`--save_gvcf`), so adding samples later only needs the new ones called plus a new joint-genotyping step. Duplicate-marked BAMs are published only with `--save_alignments`.
+
+**Transversions-only, thinning and absolute units (all routes).** `--transversions_only` (and thinning, when `--thin_all` puts the thinned set into the SFS) remove SNPs but not invariant sites, so the spectrum then represents only that share of the callable genome. `BCFTOOLS_FILTER` records the share of SNPs kept (`snp_subsample` in its filter log and the VCF header). In absolute units GADMA's sequence length is scaled by it.
+- Before 1.9.0 this was missing, so with the default thinning and `--callable_length` the length was far too long: θ, and with it Ne and all absolute times, came out too small by about that factor.
+- Relative units are unaffected (one factor shared by every set).
+
+## VCF QC (runs by default)
+
+**1. Site and genotype filters** (`VCF_SITE_FILTER`, bcftools). Each rule is applied only if the annotation exists in your VCF header, so it works with GATK, bcftools or freebayes output:
+
+| Step | Rule | Parameter |
+|---|---|---|
+| Indel proximity | drop SNPs within N bp of an indel | `--snp_gap 5` |
+| Variant type | biallelic SNPs only | – |
+| Site quality | `QUAL < 30`; GATK hard filters QD<2, FS>60, MQ<40, SOR>3, MQRankSum<−12.5, ReadPosRankSum<−8 | `--min_qual`, `--gatk_hard_filters` |
+| Excess depth | `INFO/DP > 2 × median` (collapsed paralogs/repeats) | `--max_depth_factor` |
+| Genotype masking | GT → missing where `FMT/DP < 8` or `FMT/GQ < 20` (per sample, not per site) | `--min_gt_depth`, `--min_gq` |
+| Haploid masking | with `--ploidy haploid`, heterozygous calls → missing; with per-sample ploidy, only the haploid samples' (made haploid) | `--ploidy`, `--sample_ploidy` / samplesheet `ploidy` |
+
+**Why the depth floor is 8.** The genotype mask must not depend on the genotype. With few reads, a diploid homozygote cannot reach GQ 20 (it gains about 3 per read, so it needs ~7), but a heterozygote with both alleles seen can. A lower floor therefore keeps low-depth genotypes almost only when they are heterozygous.
+- **Measured on the calling test** (real GATK, 10×, against the simulated truth): at depth 4–5 the filter kept 74% of true heterozygotes and 0.3% of true homozygotes; at 6–7, 89% and 39%; from 8 up, 97% and 94%.
+- **Effect per sample:** with a floor of 4 (the default before 1.18), heterozygosity was 11–30% too high, most in a historical sample. With 8 it was within 0–7%, for about 10 points more missing genotypes. π per callable bp went from 12% above the simulated value to 1.5% below.
+- **Why it matters here:** the inflation grows as coverage falls, so it differs between museum and fresh specimens and between populations. It biases the diversity cline, ψ and the singleton end of the SFS, the signals used for origin and bottlenecks.
+- The run warns when `--min_gt_depth` is below `--min_gq`/3 + 1. Haploid calls are not affected, but share the floor.
+- The callable sites use the same rule, so absolute units stay consistent.
+
+**2. Sample QC** (`VCF_SAMPLE_QC`):
+- **Popmap check.** VCF samples missing from the popmap are dropped and reported; popmap samples missing from the VCF are listed.
+- **Missingness.** Samples above `--max_sample_missing 0.5` are removed. Old specimens (collected before `--old_sample_year`, from `--sample_years` or the samplesheet) can get a looser cap with `--max_sample_missing_old` (say 0.9), so the few that carry the temporal signal are not lost to missingness alone. Samples kept that way are listed in the QC warnings, and the old-specimen sensitivity analysis shows whether results depend on them. A sample with almost no calls (missing near 1) adds nothing at any cap.
+- **Clone correction.** Pairwise distances are computed on 20,000 random SNPs. Samples within `--clone_threshold 0.005` are grouped into multilocus genotypes, and the one with the least missing data is kept.
+  - Distances use **transversions only** when there are ≥ 2,000 of them, so C→T damage in a museum specimen does not separate it from its modern clone.
+  - When a low-coverage pair shares fewer than 500 sites in the subsample, it is re-scored on all sites. Pairs still under 500 shared sites are listed as unresolved (`clone_pairs_unresolved`), not silently passed.
+  - In tests, a 98%-missing, damaged copy of a modern sample was detected; the previous version skipped it.
+  - Check `figures/pairwise_distance.png` and move the threshold to the gap in the histogram.
+- **Relatedness** (`--relatedness_threshold 0.35`; `relatedness.tsv`, sheet `QC_relatedness`). Clone correction catches identical genotypes. Siblings, parent and offspring, or sister spores of one fruiting body are distinct genotypes, so they pass it, yet share half their genome. Kept together, they inflate drift in their population's SFS as a smaller population would, which can mimic a bottleneck.
+  - **How it is measured:** for every pair within a population (after clone correction, on transversions when there are enough):
+    - **two diploids:** 2 × the KING-robust within-family kinship (Manichaikul et al. 2010). It needs no allele frequencies and is unaffected by population structure;
+    - **a pair with a haploid sample** (KING needs heterozygotes): allele sharing against its expectation for unrelated samples. The expectation is computed on the pair's shared sites, conditional on each sample's genotype class there, from leave-pair-out population frequencies. Lost heterozygous calls (low-coverage or museum specimens) then do not make a sample look related to everyone.
+  - **Scale:** 0 unrelated, about 0.5 full sibs, parent-offspring or sister spores, 1 clones, whatever the ploidy. Pairs at or above the threshold are grouped and reported in the Data QC and the report's caveats, linked to any founder event inferred for that population.
+  - **Simulated families** (unlinked sites, 20,000 SNPs): full sibs gave 0.50 (KING), haploid sister spores 0.47–0.48, unrelated pairs ≤ 0.05. A design like your Oceania (two fruiting bodies and three sister-spore cultures) flagged exactly the three cultures. The bundled test data (no relatives) flagged nothing.
+  - **Limits:**
+    - Populations with fewer than 4 samples are not assessed.
+    - The allele-sharing estimate assumes most pairs are unrelated.
+    - In a strongly bottlenecked population, background relatedness rises (up to 0.28 in the test data's smallest population).
+    - Simulated "haploids" made by masking a diploid's heterozygous calls are not corrected for: such calls are not haploid draws.
+  - `--remove_relatives` keeps one sample of each group (the one with the least missing data). The default only reports.
+- **Mislabel check.** Flags samples genetically closer to another population. These are flagged, not removed; fix the popmap and rerun.
+- **PCA** of retained samples.
+- **Ploidy check.** Warns when genomes look haploid but were called as diploid.
+
+**3. Final filtering** (`BCFTOOLS_FILTER`). Subset to retained samples, drop sites no longer polymorphic, apply the per-population call rate (`--min_pop_call_rate`), and, only if you set it, a global site-missingness cap (`--max_missing`; off by default, since one cap over all samples would cost every population sites wherever old specimens are missing).
+
+Two VCFs come out:
+- **every SNP** for the SFS, GADMA, ψ, the diversity cline, Tajima's D and the old-specimen check. These analyses resample genomic blocks (and GADMA ranks fits by CLAIC), which accounts for linkage, so thinning would only discard data: one SNP per 10 kb leaves at most ~4,700 SNPs on a 47 Mb genome;
+- an **LD-thinned** set (`--thin_window 10kb`) for ADMIXTURE, PCA, TreeMix and the clonality test, which assume unlinked SNPs.
+
+`--thin_all` restores the behaviour before 1.14 (the thinned set everywhere).
+
+**4. Clonality / mating system** (`CLONALITY`). Clone correction removes repeated genotypes, but a population that reproduces partly clonally, selfs, or pools isolated groups still violates the random mating that every SFS model assumes. It also distorts the SFS in the same direction as a bottleneck. For each population the pipeline computes the standardised index of association r̄d (Agapow & Burt 2001) on the analysis VCF:
+- over all loci, and over pairs of **unlinked** loci only: different contigs, or more than `--clonality_block_bp` (100 kb) apart. Physical linkage raises r̄d in any population; the unlinked version is barely affected by it and is the one that is flagged;
+- p-values from permuting each locus among individuals (`--clonality_permutations 199`), and 95% CIs from a block jackknife over linkage blocks;
+- **flag:** unlinked r̄d > 0.05 and p ≤ 0.01. With thousands of loci even slight LD is "significant" (≈ 0.003 in the test data), so the size of r̄d, not its p-value, is what matters;
+- a flagged population that GADMA also infers to be founded by a bottleneck gets a specific warning: the bottleneck is not established until it holds without the clonal structure.
+
+Tested on simulated data: random mating gave r̄d ≈ 0 (p = 0.6), four clonal lineages gave 0.24 (flagged), and within-contig linkage raised r̄d over all loci but not the unlinked version. Output: `qc/clonality_rbard.tsv`, the `Clonality_rbard` sheet, and a figure in the report.
+
+The cleaned popmap (`popmap.qc.txt`) is used by every downstream step. A site-by-site filter log and all sample QC appear in a **Data QC** section at the top of the report.
+
+> **Haploid fungi:** if your isolates are haploid but were genotyped as diploid (common with GATK defaults), use `--ploidy haploid`. Otherwise every isolate is counted as two identical chromosomes, which doubles your apparent sample size and distorts the SFS. The QC warns you if your data look like this.
+
+### Haploid samples among diploid ones (`ploidy` column, `--sample_ploidy`)
+
+Monokaryotic cultures or single-spore isolates sequenced alongside dikaryotic fruiting bodies are haploid. Called and counted as diploid, each would look fully inbred: two identical chromosomes, extra homozygosity in its population, and a distorted spectrum. Mark them, and leave `--ploidy` at `auto` (or `diploid`) for the rest:
+- **reads route:** `ploidy` = `haploid` in the samplesheet (one value per sample; `make_samplesheet.py` takes it from a `ploidy` column of the metadata);
+- **VCF route:** `--sample_ploidy sample_ploidy.csv` (`sample,ploidy`; only the haploid samples need listing).
+
+What changes for those samples:
+- **Calling:** HaplotypeCaller runs with `--sample-ploidy 1`; GenomicsDBImport and GenotypeGVCFs genotype the mixed cohort together.
+- **Genotypes** (`VCF_SITE_FILTER`, or `BCFTOOLS_FILTER` with `--skip_qc`): heterozygous calls become missing and the remaining calls haploid (`0/0` → `0`; bcftools `+setGT`, `+fixploidy`). This also makes diploid-coded calls in an external VCF usable.
+- **Counting:** every allele-count analysis (SFS, GADMA, ψ, diversity, f-statistics, TreeMix, old-specimen check) counts each haploid sample as one chromosome; the per-population call rate counts genotyped samples rather than chromosomes.
+- **Distances, PCA, clone correction, clonality, ADMIXTURE:** a haploid call is read as the matching homozygous diploid genotype, so all samples share one scale.
+- **Genotype QC:** haploid samples have no heterozygotes, so the allele-balance (mixture) check skips them, the ploidy warning ignores them, and their divergence from the reference is per called allele. The sample QC tables gain a `ploidy` column.
+- **`MUSEUM_BIAS`:** simulates them as one chromosome each.
+- The run log, the methods paragraph and the filter logs list the haploid samples.
+
+## Polarising with an outgroup genome (no recalling)
+
+An outgroup species does not need to be in your VCF. Give its genome assembly, reads or BAM and the reference your VCF was called against:
+
+```
+name,type,file_1,file_2
+sister_sp,assembly,/data/sister_species.fasta,
+```
+
+```bash
+--reference ref.fasta --outgroup_genomes outgroups.csv
+```
+
+`OUTGROUP_ALIGN` aligns each outgroup (minimap2 `asm20` for assemblies, which tolerates up to ~20% divergence; `sr` for reads). `ANNOTATE_ANCESTRAL` then reads its base at every ingroup SNP with bcftools mpileup and writes `INFO/AA` wherever the outgroups agree and match REF or ALT. `--ancestral` switches to `aa` automatically. That unfolds the SFS, enables ψ, roots TreeMix, and adds an `ANCESTRAL` pseudo-population to the f-statistics. A single outgroup mislabels some sites. `--ancestral_misid` (default on) has GADMA estimate that share, `p_misid`, together with the demography.
+- **The GADMA bug.** Stock GADMA 2.0.3 ignores this setting for the structure models this pipeline fits: the model creates `p_misid` only once `p_misid` exists, so it never does. The pipeline runs GADMA through `bin/gadma_patched.py`, which fixes that one point and changes nothing else. GADMA's engines and code generators already handle the parameter.
+- **What the fix changes.** On a simulated spectrum with 8% misassigned SNPs, patched GADMA estimated `p_misid` = 0.081 and the split time to within 3%. Stock GADMA, with the same setting, put the split at half its true time, with a log-likelihood 2,230 units worse.
+- **After GADMA.** Residuals, Godambe CIs (`p_misid` gets its own interval), refits and founder tests apply GADMA's `p_misid` to the model and use the unfolded spectrum. The value is read from the model code GADMA writes beside each demes graph. Museum-bias simulations are polarised without error and need no `p_misid`. If a fit has the parameter but its value can't be read, those steps fold the spectrum instead.
+- **Older results.** Fits made by stock GADMA (before 1.25.0) have no `p_misid`. The report says so, and those steps use the unfolded spectrum without it. Checkpoints of such fits are not reused, because the patch is part of the fingerprint of fits that ask for misidentification.
+
+The *polarization check* (see *Goodness of fit*) reports the fitted share and any misassignment left on top of it. The Data QC section and the `Ancestral_alleles` sheet report how many SNPs were polarised per outgroup. A high third-allele rate means the outgroup is too divergent to align well.
+
+## Designs with long-distance (e.g. human-mediated) dispersal
+
+The TDOA location search assumes gradual spread over land. When some populations were reached by jumps (ships, cattle trade, cultivation), separate the questions:
+
+- **Direction between regions:** the pairwise **ψ matrix** is always computed for *all* populations. It does not use geography, so a jump does not invalidate it.
+- **Where spread started within a region:** `--origin_pops 'A,B,C,D'` restricts the TDOA search and the diversity cline to populations where gradual spread is plausible.
+- **Finer resolution:** `--sample_coords sample_coords.csv` (columns `sample,latitude,longitude`) adds a per-specimen ψ/TDOA within `--origin_pops`, using each specimen's own location instead of population centroids. It needs ≥ `--psi_downsample` chromosomes per specimen, so haploid specimens are skipped.
+- **Bottlenecks:** each population's π, θW and **Tajima's D** (projected SFS; validated against tskit) are reported. A recent bottleneck shifts D upward relative to other populations.
+- **Museum specimens:** `--transversions_only` drops C↔T and A↔G SNPs, which carry postmortem deamination damage. Run with and without it; conclusions that survive both are robust to damage.
+
+## Running with containers
+
+Every step runs in a prebuilt, pinned image: `-profile singularity` (or `apptainer`, or `docker`) pulls each one the first time it is needed. There is nothing to build.
+
+- **The pipeline's own steps** use four images, one per conda environment in `containers/`: python (analysis and report), gadma (GADMA, moments, dadi, msprime; numpy < 2), tools (PLINK, ADMIXTURE, TreeMix, minimap2) and calling (GATK4, bwa-mem2, samtools; `--input` only). They are Seqera community containers, built from those files by Seqera's Wave service. `assets/containers.json` lists them, and `conf/containers_<engine>.config` hands them to the steps.
+- **Steps from nf-core/modules** (fastp, samtools stats, bcftools stats, ADMIXTURE, MultiQC) and the bcftools filters use their own BioContainers or Seqera images.
+- **Singularity / Apptainer** pull the images as `oras://` addresses. Point `NXF_SINGULARITY_CACHEDIR` (or `NXF_APPTAINER_CACHEDIR`) at one folder so every run shares the downloads; the setup script does. Compute nodes without internet: run once on a node that has it, or pull into the cache folder first.
+- **Your own image** for an environment: `--python_container`, `--gadma_container`, `--tools_container` or `--calling_container` (a `.sif` path or another registry). To build them yourself without Docker, `bash containers/build_singularity.sh <folder> [python gadma tools calling]` still works.
+- **`-profile conda`** uses the per-module environments. The GADMA environment compiles dadi from source (PyPI has no Linux wheel); it brings its own compiler.
+- **When an environment changes**, the *containers* workflow (GitHub Actions) runs on the push, asks Wave for the new images and commits their addresses to the branch. Environments with pip packages (python, gadma) need a Seqera Platform access token, as the repository secret `TOWER_ACCESS_TOKEN`; the others build without one. CI reports environments whose image is out of date.
+- **CPU counts inside containers.** GADMA, its CIs, the CI refits and `MUSEUM_BIAS` read their CPU count from `DEMORIGIN_CPUS`, which is set outside the container. `nextflow.config` passes it into Docker, Singularity and Apptainer (`envWhitelist`). Check a refit log for `bootstrap refits: 20 spectra on N CPUs`.
+- Under docker or singularity the pipeline stops if an environment has neither a prebuilt image nor your own, rather than silently running host software.
+
+## Pilot run (do this before the full runs)
+
+```bash
+nextflow run demorigin -profile docker -params-file params_A_asia_direction.yaml --pilot --outdir pilot
+```
+
+`--pilot` fits only the first population set, in the order given (the first label is the ancestral lineage). It fits that one topology with the `1,2,2` model and migration, at your real settings: `--gadma_repeats`, default GADMA iterations and `--n_bootstrap`. Origin, structure and sensitivity steps are skipped. The report opens with a **Pilot run** section giving:
+- wall-clock GADMA runtime and the CPUs used. Give GADMA at least as many CPUs as repeats, otherwise the repeats run in batches;
+- how many repeats reached the best log-likelihood, within max(1, 0.1% of |logL|), the same criterion as the "repeats at best" column of the ranking table. If fewer than max(2, ⅓ of the repeats) did, increase `--gadma_repeats`;
+- whether the Godambe check finds a true optimum, whether parameters hit bounds, and whether there are enough bootstrap spectra;
+- the projected CPU-hours and wall time for the full run, from the number of fits it would make (sets × topologies × models);
+- a **convergence plot**: each repeat's best log-likelihood so far against time. Repeats that level off at the same value have converged. A repeat that levels off lower is stuck in a worse optimum. A repeat still climbing at the end was stopped too early;
+- a **stopping-rule suggestion**: the longest pause (in GA generations) after which any repeat still found a ≥ 1 logL improvement. Setting `--gadma_stuck_generations` to about 1.25× that pause stops stalled stages sooner without cutting off an improvement. If a repeat was still improving at the end, the report says to keep GADMA's default (100) instead.
+
+Look at `tables/demorigin_results.xlsx → Pilot_summary`.
+
+## Long runs: checkpoints, retries and the cluster
+
+A GADMA fit can take a day or more, so every fit is **checkpointed**:
+- Every `--gadma_checkpoint_minutes` (15), the GADMA state is copied to `--gadma_checkpoint_dir` (default `<outdir>/gadma_checkpoints/<fit>`). This must be a local or shared disk; object-store outdirs (S3/GCS) are skipped.
+- If the job is killed (time limit, pre-emption, node failure, a restarted machine), Nextflow retries it up to `--gadma_max_retries` (3) times. Each retry continues from the checkpoint with GADMA's own resume. The same applies when you rerun the whole pipeline with `-resume`.
+- A checkpoint is reused only when the parameter file, spectrum and GADMA version are unchanged. It is never overwritten by a copy with fewer saved optimisation states.
+- **Convergence history survives resumes.** GADMA restarts its per-repeat logs on resume, so before each resume the logs held by the checkpoint are archived. They end up in `<fit>_gadma/resume_history/`, and the convergence plots and stopping-rule suggestion use the whole run. Dotted lines in the plot mark the resumes.
+- **Expensive steps are not rerun needlessly.**
+  - CPU counts reach GADMA, GADMA_CI and the refit through the environment, not the script, so changing the CPU limit (`resourceLimits`) does not invalidate them under `-resume`.
+  - GADMA_CI reads only GADMA's exported model files and compares them by content, so editing or upgrading the summary/report code, or reusing a finished fit, does not rerun the CIs.
+  - **Finished fits are kept** (`--gadma_keep_finished`, default true) in the checkpoint directory, keyed by the same fingerprint, and so are finished fallback refits (`gadma_checkpoints/ci_refit/`, keyed by model, spectra and settings). When Nextflow's own cache is lost (cleaned work directory, a new pipeline version that changes the task script), a rerun with identical inputs copies these back in seconds. Delete `gadma_checkpoints/` to force refits. The `GADMA_runs` sheet records reused results.
+- The runtime reported is cumulative over all attempts. The `GADMA_runs` sheet records how many resumes each fit needed.
+- Tested on a real GADMA run killed after 2 minutes: the retry restored the saved states (first evaluation −364 instead of −19,500 for a fresh start) and finished normally.
+
+On a SLURM cluster every fit becomes its own job, so the fits run in parallel:
+
+```bash
+cat > cluster.config <<'EOF'
+params {
+    slurm_queue   = 'long'              // partition
+    slurm_options = '--account=mylab'   // extra sbatch options
+}
+process {
+    resourceLimits = [ cpus: 6, memory: 32.GB, time: 7.d ]   // the most any one job may ask for
+}
+EOF
+nextflow run demorigin -profile slurm,singularity -c cluster.config \
+    -params-file params_A_asia_direction.yaml --outdir results/A -resume
+```
+
+Put `slurm_options` in a config or params file, as shown, rather than on the command line: a value that starts with `--` is read as a separate option.
+
+**Nextflow 26.04 and later** read command-line values as text with their new syntax parser: `--gadma_repeats 10` arrives as `"10"`, and `--pilot false` would count as true. The pipeline stops with a message naming such options. Either put numbers and true/false in the params file (YAML or JSON keeps their type), as `demorigin_setup.py` does, or run with `NXF_SYNTAX_PARSER=v1`. Text options such as `--outdir` are unaffected.
+
+**Several partitions (tiered by job length).** `conf/slurm_tiered.config` sends each job to a partition by how long it runs and moves a job killed for time or memory up one tier on retry, with more memory and time. Name your cluster's three partitions and the hours each may run:
+
+| Tier | Jobs | Default (Clark University) |
+|---|---|---|
+| short | everything by default: read processing, calling, QC, SFS, structure, origin, report | `day-long-cpu`, 23 h |
+| long | every GADMA fit, the CI bootstrap refits, the museum-bias refit; first retry of short jobs | `week-long-cpu`, 143 h |
+| unlimited | the Nextflow head job (2 CPUs); later retries of everything | `bio`, 1440 h |
+
+```bash
+sinfo -o "%P %l %m %c"      # your partitions: time limit, MB and CPUs per node
+nextflow run myco-bradshaw/nf-demorigin -profile singularity,slurm_tiered -params-file params.yaml \
+    --slurm_queues 'short,long,unlimited' --slurm_hours '11,47,720' -resume
+```
+
+- Set each tier's hours just under its partition's limit so SLURM accepts the request. A single-partition cluster can use the same name three times.
+- It sets CPUs, memory and time per job, and the per-task ceilings (`resourceLimits`: 62 CPUs, 1000 GB, 90 d). Edit them for your nodes.
+- Jobs outside the unlimited tier ask for at most 120 GB, to fit a 128 GB node. Jobs ask for at most 62 CPUs, leaving room for the head job within a 64-core per-user limit.
+- GADMA fits checkpoint, so a fit stopped at the long tier's limit resumes on the unlimited one rather than restarting. They keep `--gadma_max_retries` retries (default 3).
+- Exit codes 175–177 are also retried, as well as 104 and 130–145.
+- The setup script sets this up when you choose the `tiered` scheme: it asks for the three partitions and their hours, puts them in `params.yaml` with `--slurm_options` (e.g. an account) and `--slurm_queue_size`, and puts the head job on the unlimited partition. It offers the scheme by default when `sinfo` lists Clark's three partitions. Clark University's settings ship with the pipeline as a profile: `-profile singularity,clark` (`conf/clark_slurm.config`, the tiered file with Clark's partitions); `-profile slurm_tiered` is the same for any cluster.
+
+Run Nextflow itself inside `screen`/`tmux` or a small long-running job. GADMA jobs ask for `--gadma_repeats` CPUs each. Set the time in `resourceLimits` to your partition's limit: with checkpoints, a fit longer than the limit simply continues in its next attempt.
+
+**Stopping rules:** `--gadma_stuck_generations` (GADMA default 100), `--gadma_global_maxiter` and `--gadma_local_maxiter` are passed to GADMA. Take them from the pilot's suggestion rather than guessing.
+
+## Refining the populations (`--refine_populations`)
+
+An SFS model treats each population as one randomly mating group. A region holding several separately introduced lineages, or related samples, breaks that: the pooled spectrum fits no single-population history, and it pulls ψ/TDOA toward itself. The refinement turns the introductions and the sample QC into population changes for the models. `--refine_populations` takes one of four values:
+
+| Value | What happens |
+|---|---|
+| `off` (default) | The models use the populations as given. |
+| `auto` | The run refines its own populations: once its structure and introductions steps finish, it splits and drops populations, then fits GADMA and ψ/TDOA to the refined ones. Needs those steps, so not with `--pilot`, `--skip_structure` or `--skip_introductions`. |
+| a previous run's folder (its `--outdir`) | The same refinement from that run's `introductions_regions.tsv`, `introductions_lineages.tsv` and `sample_qc.tsv`. Use it with `--pilot`, or to avoid waiting for this run's introductions. |
+| a samples table (`refined_samples.tsv`) | An earlier refinement, used as it is (the table can be edited by hand). Give `--pop_coords` with the refined populations' coordinates (the `refined_pop_coords.csv` written next to it). |
+
+```bash
+# refine inside this run
+nextflow run myco-bradshaw/nf-demorigin ... --refine_populations auto --remove_relatives --pop_sets auto
+# refine from a finished run, here for a pilot
+nextflow run myco-bradshaw/nf-demorigin ... --refine_populations results_run1 --pop_sets auto --pilot
+```
+
+The rules:
+
+- **Split:** a region with at least `--refine_split_evidence` (moderate, ≥ 70% bootstrap; or strong, ≥ 95%) for more than one lineage becomes its lineages, `<region>_L1`, `_L2`, … (the labels of *Dating each introduction*). `--refine_keep_regions` never splits a region.
+- **Left out of the models:** lineages or regions with fewer than `--refine_min_samples` (3) samples, counting each group of related samples once when `--remove_relatives` is on (as the QC keeps one), and regions named in `--refine_drop_regions`.
+- **Coordinates:** a new lineage is placed at the centre of its specimens with `--sample_coords`, otherwise at its region's coordinates (flagged: ψ/TDOA cannot separate populations at one point).
+- **Outputs (`refinement/`, for `auto` and a previous run):** `refined_samples.tsv` (one row per sample: original and new population, action, reason), `refined_populations.tsv`, `refined_pop_coords.csv`, `refined_popmap.txt`, and `refined.md`, a readable account of every change.
+
+With a refinement, **GADMA, ψ/TDOA, the diversity cline and the temporal step's populations use the refined populations**. QC, structure, the introductions and the old-specimen analyses keep the original regions, so the introductions of the dropped samples are still reported. The population names change, so use `--pop_sets auto` (or the new names); the run stops if `--pop_sets` or `--origin_pops` name a population that no longer exists, or, for a samples table, if `--pop_coords` lacks a refined one. The report lists every change: a caveat in the summary, a *Population changes in this run* section (with the related samples the QC removed), `report/population_refinement.tsv` and the sheet `Population_refinement`. On the reads route the cline still uses diversity per callable bp: each refined population's per-site diversity, summed over the VCF's SNPs, is divided by the callable length of its original region (callable bp are counted per original population; a subset of a region's samples is callable at least wherever the region is).
+
+The same refinement can be run by hand on a finished run's folder, to look at it before the next run: `python scripts/refine_populations.py --results results --popmap popmap.txt --pop-coords pop_coords.csv --sample-coords sample_coords.csv --out refined/refined` (options `--split-evidence`, `--min-samples`, `--no-remove-relatives`, `--drop-regions`, `--keep-regions`). `--population_refinement <table>` is the older name of `--refine_populations <table>` and still works.
+
+## Power study: can your data answer the question?
+
+`power/` simulates your hypotheses with your sample design and runs the pipeline on every replicate, so you can see what it recovers before you rely on it:
+
+```bash
+python power/power_study.py simulate --scenarios power/scenarios.yml --replicates 10 --outdir power_runs \
+    --profile slurm,singularity --extra '--gadma_repeats 8'
+bash power_runs/run_all.sh          # or submit each line as a job
+python power/power_study.py summarize --outdir power_runs
+```
+
+- **`power/scenarios.yml`** is a worked example from one study (an introduced species spreading from Asia); copy it and replace the populations, coordinates, design and hypotheses with your own. `threshold_year` is optional. It holds:
+  - the sample design: modern samples per population, and the collection year of each historical specimen;
+  - missingness (higher for historical specimens) and residual damage errors;
+  - the rates used to simulate, and the (deliberately imperfect) rates the analysis assumes;
+  - in the example, three hypotheses: Asian origin with the Americas founded after 1492, spreading north to south, and a recent Australian bottleneck; the same with an ancient (pre-human) separation of the Americas; and an American origin.
+
+  Edit the design and parameters to match your collection and the ranges you consider plausible.
+- **Historical specimens** are sampled at their collection year, so the simulation contains the temporal structure the models ignore.
+- **Scored per replicate:**
+  - **topology:** the first-diverging population of each fitted trio;
+  - **origin:** the population nearest each origin estimate, ψ and the cline;
+  - **dating:** P(after 1492) for the focal split, called correct at ≥ 0.95 / ≤ 0.05;
+  - **bottleneck:** the estimated founding size of the most bottlenecked population.
+
+  `power_summary.tsv` / `.md` give the per-scenario rates.
+
+**What a first test replicate already showed** (Asian origin, Americas founded 400 years ago with a strong founder event; one trio, minimal GADMA settings, constant-size 1,1,1 model):
+- topology and both origin estimates were right;
+- the Asia–America split was dated to ~5,400 generations, far older than 1492.
+
+A second replicate under an American origin gave the *same* topology. ψ and the cline correctly placed the origin in North America, and the ancient Asia–America split was dated on the right side of 1492.
+
+A constant-size model cannot represent a founder bottleneck followed by growth, so it explains the bottleneck's drift as a long separation. For dating introductions, fit structures with a founding epoch (`--model_structures '1,1,1;1,2,2'`) and check them with the power study before trusting dates. The pipeline flagged that fit (no CI, not at an optimum, not reproduced), and dates from such fits are now worded conditionally.
+
+One thing the power study makes plain: under both an Asian and an American origin, the trio (Asia, N. America, S. America) has the same rooted topology. Topology alone cannot separate the origin hypotheses; that has to come from where the founder bottlenecks are, from the diversity cline and from ψ.
+
+## Testing
+
+Four layers, also run by `.github/workflows/ci.yml` (Nextflow ≥ 25.10.4):
+
+```bash
+python -m pytest tests/unit -q              # unit tests, minutes (bcftools/pysam/msprime tests skip if absent)
+bash tests/run_stub_matrix.sh               # stub runs: main switches + inputs that must be rejected
+nf-test test tests/default.nf.test          # nf-test pipeline tests (stub): outputs snapshotted, refinement modes
+nextflow run . -profile test_calling,conda --outdir results_tc && python tests/check_truth.py results_tc
+```
+
+- **Unit tests (`tests/unit/`)** cover:
+  - the shared readers;
+  - the damage-mask decision;
+  - the binomial skew and permutation statistics, with a synthetic mixed sample;
+  - both-end duplicate marking on a hand-built BAM;
+  - callable sites on hand-built GVCFs;
+  - the SFS thinning share;
+  - the mapping flags;
+  - the cline statistic switch;
+  - report helpers.
+- **The stub matrix** runs the workflow wiring over non-default settings: skip-QC/haploid/transversions, pilot, model comparison, fixed damage mask, `--exclude_mixed`, and an absolute-path samplesheet. It also checks that bad inputs are refused with the right message.
+- **`tests/check_truth.py`** compares a real test run with the simulated truth:
+  - SNP recall/precision;
+  - per-sample concordance;
+  - damage-type false SNPs;
+  - per-sample duplicate rates against the simulated rate;
+  - damage masks;
+  - historical samples surviving QC;
+  - exactly the contaminated sample flagged;
+  - no reference-bias signal;
+  - π per bp against θ;
+  - callable fraction.
+
+  It fails, for example, on output from before both-end duplicate marking.
+- **nf-test (`tests/default.nf.test`)** runs the test profile as a stub and compares its output paths and software versions with `tests/default.nf.test.snap`, then checks `--refine_populations auto` and its refusal with `--pilot`.
+- **CI:** lint, unit tests, the stub matrix (on Nextflow 25.10.4 and 26.04) and nf-test run on every push; `nf-core pipelines lint` runs on pull requests. The real run with the truth check runs weekly and on demand.
+- **Environments:** `tests/check_consistency.py` also checks that each module's conda environment matches the container environment for its label. Python packages are pinned to exact versions (a dry-run conda solve confirmed each environment resolves).
