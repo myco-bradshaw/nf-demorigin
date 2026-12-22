@@ -1,0 +1,339 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1900 1676" width="1900" height="1676" font-family="Helvetica, Arial, 'Liberation Sans', sans-serif" role="img" aria-labelledby="t d"><title id="t">nf-demorigin metro map</title><desc id="d">Inputs, steps, programs and outputs of the nf-demorigin Nextflow pipeline: read mapping and variant calling, VCF quality control, four lines of analysis (structure, origin, demography, dated specimens) and reporting.</desc><rect width="1900" height="1676" fill="#ffffff"/><rect x="30" y="80" width="1550" height="470" rx="22" fill="#f1f3f5" stroke="#dde1e6" stroke-width="2"/>
+<rect x="30" y="606" width="1840" height="300" rx="22" fill="#f1f3f5" stroke="#dde1e6" stroke-width="2"/>
+<rect x="30" y="966" width="1370" height="680" rx="22" fill="#f1f3f5" stroke="#dde1e6" stroke-width="2"/>
+<rect x="1420" y="966" width="450" height="680" rx="22" fill="#f1f3f5" stroke="#dde1e6" stroke-width="2"/>
+<rect x="1600" y="80" width="270" height="470" rx="22" fill="#f1f3f5" stroke="#dde1e6" stroke-width="2"/>
+<path d="M90,170 L309.0,170.0 Q335,170 349.2,191.8 L400,270" fill="none" stroke="#8a929b" stroke-width="5" stroke-linecap="round"/>
+<path d="M90,270 L109.0,270.0 Q128,270 138.0,286.1 L176.3,347.9 Q190,370 216.0,370.0 L252.0,370.0 Q278,370 293.5,349.1 L329.5,300.9 Q345,280 371.0,280.0 L934.0,280.0 Q960,280 976.6,300.0 L1018.4,350.0 Q1035,370 1061.0,370.0 L1084.0,370.0 Q1110,370 1126.0,349.5 L1167.7,295.8 Q1180,280 1200.0,280.0 L1220,280" fill="none" stroke="#c77800" stroke-width="9" stroke-linecap="round"/>
+<path d="M90,270 L1447.5,270.0 Q1480,270 1512.5,270.0 L1512.5,270.0 Q1545,270 1545.0,302.5 L1545.0,538.0 Q1545,578 1505.0,578.0 L200.0,578.0 Q160,578 160.0,618.0 L160.0,665.0 Q160,705 200.0,705.0 L1712,705" fill="none" stroke="#1a9d5a" stroke-width="9" stroke-linecap="round"/>
+<path d="M90,480 L468.0,480.0 Q494,480 494.0,454.0 L494,280" fill="none" stroke="#8a929b" stroke-width="5" stroke-linecap="round"/>
+<path d="M1070,480 L1264.0,480.0 Q1290,480 1290.0,454.0 L1290,270" fill="none" stroke="#8a929b" stroke-width="5" stroke-linecap="round"/>
+<path d="M900,258 V236" stroke="#8a929b" stroke-width="2.5"/>
+<path d="M1220,258 V236" stroke="#8a929b" stroke-width="2.5"/>
+<path d="M90,715 L1712,715" fill="none" stroke="#2f6fdb" stroke-width="9" stroke-linecap="round"/>
+<path d="M90,824 L312.0,824.0 Q338,824 338.0,798.0 L338,715" fill="none" stroke="#8a929b" stroke-width="5" stroke-linecap="round"/>
+<path d="M498,720 L498.0,794.0 Q498,820 524.0,820.0 L946.0,820.0 Q972,820 972.0,794.0 L972,724" fill="none" stroke="#8a929b" stroke-width="5" stroke-linecap="butt" stroke-dasharray="11 7"/>
+<path d="M752,693 V671" stroke="#8a929b" stroke-width="2.5"/>
+<path d="M1345,693 V671" stroke="#8a929b" stroke-width="2.5"/>
+<path d="M1490,693 V671" stroke="#8a929b" stroke-width="2.5"/>
+<path d="M1625,693 V671" stroke="#8a929b" stroke-width="2.5"/>
+<path d="M1750,695 L1818.0,695.0 Q1848,695 1848.0,725.0 L1848.0,916.0 Q1848,946 1818.0,946.0 L112.0,946.0 Q82,946 82.0,976.0 L82.0,1072.0 Q82,1102 112.0,1102.0 L1360.0,1102.0 Q1390,1102 1397.6,1131.0 L1432.4,1265.0 Q1440,1294 1470.0,1294.0 L1500,1294" fill="none" stroke="#8e4ec6" stroke-width="9" stroke-linecap="round"/>
+<path d="M1750,705 L1808.0,705.0 Q1838,705 1838.0,735.0 L1838.0,906.0 Q1838,936 1808.0,936.0 L102.0,936.0 Q72,936 72.0,966.0 L72.0,1224.0 Q72,1254 102.0,1254.0 L1360.0,1254.0 Q1390,1254 1408.7,1277.4 L1411.3,1280.6 Q1430,1304 1460.0,1304.0 L1500,1304" fill="none" stroke="#0c97a8" stroke-width="9" stroke-linecap="round"/>
+<path d="M1750,715 L1798.0,715.0 Q1828,715 1828.0,745.0 L1828.0,896.0 Q1828,926 1798.0,926.0 L92.0,926.0 Q62,926 62.0,956.0 L62.0,1234.0 Q62,1264 92.0,1264.0 L290.0,1264.0 Q320,1264 332.9,1291.1 L387.1,1404.9 Q400,1432 430.0,1432.0 L1320.0,1432.0 Q1350,1432 1366.8,1407.2 L1413.2,1338.8 Q1430,1314 1460.0,1314.0 L1500,1314" fill="none" stroke="#d6336c" stroke-width="9" stroke-linecap="round"/>
+<path d="M1750,725 L1788.0,725.0 Q1818,725 1818.0,755.0 L1818.0,886.0 Q1818,916 1788.0,916.0 L82.0,916.0 Q52,916 52.0,946.0 L52.0,1550.0 Q52,1580 82.0,1580.0 L1020.0,1580.0 Q1050,1580 1066.4,1554.9 L1123.6,1467.1 Q1140,1442 1170.0,1442.0 L1328.0,1442.0 Q1358,1442 1375.1,1417.4 L1422.9,1348.6 Q1440,1324 1470.0,1324.0 L1500,1324" fill="none" stroke="#9a6b3f" stroke-width="9" stroke-linecap="round"/>
+<path d="M245,1090 V1068" stroke="#8a929b" stroke-width="2.5"/>
+<path d="M405,1090 V1068" stroke="#8a929b" stroke-width="2.5"/>
+<path d="M550,1090 V1068" stroke="#8a929b" stroke-width="2.5"/>
+<path d="M850,1090 V1068" stroke="#8a929b" stroke-width="2.5"/>
+<path d="M1060,1090 V1068" stroke="#8a929b" stroke-width="2.5"/>
+<path d="M245,1164 L245,1225" fill="none" stroke="#8a929b" stroke-width="4" stroke-linecap="butt" stroke-dasharray="9 6"/>
+<polygon points="245.0,1240.0 236.0,1225.0 254.0,1225.0" fill="#8a929b"/>
+<path d="M540,1326 L564.0,1326.0 Q588,1326 599.0,1304.7 L625,1254" fill="none" stroke="#8a929b" stroke-width="5" stroke-linecap="round"/>
+<path d="M750,1242 V1220" stroke="#8a929b" stroke-width="2.5"/>
+<path d="M990,1242 V1220" stroke="#8a929b" stroke-width="2.5"/>
+<path d="M440,1420 V1398" stroke="#8a929b" stroke-width="2.5"/>
+<path d="M728,1420 V1398" stroke="#8a929b" stroke-width="2.5"/>
+<path d="M895,1420 V1398" stroke="#8a929b" stroke-width="2.5"/>
+<path d="M1058,1420 V1398" stroke="#8a929b" stroke-width="2.5"/>
+<path d="M1225,1420 V1398" stroke="#8a929b" stroke-width="2.5"/>
+<path d="M245,1480 L274.0,1480.0 Q300,1480 316.2,1500.3 L380,1580" fill="none" stroke="#8a929b" stroke-width="5" stroke-linecap="round"/>
+<path d="M585,1568 V1546" stroke="#8a929b" stroke-width="2.5"/>
+<path d="M895,1568 V1546" stroke="#8a929b" stroke-width="2.5"/>
+<path d="M1500,1309 L1790,1309" fill="none" stroke="#3d4651" stroke-width="9" stroke-linecap="round"/>
+<path d="M1500,1384 L1500,1406" fill="none" stroke="#8a929b" stroke-width="4" stroke-linecap="round"/>
+<polygon points="1500.0,1421.0 1491.0,1406.0 1509.0,1406.0" fill="#8a929b"/>
+<path d="M1645,1384 L1645,1406" fill="none" stroke="#8a929b" stroke-width="4" stroke-linecap="round"/>
+<polygon points="1645.0,1421.0 1636.0,1406.0 1654.0,1406.0" fill="#8a929b"/>
+<path d="M1790,1384 L1790,1406" fill="none" stroke="#8a929b" stroke-width="4" stroke-linecap="round"/>
+<polygon points="1790.0,1421.0 1781.0,1406.0 1799.0,1406.0" fill="#8a929b"/>
+<path d="M1624,142 L1664,142" fill="none" stroke="#1a9d5a" stroke-width="9" stroke-linecap="round"/>
+<path d="M1624,173 L1664,173" fill="none" stroke="#c77800" stroke-width="9" stroke-linecap="round"/>
+<path d="M1624,204 L1664,204" fill="none" stroke="#2f6fdb" stroke-width="9" stroke-linecap="round"/>
+<path d="M1624,235 L1664,235" fill="none" stroke="#8e4ec6" stroke-width="9" stroke-linecap="round"/>
+<path d="M1624,266 L1664,266" fill="none" stroke="#0c97a8" stroke-width="9" stroke-linecap="round"/>
+<path d="M1624,297 L1664,297" fill="none" stroke="#d6336c" stroke-width="9" stroke-linecap="round"/>
+<path d="M1624,328 L1664,328" fill="none" stroke="#9a6b3f" stroke-width="9" stroke-linecap="round"/>
+<path d="M65.0,144.0 q0,-4 4,-4 H100.0 L115.0,155.0 V196.0 q0,4 -4,4 H69.0 q-4,0 -4,-4 Z" fill="#ffffff" stroke="#1b1f24" stroke-width="2.6"/><path d="M100.0,140.0 V155.0 H115.0" fill="none" stroke="#1b1f24" stroke-width="2.6"/>
+<rect x="60.0" y="165.0" width="60.0" height="22.0" rx="4" fill="#3d4651" stroke="#1b1f24" stroke-width="2.2"/>
+<path d="M65.0,248.0 q0,-4 4,-4 H100.0 L115.0,259.0 V300.0 q0,4 -4,4 H69.0 q-4,0 -4,-4 Z" fill="#ffffff" stroke="#1b1f24" stroke-width="2.6"/><path d="M100.0,244.0 V259.0 H115.0" fill="none" stroke="#1b1f24" stroke-width="2.6"/>
+<rect x="60.0" y="269.0" width="60.0" height="22.0" rx="4" fill="#3d4651" stroke="#1b1f24" stroke-width="2.2"/>
+<path d="M65.0,449.0 q0,-4 4,-4 H100.0 L115.0,460.0 V501.0 q0,4 -4,4 H69.0 q-4,0 -4,-4 Z" fill="#ffffff" stroke="#1b1f24" stroke-width="2.6"/><path d="M100.0,445.0 V460.0 H115.0" fill="none" stroke="#1b1f24" stroke-width="2.6"/>
+<rect x="60.0" y="470.0" width="60.0" height="22.0" rx="4" fill="#3d4651" stroke="#1b1f24" stroke-width="2.2"/>
+<rect x="232" y="157" width="26" height="26" rx="13" fill="#ffffff" stroke="#1b1f24" stroke-width="4"/>
+<rect x="232" y="257" width="26" height="26" rx="13" fill="#ffffff" stroke="#1b1f24" stroke-width="4"/>
+<circle cx="266" cy="249" r="10" fill="#3d4651"/><text x="266" y="253.6" font-size="13" font-weight="700" text-anchor="middle" fill="#ffffff">M</text>
+<rect x="232" y="357" width="26" height="26" rx="13" fill="#ffffff" stroke="#1b1f24" stroke-width="4"/>
+<circle cx="266" cy="349" r="10" fill="#3d4651"/><text x="266" y="353.6" font-size="13" font-weight="700" text-anchor="middle" fill="#ffffff">M</text>
+<rect x="387" y="257" width="26" height="36" rx="13" fill="#ffffff" stroke="#1b1f24" stroke-width="4"/>
+<rect x="232" y="467" width="26" height="26" rx="13" fill="#ffffff" stroke="#1b1f24" stroke-width="4"/>
+<rect x="577" y="257" width="26" height="36" rx="13" fill="#ffffff" stroke="#1b1f24" stroke-width="4"/>
+<circle cx="611" cy="249" r="10" fill="#3d4651"/><text x="611" y="253.6" font-size="13" font-weight="700" text-anchor="middle" fill="#ffffff">M</text>
+<rect x="732" y="257" width="26" height="36" rx="13" fill="#ffffff" stroke="#1b1f24" stroke-width="4"/>
+<circle cx="766" cy="249" r="10" fill="#3d4651"/><text x="766" y="253.6" font-size="13" font-weight="700" text-anchor="middle" fill="#ffffff">M</text>
+<rect x="887" y="257" width="26" height="36" rx="13" fill="#ffffff" stroke="#1b1f24" stroke-width="4"/>
+<path d="M882.0,196.4 q0,-4 4,-4 H907.2 L918.0,203.20000000000002 V231.6 q0,4 -4,4 H886.0 q-4,0 -4,-4 Z" fill="#ffffff" stroke="#1b1f24" stroke-width="2.6"/><path d="M907.2,192.4 V203.20000000000002 H918.0" fill="none" stroke="#1b1f24" stroke-width="2.6"/>
+<rect x="877.0" y="208.4" width="46.0" height="19.84" rx="4" fill="#ffffff" stroke="#1b1f24" stroke-width="2.2"/>
+<rect x="1057" y="357" width="26" height="26" rx="13" fill="#ffffff" stroke="#1b1f24" stroke-width="4"/>
+<rect x="1207" y="257" width="26" height="36" rx="13" fill="#ffffff" stroke="#1b1f24" stroke-width="4"/>
+<path d="M1202.0,196.4 q0,-4 4,-4 H1227.2 L1238.0,203.20000000000002 V231.6 q0,4 -4,4 H1206.0 q-4,0 -4,-4 Z" fill="#ffffff" stroke="#1b1f24" stroke-width="2.6"/><path d="M1227.2,192.4 V203.20000000000002 H1238.0" fill="none" stroke="#1b1f24" stroke-width="2.6"/>
+<rect x="1193.85" y="208.4" width="52.3" height="19.84" rx="4" fill="#ffffff" stroke="#1b1f24" stroke-width="2.2"/>
+<path d="M1045.0,454.0 q0,-4 4,-4 H1080.0 L1095.0,465.0 V506.0 q0,4 -4,4 H1049.0 q-4,0 -4,-4 Z" fill="#ffffff" stroke="#1b1f24" stroke-width="2.6"/><path d="M1080.0,450.0 V465.0 H1095.0" fill="none" stroke="#1b1f24" stroke-width="2.6"/>
+<rect x="1040.0" y="475.0" width="60.0" height="22.0" rx="4" fill="#3d4651" stroke="#1b1f24" stroke-width="2.2"/>
+<rect x="1207" y="467" width="26" height="26" rx="13" fill="#ffffff" stroke="#1b1f24" stroke-width="4"/>
+<rect x="1353" y="257" width="26" height="26" rx="13" fill="#ffffff" stroke="#1b1f24" stroke-width="4"/>
+<path d="M1465.0,244.0 q0,-4 4,-4 H1500.0 L1515.0,255.0 V296.0 q0,4 -4,4 H1469.0 q-4,0 -4,-4 Z" fill="#ffffff" stroke="#1b1f24" stroke-width="2.6"/><path d="M1500.0,240.0 V255.0 H1515.0" fill="none" stroke="#1b1f24" stroke-width="2.6"/>
+<rect x="1460.0" y="265.0" width="60.0" height="22.0" rx="4" fill="#ffffff" stroke="#1b1f24" stroke-width="2.2"/>
+<path d="M65.0,683.0 q0,-4 4,-4 H100.0 L115.0,694.0 V735.0 q0,4 -4,4 H69.0 q-4,0 -4,-4 Z" fill="#ffffff" stroke="#1b1f24" stroke-width="2.6"/><path d="M100.0,679.0 V694.0 H115.0" fill="none" stroke="#1b1f24" stroke-width="2.6"/>
+<rect x="60.0" y="704.0" width="60.0" height="22.0" rx="4" fill="#3d4651" stroke="#1b1f24" stroke-width="2.2"/>
+<path d="M65.0,796.0 q0,-4 4,-4 H100.0 L115.0,807.0 V848.0 q0,4 -4,4 H69.0 q-4,0 -4,-4 Z" fill="#ffffff" stroke="#1b1f24" stroke-width="2.6"/><path d="M100.0,792.0 V807.0 H115.0" fill="none" stroke="#1b1f24" stroke-width="2.6"/>
+<rect x="60.0" y="817.0" width="60.0" height="22.0" rx="4" fill="#3d4651" stroke="#1b1f24" stroke-width="2.2"/>
+<rect x="232" y="811" width="26" height="26" rx="13" fill="#ffffff" stroke="#1b1f24" stroke-width="4" stroke-dasharray="6 4"/>
+<rect x="409" y="692" width="26" height="36" rx="13" fill="#ffffff" stroke="#1b1f24" stroke-width="4" stroke-dasharray="6 4"/>
+<rect x="575" y="692" width="26" height="36" rx="13" fill="#ffffff" stroke="#1b1f24" stroke-width="4"/>
+<rect x="739" y="692" width="26" height="36" rx="13" fill="#ffffff" stroke="#1b1f24" stroke-width="4"/>
+<path d="M734.0,631.4 q0,-4 4,-4 H759.2 L770.0,638.1999999999999 V666.6 q0,4 -4,4 H738.0 q-4,0 -4,-4 Z" fill="#ffffff" stroke="#1b1f24" stroke-width="2.6"/><path d="M759.2,627.4 V638.1999999999999 H770.0" fill="none" stroke="#1b1f24" stroke-width="2.6"/>
+<rect x="721.82" y="643.4000000000001" width="60.36" height="19.84" rx="4" fill="#ffffff" stroke="#1b1f24" stroke-width="2.2"/>
+<rect x="882" y="692" width="26" height="36" rx="13" fill="#ffffff" stroke="#1b1f24" stroke-width="4"/>
+<rect x="1037" y="692" width="26" height="36" rx="13" fill="#ffffff" stroke="#1b1f24" stroke-width="4"/>
+<rect x="1192" y="692" width="26" height="36" rx="13" fill="#ffffff" stroke="#1b1f24" stroke-width="4"/>
+<circle cx="1226" cy="684" r="10" fill="#3d4651"/><text x="1226" y="688.6" font-size="13" font-weight="700" text-anchor="middle" fill="#ffffff">M</text>
+<rect x="1332" y="692" width="26" height="26" rx="13" fill="#ffffff" stroke="#1b1f24" stroke-width="4"/>
+<path d="M1327.0,631.4 q0,-4 4,-4 H1352.2 L1363.0,638.1999999999999 V666.6 q0,4 -4,4 H1331.0 q-4,0 -4,-4 Z" fill="#ffffff" stroke="#1b1f24" stroke-width="2.6"/><path d="M1352.2,627.4 V638.1999999999999 H1363.0" fill="none" stroke="#1b1f24" stroke-width="2.6"/>
+<rect x="1322.0" y="643.4000000000001" width="46.0" height="19.84" rx="4" fill="#ffffff" stroke="#1b1f24" stroke-width="2.2"/>
+<rect x="1477" y="692" width="26" height="36" rx="13" fill="#ffffff" stroke="#1b1f24" stroke-width="4"/>
+<path d="M1472.0,631.4 q0,-4 4,-4 H1497.2 L1508.0,638.1999999999999 V666.6 q0,4 -4,4 H1476.0 q-4,0 -4,-4 Z" fill="#ffffff" stroke="#1b1f24" stroke-width="2.6"/><path d="M1497.2,627.4 V638.1999999999999 H1508.0" fill="none" stroke="#1b1f24" stroke-width="2.6"/>
+<rect x="1467.0" y="643.4000000000001" width="46.0" height="19.84" rx="4" fill="#ffffff" stroke="#1b1f24" stroke-width="2.2"/>
+<rect x="1612" y="692" width="26" height="36" rx="13" fill="#ffffff" stroke="#1b1f24" stroke-width="4"/>
+<path d="M1607.0,631.4 q0,-4 4,-4 H1632.2 L1643.0,638.1999999999999 V666.6 q0,4 -4,4 H1611.0 q-4,0 -4,-4 Z" fill="#ffffff" stroke="#1b1f24" stroke-width="2.6"/><path d="M1632.2,627.4 V638.1999999999999 H1643.0" fill="none" stroke="#1b1f24" stroke-width="2.6"/>
+<rect x="1602.0" y="643.4000000000001" width="46.0" height="19.84" rx="4" fill="#ffffff" stroke="#1b1f24" stroke-width="2.2"/>
+<path d="M1715.0,683.0 q0,-4 4,-4 H1750.0 L1765.0,694.0 V735.0 q0,4 -4,4 H1719.0 q-4,0 -4,-4 Z" fill="#ffffff" stroke="#1b1f24" stroke-width="2.6"/><path d="M1750.0,679.0 V694.0 H1765.0" fill="none" stroke="#1b1f24" stroke-width="2.6"/>
+<rect x="1710.0" y="704.0" width="60.0" height="22.0" rx="4" fill="#ffffff" stroke="#1b1f24" stroke-width="2.2"/>
+<rect x="232" y="1089" width="26" height="26" rx="13" fill="#ffffff" stroke="#1b1f24" stroke-width="4"/>
+<path d="M227.0,1028.4 q0,-4 4,-4 H252.2 L263.0,1035.2 V1063.6000000000001 q0,4 -4,4 H231.0 q-4,0 -4,-4 Z" fill="#ffffff" stroke="#1b1f24" stroke-width="2.6"/><path d="M252.2,1024.4 V1035.2 H263.0" fill="none" stroke="#1b1f24" stroke-width="2.6"/>
+<rect x="222.0" y="1040.3999999999999" width="46.0" height="19.84" rx="4" fill="#ffffff" stroke="#1b1f24" stroke-width="2.2"/>
+<rect x="392" y="1089" width="26" height="26" rx="13" fill="#ffffff" stroke="#1b1f24" stroke-width="4"/>
+<path d="M387.0,1028.4 q0,-4 4,-4 H412.2 L423.0,1035.2 V1063.6000000000001 q0,4 -4,4 H391.0 q-4,0 -4,-4 Z" fill="#ffffff" stroke="#1b1f24" stroke-width="2.6"/><path d="M412.2,1024.4 V1035.2 H423.0" fill="none" stroke="#1b1f24" stroke-width="2.6"/>
+<rect x="382.0" y="1040.3999999999999" width="46.0" height="19.84" rx="4" fill="#ffffff" stroke="#1b1f24" stroke-width="2.2"/>
+<rect x="537" y="1089" width="26" height="26" rx="13" fill="#ffffff" stroke="#1b1f24" stroke-width="4"/>
+<path d="M532.0,1028.4 q0,-4 4,-4 H557.2 L568.0,1035.2 V1063.6000000000001 q0,4 -4,4 H536.0 q-4,0 -4,-4 Z" fill="#ffffff" stroke="#1b1f24" stroke-width="2.6"/><path d="M557.2,1024.4 V1035.2 H568.0" fill="none" stroke="#1b1f24" stroke-width="2.6"/>
+<rect x="515.79" y="1040.3999999999999" width="68.42" height="19.84" rx="4" fill="#ffffff" stroke="#1b1f24" stroke-width="2.2"/>
+<rect x="682" y="1089" width="26" height="26" rx="13" fill="#ffffff" stroke="#1b1f24" stroke-width="4"/>
+<rect x="837" y="1089" width="26" height="26" rx="13" fill="#ffffff" stroke="#1b1f24" stroke-width="4"/>
+<path d="M832.0,1028.4 q0,-4 4,-4 H857.2 L868.0,1035.2 V1063.6000000000001 q0,4 -4,4 H836.0 q-4,0 -4,-4 Z" fill="#ffffff" stroke="#1b1f24" stroke-width="2.6"/><path d="M857.2,1024.4 V1035.2 H868.0" fill="none" stroke="#1b1f24" stroke-width="2.6"/>
+<rect x="827.0" y="1040.3999999999999" width="46.0" height="19.84" rx="4" fill="#ffffff" stroke="#1b1f24" stroke-width="2.2"/>
+<rect x="1047" y="1089" width="26" height="26" rx="13" fill="#ffffff" stroke="#1b1f24" stroke-width="4"/>
+<path d="M1042.0,1028.4 q0,-4 4,-4 H1067.2 L1078.0,1035.2 V1063.6000000000001 q0,4 -4,4 H1046.0 q-4,0 -4,-4 Z" fill="#ffffff" stroke="#1b1f24" stroke-width="2.6"/><path d="M1067.2,1024.4 V1035.2 H1078.0" fill="none" stroke="#1b1f24" stroke-width="2.6"/>
+<rect x="1037.0" y="1040.3999999999999" width="46.0" height="19.84" rx="4" fill="#ffffff" stroke="#1b1f24" stroke-width="2.2"/>
+<rect x="232" y="1241" width="26" height="36" rx="13" fill="#ffffff" stroke="#1b1f24" stroke-width="4" stroke-dasharray="6 4"/>
+<path d="M515.0,1296.0 q0,-4 4,-4 H550.0 L565.0,1307.0 V1348.0 q0,4 -4,4 H519.0 q-4,0 -4,-4 Z" fill="#ffffff" stroke="#1b1f24" stroke-width="2.6"/><path d="M550.0,1292.0 V1307.0 H565.0" fill="none" stroke="#1b1f24" stroke-width="2.6"/>
+<rect x="510.0" y="1317.0" width="60.0" height="22.0" rx="4" fill="#3d4651" stroke="#1b1f24" stroke-width="2.2"/>
+<rect x="737" y="1241" width="26" height="26" rx="13" fill="#ffffff" stroke="#1b1f24" stroke-width="4"/>
+<path d="M732.0,1180.4 q0,-4 4,-4 H757.2 L768.0,1187.2 V1215.6000000000001 q0,4 -4,4 H736.0 q-4,0 -4,-4 Z" fill="#ffffff" stroke="#1b1f24" stroke-width="2.6"/><path d="M757.2,1176.4 V1187.2 H768.0" fill="none" stroke="#1b1f24" stroke-width="2.6"/>
+<rect x="727.0" y="1192.3999999999999" width="46.0" height="19.84" rx="4" fill="#ffffff" stroke="#1b1f24" stroke-width="2.2"/>
+<rect x="977" y="1241" width="26" height="26" rx="13" fill="#ffffff" stroke="#1b1f24" stroke-width="4"/>
+<path d="M972.0,1180.4 q0,-4 4,-4 H997.2 L1008.0,1187.2 V1215.6000000000001 q0,4 -4,4 H976.0 q-4,0 -4,-4 Z" fill="#ffffff" stroke="#1b1f24" stroke-width="2.6"/><path d="M997.2,1176.4 V1187.2 H1008.0" fill="none" stroke="#1b1f24" stroke-width="2.6"/>
+<rect x="967.0" y="1192.3999999999999" width="46.0" height="19.84" rx="4" fill="#ffffff" stroke="#1b1f24" stroke-width="2.2"/>
+<rect x="427" y="1419" width="26" height="26" rx="13" fill="#ffffff" stroke="#1b1f24" stroke-width="4"/>
+<path d="M422.0,1358.4 q0,-4 4,-4 H447.2 L458.0,1365.2 V1393.6000000000001 q0,4 -4,4 H426.0 q-4,0 -4,-4 Z" fill="#ffffff" stroke="#1b1f24" stroke-width="2.6"/><path d="M447.2,1354.4 V1365.2 H458.0" fill="none" stroke="#1b1f24" stroke-width="2.6"/>
+<rect x="417.0" y="1370.3999999999999" width="46.0" height="19.84" rx="4" fill="#ffffff" stroke="#1b1f24" stroke-width="2.2"/>
+<rect x="572" y="1419" width="26" height="26" rx="13" fill="#ffffff" stroke="#1b1f24" stroke-width="4"/>
+<rect x="715" y="1419" width="26" height="26" rx="13" fill="#ffffff" stroke="#1b1f24" stroke-width="4"/>
+<path d="M710.0,1358.4 q0,-4 4,-4 H735.2 L746.0,1365.2 V1393.6000000000001 q0,4 -4,4 H714.0 q-4,0 -4,-4 Z" fill="#ffffff" stroke="#1b1f24" stroke-width="2.6"/><path d="M735.2,1354.4 V1365.2 H746.0" fill="none" stroke="#1b1f24" stroke-width="2.6"/>
+<rect x="705.0" y="1370.3999999999999" width="46.0" height="19.84" rx="4" fill="#ffffff" stroke="#1b1f24" stroke-width="2.2"/>
+<rect x="882" y="1419" width="26" height="26" rx="13" fill="#ffffff" stroke="#1b1f24" stroke-width="4"/>
+<path d="M877.0,1358.4 q0,-4 4,-4 H902.2 L913.0,1365.2 V1393.6000000000001 q0,4 -4,4 H881.0 q-4,0 -4,-4 Z" fill="#ffffff" stroke="#1b1f24" stroke-width="2.6"/><path d="M902.2,1354.4 V1365.2 H913.0" fill="none" stroke="#1b1f24" stroke-width="2.6"/>
+<rect x="872.0" y="1370.3999999999999" width="46.0" height="19.84" rx="4" fill="#ffffff" stroke="#1b1f24" stroke-width="2.2"/>
+<rect x="1045" y="1419" width="26" height="26" rx="13" fill="#ffffff" stroke="#1b1f24" stroke-width="4"/>
+<path d="M1040.0,1358.4 q0,-4 4,-4 H1065.2 L1076.0,1365.2 V1393.6000000000001 q0,4 -4,4 H1044.0 q-4,0 -4,-4 Z" fill="#ffffff" stroke="#1b1f24" stroke-width="2.6"/><path d="M1065.2,1354.4 V1365.2 H1076.0" fill="none" stroke="#1b1f24" stroke-width="2.6"/>
+<rect x="1035.0" y="1370.3999999999999" width="46.0" height="19.84" rx="4" fill="#ffffff" stroke="#1b1f24" stroke-width="2.2"/>
+<rect x="1212" y="1419" width="26" height="36" rx="13" fill="#ffffff" stroke="#1b1f24" stroke-width="4"/>
+<path d="M1207.0,1358.4 q0,-4 4,-4 H1232.2 L1243.0,1365.2 V1393.6000000000001 q0,4 -4,4 H1211.0 q-4,0 -4,-4 Z" fill="#ffffff" stroke="#1b1f24" stroke-width="2.6"/><path d="M1232.2,1354.4 V1365.2 H1243.0" fill="none" stroke="#1b1f24" stroke-width="2.6"/>
+<rect x="1202.0" y="1370.3999999999999" width="46.0" height="19.84" rx="4" fill="#ffffff" stroke="#1b1f24" stroke-width="2.2"/>
+<path d="M220.0,1454.0 q0,-4 4,-4 H255.0 L270.0,1465.0 V1506.0 q0,4 -4,4 H224.0 q-4,0 -4,-4 Z" fill="#ffffff" stroke="#1b1f24" stroke-width="2.6"/><path d="M255.0,1450.0 V1465.0 H270.0" fill="none" stroke="#1b1f24" stroke-width="2.6"/>
+<rect x="215.0" y="1475.0" width="60.0" height="22.0" rx="4" fill="#3d4651" stroke="#1b1f24" stroke-width="2.2"/>
+<rect x="572" y="1567" width="26" height="26" rx="13" fill="#ffffff" stroke="#1b1f24" stroke-width="4"/>
+<path d="M567.0,1506.4 q0,-4 4,-4 H592.2 L603.0,1513.2 V1541.6000000000001 q0,4 -4,4 H571.0 q-4,0 -4,-4 Z" fill="#ffffff" stroke="#1b1f24" stroke-width="2.6"/><path d="M592.2,1502.4 V1513.2 H603.0" fill="none" stroke="#1b1f24" stroke-width="2.6"/>
+<rect x="562.0" y="1518.3999999999999" width="46.0" height="19.84" rx="4" fill="#ffffff" stroke="#1b1f24" stroke-width="2.2"/>
+<rect x="882" y="1567" width="26" height="26" rx="13" fill="#ffffff" stroke="#1b1f24" stroke-width="4"/>
+<path d="M877.0,1506.4 q0,-4 4,-4 H902.2 L913.0,1513.2 V1541.6000000000001 q0,4 -4,4 H881.0 q-4,0 -4,-4 Z" fill="#ffffff" stroke="#1b1f24" stroke-width="2.6"/><path d="M902.2,1502.4 V1513.2 H913.0" fill="none" stroke="#1b1f24" stroke-width="2.6"/>
+<rect x="872.0" y="1518.3999999999999" width="46.0" height="19.84" rx="4" fill="#ffffff" stroke="#1b1f24" stroke-width="2.2"/>
+<path d="M1475.0,1433.0 q0,-4 4,-4 H1510.0 L1525.0,1444.0 V1485.0 q0,4 -4,4 H1479.0 q-4,0 -4,-4 Z" fill="#ffffff" stroke="#1b1f24" stroke-width="2.6"/><path d="M1510.0,1429.0 V1444.0 H1525.0" fill="none" stroke="#1b1f24" stroke-width="2.6"/>
+<rect x="1470.0" y="1454.0" width="60.0" height="22.0" rx="4" fill="#ffffff" stroke="#1b1f24" stroke-width="2.2"/>
+<path d="M1620.0,1433.0 q0,-4 4,-4 H1655.0 L1670.0,1444.0 V1485.0 q0,4 -4,4 H1624.0 q-4,0 -4,-4 Z" fill="#ffffff" stroke="#1b1f24" stroke-width="2.6"/><path d="M1655.0,1429.0 V1444.0 H1670.0" fill="none" stroke="#1b1f24" stroke-width="2.6"/>
+<rect x="1615.0" y="1454.0" width="60.0" height="22.0" rx="4" fill="#ffffff" stroke="#1b1f24" stroke-width="2.2"/>
+<path d="M1765.0,1433.0 q0,-4 4,-4 H1800.0 L1815.0,1444.0 V1485.0 q0,4 -4,4 H1769.0 q-4,0 -4,-4 Z" fill="#ffffff" stroke="#1b1f24" stroke-width="2.6"/><path d="M1800.0,1429.0 V1444.0 H1815.0" fill="none" stroke="#1b1f24" stroke-width="2.6"/>
+<rect x="1760.0" y="1454.0" width="60.0" height="22.0" rx="4" fill="#ffffff" stroke="#1b1f24" stroke-width="2.2"/>
+<rect x="1487" y="1281" width="26" height="56" rx="13" fill="#ffffff" stroke="#1b1f24" stroke-width="4"/>
+<rect x="1632" y="1296" width="26" height="26" rx="13" fill="#ffffff" stroke="#1b1f24" stroke-width="4"/>
+<rect x="1777" y="1296" width="26" height="26" rx="13" fill="#ffffff" stroke="#1b1f24" stroke-width="4"/>
+<circle cx="1644" cy="367" r="11" fill="#ffffff" stroke="#1b1f24" stroke-width="4"/>
+<circle cx="1644" cy="401" r="11" fill="#ffffff" stroke="#1b1f24" stroke-width="4" stroke-dasharray="6 4"/>
+<circle cx="1644" cy="435" r="10" fill="#3d4651"/><text x="1644" y="439.6" font-size="13" font-weight="700" text-anchor="middle" fill="#ffffff">M</text>
+<path d="M1614.0,459.4 q0,-4 4,-4 H1639.2 L1650.0,466.2 V494.59999999999997 q0,4 -4,4 H1618.0 q-4,0 -4,-4 Z" fill="#ffffff" stroke="#1b1f24" stroke-width="2.6"/><path d="M1639.2,455.4 V466.2 H1650.0" fill="none" stroke="#1b1f24" stroke-width="2.6"/>
+<rect x="1609.0" y="471.4" width="46.0" height="19.84" rx="4" fill="#3d4651" stroke="#1b1f24" stroke-width="2.2"/>
+<path d="M1664.0,459.4 q0,-4 4,-4 H1689.2 L1700.0,466.2 V494.59999999999997 q0,4 -4,4 H1668.0 q-4,0 -4,-4 Z" fill="#ffffff" stroke="#1b1f24" stroke-width="2.6"/><path d="M1689.2,455.4 V466.2 H1700.0" fill="none" stroke="#1b1f24" stroke-width="2.6"/>
+<rect x="1659.0" y="471.4" width="46.0" height="19.84" rx="4" fill="#ffffff" stroke="#1b1f24" stroke-width="2.2"/>
+<text x="34" y="52" font-size="40" font-weight="700" text-anchor="start" fill="#1b1f24">nf-demorigin</text>
+<text x="296" y="52" font-size="21" font-weight="400" text-anchor="start" fill="#57606a">demographic modelling with GADMA2, and the geographic origin and spread of a species</text>
+<text x="54" y="116" font-size="23" font-weight="700" text-anchor="start" fill="#1b1f24">1  Variant calling from reads  (--input)</text>
+<text x="90" y="181.4" font-size="15" font-weight="700" text-anchor="middle" fill="#ffffff">fasta</text>
+<text x="90" y="219.0" font-size="15" font-weight="700" text-anchor="middle" fill="#1b1f24" stroke="#f1f3f5" stroke-width="5" paint-order="stroke" stroke-linejoin="round">Reference</text>
+<text x="90" y="285.4" font-size="15" font-weight="700" text-anchor="middle" fill="#ffffff">fastq</text>
+<text x="90" y="323.0" font-size="15" font-weight="700" text-anchor="middle" fill="#1b1f24" stroke="#f1f3f5" stroke-width="5" paint-order="stroke" stroke-linejoin="round">Reads</text>
+<text x="90" y="340.0" font-size="15" font-weight="400" text-anchor="middle" fill="#57606a" stroke="#f1f3f5" stroke-width="5" paint-order="stroke" stroke-linejoin="round">+ samplesheet</text>
+<text x="90" y="486.4" font-size="15" font-weight="700" text-anchor="middle" fill="#ffffff">bam</text>
+<text x="90" y="524.0" font-size="15" font-weight="700" text-anchor="middle" fill="#1b1f24" stroke="#f1f3f5" stroke-width="5" paint-order="stroke" stroke-linejoin="round">Aligned reads</text>
+<text x="245" y="205" font-size="17" font-weight="700" text-anchor="middle" fill="#1b1f24" stroke="#f1f3f5" stroke-width="5" paint-order="stroke" stroke-linejoin="round">Index reference</text>
+<text x="245" y="224" font-size="15" font-weight="400" text-anchor="middle" fill="#57606a" stroke="#f1f3f5" stroke-width="5" paint-order="stroke" stroke-linejoin="round">samtools, bwa-mem2, GATK</text>
+<text x="245" y="305" font-size="17" font-weight="700" text-anchor="middle" fill="#1b1f24" stroke="#f1f3f5" stroke-width="5" paint-order="stroke" stroke-linejoin="round">Trim</text>
+<text x="245" y="324" font-size="15" font-weight="400" text-anchor="middle" fill="#57606a" stroke="#f1f3f5" stroke-width="5" paint-order="stroke" stroke-linejoin="round">fastp</text>
+<text x="245" y="405" font-size="17" font-weight="700" text-anchor="middle" fill="#1b1f24" stroke="#f1f3f5" stroke-width="5" paint-order="stroke" stroke-linejoin="round">Trim + merge pairs</text>
+<text x="245" y="424" font-size="15" font-weight="400" text-anchor="middle" fill="#57606a" stroke="#f1f3f5" stroke-width="5" paint-order="stroke" stroke-linejoin="round">fastp</text>
+<text x="400" y="315" font-size="17" font-weight="700" text-anchor="middle" fill="#1b1f24" stroke="#f1f3f5" stroke-width="5" paint-order="stroke" stroke-linejoin="round">Map</text>
+<text x="400" y="334" font-size="15" font-weight="400" text-anchor="middle" fill="#57606a" stroke="#f1f3f5" stroke-width="5" paint-order="stroke" stroke-linejoin="round">bwa-mem2, samtools</text>
+<text x="245" y="515" font-size="17" font-weight="700" text-anchor="middle" fill="#1b1f24" stroke="#f1f3f5" stroke-width="5" paint-order="stroke" stroke-linejoin="round">Set read groups</text>
+<text x="245" y="534" font-size="15" font-weight="400" text-anchor="middle" fill="#57606a" stroke="#f1f3f5" stroke-width="5" paint-order="stroke" stroke-linejoin="round">samtools</text>
+<text x="590" y="315" font-size="17" font-weight="700" text-anchor="middle" fill="#1b1f24" stroke="#f1f3f5" stroke-width="5" paint-order="stroke" stroke-linejoin="round">Mark duplicates</text>
+<text x="590" y="334" font-size="15" font-weight="400" text-anchor="middle" fill="#57606a" stroke="#f1f3f5" stroke-width="5" paint-order="stroke" stroke-linejoin="round">GATK MarkDuplicates</text>
+<text x="590" y="351" font-size="15" font-weight="400" text-anchor="middle" fill="#57606a" stroke="#f1f3f5" stroke-width="5" paint-order="stroke" stroke-linejoin="round">dedup_merged.py</text>
+<text x="745" y="315" font-size="17" font-weight="700" text-anchor="middle" fill="#1b1f24" stroke="#f1f3f5" stroke-width="5" paint-order="stroke" stroke-linejoin="round">Alignment stats</text>
+<text x="745" y="334" font-size="15" font-weight="400" text-anchor="middle" fill="#57606a" stroke="#f1f3f5" stroke-width="5" paint-order="stroke" stroke-linejoin="round">samtools stats</text>
+<text x="900" y="315" font-size="17" font-weight="700" text-anchor="middle" fill="#1b1f24" stroke="#f1f3f5" stroke-width="5" paint-order="stroke" stroke-linejoin="round">Mapping +</text>
+<text x="900" y="334" font-size="17" font-weight="700" text-anchor="middle" fill="#1b1f24" stroke="#f1f3f5" stroke-width="5" paint-order="stroke" stroke-linejoin="round">damage QC</text>
+<text x="900" y="353" font-size="15" font-weight="400" text-anchor="middle" fill="#57606a" stroke="#f1f3f5" stroke-width="5" paint-order="stroke" stroke-linejoin="round">bam_qc.py</text>
+<text x="900" y="370" font-size="15" font-weight="400" text-anchor="middle" fill="#57606a" stroke="#f1f3f5" stroke-width="5" paint-order="stroke" stroke-linejoin="round">mapping_summary.py</text>
+<text x="900" y="223.0" font-size="13" font-weight="700" text-anchor="middle" fill="#1b1f24">tsv</text>
+<text x="1070" y="405" font-size="17" font-weight="700" text-anchor="middle" fill="#1b1f24" stroke="#f1f3f5" stroke-width="5" paint-order="stroke" stroke-linejoin="round">Mask read ends</text>
+<text x="1070" y="424" font-size="15" font-weight="400" text-anchor="middle" fill="#57606a" stroke="#f1f3f5" stroke-width="5" paint-order="stroke" stroke-linejoin="round">mask_damage.py</text>
+<text x="1220" y="315" font-size="17" font-weight="700" text-anchor="middle" fill="#1b1f24" stroke="#f1f3f5" stroke-width="5" paint-order="stroke" stroke-linejoin="round">Call variants</text>
+<text x="1220" y="334" font-size="15" font-weight="400" text-anchor="middle" fill="#57606a" stroke="#f1f3f5" stroke-width="5" paint-order="stroke" stroke-linejoin="round">GATK</text>
+<text x="1220" y="351" font-size="15" font-weight="400" text-anchor="middle" fill="#57606a" stroke="#f1f3f5" stroke-width="5" paint-order="stroke" stroke-linejoin="round">HaplotypeCaller</text>
+<text x="1220" y="223.0" font-size="13" font-weight="700" text-anchor="middle" fill="#1b1f24">g.vcf</text>
+<text x="1070" y="491.4" font-size="15" font-weight="700" text-anchor="middle" fill="#ffffff">g.vcf</text>
+<text x="1070" y="529.0" font-size="15" font-weight="700" text-anchor="middle" fill="#1b1f24" stroke="#f1f3f5" stroke-width="5" paint-order="stroke" stroke-linejoin="round">Existing GVCFs</text>
+<text x="1220" y="515" font-size="17" font-weight="700" text-anchor="middle" fill="#1b1f24" stroke="#f1f3f5" stroke-width="5" paint-order="stroke" stroke-linejoin="round">Check + index</text>
+<text x="1220" y="534" font-size="15" font-weight="400" text-anchor="middle" fill="#57606a" stroke="#f1f3f5" stroke-width="5" paint-order="stroke" stroke-linejoin="round">GATK, bcftools</text>
+<text x="1366" y="305" font-size="17" font-weight="700" text-anchor="middle" fill="#1b1f24" stroke="#f1f3f5" stroke-width="5" paint-order="stroke" stroke-linejoin="round">Joint genotyping</text>
+<text x="1366" y="324" font-size="15" font-weight="400" text-anchor="middle" fill="#57606a" stroke="#f1f3f5" stroke-width="5" paint-order="stroke" stroke-linejoin="round">GATK GenomicsDB</text>
+<text x="1366" y="341" font-size="15" font-weight="400" text-anchor="middle" fill="#57606a" stroke="#f1f3f5" stroke-width="5" paint-order="stroke" stroke-linejoin="round">+ GenotypeGVCFs</text>
+<text x="1490" y="281.4" font-size="15" font-weight="700" text-anchor="middle" fill="#1b1f24">vcf</text>
+<text x="1490" y="319.0" font-size="15" font-weight="700" text-anchor="middle" fill="#1b1f24" stroke="#f1f3f5" stroke-width="5" paint-order="stroke" stroke-linejoin="round">Cohort VCF</text>
+<text x="190" y="642" font-size="23" font-weight="700" text-anchor="start" fill="#1b1f24">2  Polarise alleles and VCF quality control</text>
+<text x="735" y="846" font-size="15" font-weight="400" text-anchor="middle" fill="#57606a">--skip_qc: VCF already filtered</text>
+<text x="90" y="720.4" font-size="15" font-weight="700" text-anchor="middle" fill="#ffffff">vcf</text>
+<text x="90" y="758.0" font-size="15" font-weight="700" text-anchor="middle" fill="#1b1f24" stroke="#f1f3f5" stroke-width="5" paint-order="stroke" stroke-linejoin="round">VCF + popmap</text>
+<text x="90" y="833.4" font-size="15" font-weight="700" text-anchor="middle" fill="#ffffff">fasta</text>
+<text x="90" y="871.0" font-size="15" font-weight="700" text-anchor="middle" fill="#1b1f24" stroke="#f1f3f5" stroke-width="5" paint-order="stroke" stroke-linejoin="round">Outgroup</text>
+<text x="90" y="888.0" font-size="15" font-weight="400" text-anchor="middle" fill="#57606a" stroke="#f1f3f5" stroke-width="5" paint-order="stroke" stroke-linejoin="round">genomes / reads</text>
+<text x="245" y="859" font-size="17" font-weight="700" text-anchor="middle" fill="#1b1f24" stroke="#f1f3f5" stroke-width="5" paint-order="stroke" stroke-linejoin="round">Align outgroup</text>
+<text x="245" y="878" font-size="15" font-weight="400" text-anchor="middle" fill="#57606a" stroke="#f1f3f5" stroke-width="5" paint-order="stroke" stroke-linejoin="round">minimap2, samtools</text>
+<text x="422" y="750" font-size="17" font-weight="700" text-anchor="middle" fill="#1b1f24" stroke="#f1f3f5" stroke-width="5" paint-order="stroke" stroke-linejoin="round">Ancestral alleles</text>
+<text x="422" y="769" font-size="15" font-weight="400" text-anchor="middle" fill="#57606a" stroke="#f1f3f5" stroke-width="5" paint-order="stroke" stroke-linejoin="round">bcftools</text>
+<text x="588" y="750" font-size="17" font-weight="700" text-anchor="middle" fill="#1b1f24" stroke="#f1f3f5" stroke-width="5" paint-order="stroke" stroke-linejoin="round">Site + genotype filter</text>
+<text x="588" y="769" font-size="15" font-weight="400" text-anchor="middle" fill="#57606a" stroke="#f1f3f5" stroke-width="5" paint-order="stroke" stroke-linejoin="round">bcftools</text>
+<text x="752" y="750" font-size="17" font-weight="700" text-anchor="middle" fill="#1b1f24" stroke="#f1f3f5" stroke-width="5" paint-order="stroke" stroke-linejoin="round">Sample QC</text>
+<text x="752" y="769" font-size="15" font-weight="400" text-anchor="middle" fill="#57606a" stroke="#f1f3f5" stroke-width="5" paint-order="stroke" stroke-linejoin="round">vcf_sample_qc.py</text>
+<text x="752" y="658.0" font-size="13" font-weight="700" text-anchor="middle" fill="#1b1f24">popmap</text>
+<text x="895" y="750" font-size="17" font-weight="700" text-anchor="middle" fill="#1b1f24" stroke="#f1f3f5" stroke-width="5" paint-order="stroke" stroke-linejoin="round">Mixture check</text>
+<text x="895" y="769" font-size="15" font-weight="400" text-anchor="middle" fill="#57606a" stroke="#f1f3f5" stroke-width="5" paint-order="stroke" stroke-linejoin="round">genotype_qc.py</text>
+<text x="1050" y="750" font-size="17" font-weight="700" text-anchor="middle" fill="#1b1f24" stroke="#f1f3f5" stroke-width="5" paint-order="stroke" stroke-linejoin="round">Final filter + thin</text>
+<text x="1050" y="769" font-size="15" font-weight="400" text-anchor="middle" fill="#57606a" stroke="#f1f3f5" stroke-width="5" paint-order="stroke" stroke-linejoin="round">bcftools</text>
+<text x="1205" y="750" font-size="17" font-weight="700" text-anchor="middle" fill="#1b1f24" stroke="#f1f3f5" stroke-width="5" paint-order="stroke" stroke-linejoin="round">VCF stats</text>
+<text x="1205" y="769" font-size="15" font-weight="400" text-anchor="middle" fill="#57606a" stroke="#f1f3f5" stroke-width="5" paint-order="stroke" stroke-linejoin="round">bcftools stats</text>
+<text x="1345" y="750" font-size="17" font-weight="700" text-anchor="middle" fill="#1b1f24" stroke="#f1f3f5" stroke-width="5" paint-order="stroke" stroke-linejoin="round">Callable sites</text>
+<text x="1345" y="769" font-size="15" font-weight="400" text-anchor="middle" fill="#57606a" stroke="#f1f3f5" stroke-width="5" paint-order="stroke" stroke-linejoin="round">callable_sites.py</text>
+<text x="1345" y="658.0" font-size="13" font-weight="700" text-anchor="middle" fill="#1b1f24">json</text>
+<text x="1490" y="750" font-size="17" font-weight="700" text-anchor="middle" fill="#1b1f24" stroke="#f1f3f5" stroke-width="5" paint-order="stroke" stroke-linejoin="round">Genotype QC</text>
+<text x="1490" y="769" font-size="15" font-weight="400" text-anchor="middle" fill="#57606a" stroke="#f1f3f5" stroke-width="5" paint-order="stroke" stroke-linejoin="round">genotype_qc.py</text>
+<text x="1490" y="658.0" font-size="13" font-weight="700" text-anchor="middle" fill="#1b1f24">tsv</text>
+<text x="1625" y="750" font-size="17" font-weight="700" text-anchor="middle" fill="#1b1f24" stroke="#f1f3f5" stroke-width="5" paint-order="stroke" stroke-linejoin="round">Clonality</text>
+<text x="1625" y="769" font-size="15" font-weight="400" text-anchor="middle" fill="#57606a" stroke="#f1f3f5" stroke-width="5" paint-order="stroke" stroke-linejoin="round">clonality.py</text>
+<text x="1625" y="658.0" font-size="13" font-weight="700" text-anchor="middle" fill="#1b1f24">tsv</text>
+<text x="114" y="1002" font-size="23" font-weight="700" text-anchor="start" fill="#1b1f24">3  Population models  (four lines of evidence)</text>
+<text x="1444" y="1002" font-size="23" font-weight="700" text-anchor="start" fill="#1b1f24">4  Report</text>
+<text x="1444" y="1032" font-size="15" font-weight="400" text-anchor="start" fill="#57606a">QC tables from stages 1 and 2 also feed</text>
+<text x="1444" y="1051" font-size="15" font-weight="400" text-anchor="start" fill="#57606a">the report and the workbook.</text>
+<text x="1740" y="720.4" font-size="15" font-weight="700" text-anchor="middle" fill="#1b1f24">vcf</text>
+<text x="1740" y="758.0" font-size="15" font-weight="700" text-anchor="middle" fill="#1b1f24" stroke="#f1f3f5" stroke-width="5" paint-order="stroke" stroke-linejoin="round">Analysis VCF</text>
+<text x="1740" y="775.0" font-size="15" font-weight="400" text-anchor="middle" fill="#57606a" stroke="#f1f3f5" stroke-width="5" paint-order="stroke" stroke-linejoin="round">all SNPs,</text>
+<text x="1740" y="792.0" font-size="15" font-weight="400" text-anchor="middle" fill="#57606a" stroke="#f1f3f5" stroke-width="5" paint-order="stroke" stroke-linejoin="round">LD-thinned</text>
+<text x="245" y="1137" font-size="17" font-weight="700" text-anchor="middle" fill="#1b1f24" stroke="#f1f3f5" stroke-width="5" paint-order="stroke" stroke-linejoin="round">Introductions</text>
+<text x="245" y="1156" font-size="15" font-weight="400" text-anchor="middle" fill="#57606a" stroke="#f1f3f5" stroke-width="5" paint-order="stroke" stroke-linejoin="round">introductions.py</text>
+<text x="245" y="1055.0" font-size="13" font-weight="700" text-anchor="middle" fill="#1b1f24">tsv</text>
+<text x="405" y="1137" font-size="17" font-weight="700" text-anchor="middle" fill="#1b1f24" stroke="#f1f3f5" stroke-width="5" paint-order="stroke" stroke-linejoin="round">f-statistics</text>
+<text x="405" y="1156" font-size="15" font-weight="400" text-anchor="middle" fill="#57606a" stroke="#f1f3f5" stroke-width="5" paint-order="stroke" stroke-linejoin="round">structure_stats.py</text>
+<text x="405" y="1055.0" font-size="13" font-weight="700" text-anchor="middle" fill="#1b1f24">tsv</text>
+<text x="550" y="1137" font-size="17" font-weight="700" text-anchor="middle" fill="#1b1f24" stroke="#f1f3f5" stroke-width="5" paint-order="stroke" stroke-linejoin="round">Migration tree</text>
+<text x="550" y="1156" font-size="15" font-weight="400" text-anchor="middle" fill="#57606a" stroke="#f1f3f5" stroke-width="5" paint-order="stroke" stroke-linejoin="round">TreeMix</text>
+<text x="550" y="1055.0" font-size="13" font-weight="700" text-anchor="middle" fill="#1b1f24">treeout</text>
+<text x="695" y="1137" font-size="17" font-weight="700" text-anchor="middle" fill="#1b1f24" stroke="#f1f3f5" stroke-width="5" paint-order="stroke" stroke-linejoin="round">Prepare K runs</text>
+<text x="695" y="1156" font-size="15" font-weight="400" text-anchor="middle" fill="#57606a" stroke="#f1f3f5" stroke-width="5" paint-order="stroke" stroke-linejoin="round">PLINK, bcftools</text>
+<text x="850" y="1137" font-size="17" font-weight="700" text-anchor="middle" fill="#1b1f24" stroke="#f1f3f5" stroke-width="5" paint-order="stroke" stroke-linejoin="round">Ancestry, K = 1..n</text>
+<text x="850" y="1156" font-size="15" font-weight="400" text-anchor="middle" fill="#57606a" stroke="#f1f3f5" stroke-width="5" paint-order="stroke" stroke-linejoin="round">ADMIXTURE</text>
+<text x="850" y="1055.0" font-size="13" font-weight="700" text-anchor="middle" fill="#1b1f24">Q</text>
+<text x="1060" y="1137" font-size="17" font-weight="700" text-anchor="middle" fill="#1b1f24" stroke="#f1f3f5" stroke-width="5" paint-order="stroke" stroke-linejoin="round">Date each lineage</text>
+<text x="1060" y="1156" font-size="15" font-weight="400" text-anchor="middle" fill="#57606a" stroke="#f1f3f5" stroke-width="5" paint-order="stroke" stroke-linejoin="round">GADMA2 (source + lineage)</text>
+<text x="1060" y="1055.0" font-size="13" font-weight="700" text-anchor="middle" fill="#1b1f24">json</text>
+<text x="245" y="1299" font-size="17" font-weight="700" text-anchor="middle" fill="#1b1f24" stroke="#f1f3f5" stroke-width="5" paint-order="stroke" stroke-linejoin="round">Refine populations</text>
+<text x="245" y="1318" font-size="15" font-weight="400" text-anchor="middle" fill="#57606a" stroke="#f1f3f5" stroke-width="5" paint-order="stroke" stroke-linejoin="round">refine_populations.py</text>
+<text x="540" y="1333.4" font-size="15" font-weight="700" text-anchor="middle" fill="#ffffff">csv</text>
+<text x="577" y="1352" font-size="15" font-weight="700" text-anchor="start" fill="#1b1f24" stroke="#f1f3f5" stroke-width="5" paint-order="stroke" stroke-linejoin="round">Coordinates</text>
+<text x="750" y="1289" font-size="17" font-weight="700" text-anchor="middle" fill="#1b1f24" stroke="#f1f3f5" stroke-width="5" paint-order="stroke" stroke-linejoin="round">Expansion origin (ψ, TDOA)</text>
+<text x="750" y="1308" font-size="15" font-weight="400" text-anchor="middle" fill="#57606a" stroke="#f1f3f5" stroke-width="5" paint-order="stroke" stroke-linejoin="round">demorigin_tools.py</text>
+<text x="750" y="1207.0" font-size="13" font-weight="700" text-anchor="middle" fill="#1b1f24">tsv</text>
+<text x="990" y="1289" font-size="17" font-weight="700" text-anchor="middle" fill="#1b1f24" stroke="#f1f3f5" stroke-width="5" paint-order="stroke" stroke-linejoin="round">Diversity cline</text>
+<text x="990" y="1308" font-size="15" font-weight="400" text-anchor="middle" fill="#57606a" stroke="#f1f3f5" stroke-width="5" paint-order="stroke" stroke-linejoin="round">demorigin_tools.py</text>
+<text x="990" y="1207.0" font-size="13" font-weight="700" text-anchor="middle" fill="#1b1f24">tsv</text>
+<text x="440" y="1467" font-size="17" font-weight="700" text-anchor="middle" fill="#1b1f24" stroke="#f1f3f5" stroke-width="5" paint-order="stroke" stroke-linejoin="round">Build SFS</text>
+<text x="440" y="1486" font-size="15" font-weight="400" text-anchor="middle" fill="#57606a" stroke="#f1f3f5" stroke-width="5" paint-order="stroke" stroke-linejoin="round">demorigin_tools.py</text>
+<text x="440" y="1385.0" font-size="13" font-weight="700" text-anchor="middle" fill="#1b1f24">fs</text>
+<text x="585" y="1467" font-size="17" font-weight="700" text-anchor="middle" fill="#1b1f24" stroke="#f1f3f5" stroke-width="5" paint-order="stroke" stroke-linejoin="round">Fit models</text>
+<text x="585" y="1486" font-size="15" font-weight="400" text-anchor="middle" fill="#57606a" stroke="#f1f3f5" stroke-width="5" paint-order="stroke" stroke-linejoin="round">GADMA2, moments</text>
+<text x="728" y="1467" font-size="17" font-weight="700" text-anchor="middle" fill="#1b1f24" stroke="#f1f3f5" stroke-width="5" paint-order="stroke" stroke-linejoin="round">Summarise fits</text>
+<text x="728" y="1486" font-size="15" font-weight="400" text-anchor="middle" fill="#57606a" stroke="#f1f3f5" stroke-width="5" paint-order="stroke" stroke-linejoin="round">moments, demes</text>
+<text x="728" y="1385.0" font-size="13" font-weight="700" text-anchor="middle" fill="#1b1f24">yml</text>
+<text x="895" y="1467" font-size="17" font-weight="700" text-anchor="middle" fill="#1b1f24" stroke="#f1f3f5" stroke-width="5" paint-order="stroke" stroke-linejoin="round">Confidence intervals</text>
+<text x="895" y="1486" font-size="15" font-weight="400" text-anchor="middle" fill="#57606a" stroke="#f1f3f5" stroke-width="5" paint-order="stroke" stroke-linejoin="round">Godambe, moments</text>
+<text x="895" y="1385.0" font-size="13" font-weight="700" text-anchor="middle" fill="#1b1f24">tsv</text>
+<text x="1058" y="1467" font-size="17" font-weight="700" text-anchor="middle" fill="#1b1f24" stroke="#f1f3f5" stroke-width="5" paint-order="stroke" stroke-linejoin="round">Refit fallback</text>
+<text x="1058" y="1486" font-size="15" font-weight="400" text-anchor="middle" fill="#57606a" stroke="#f1f3f5" stroke-width="5" paint-order="stroke" stroke-linejoin="round">moments</text>
+<text x="1058" y="1385.0" font-size="13" font-weight="700" text-anchor="middle" fill="#1b1f24">tsv</text>
+<text x="1225" y="1477" font-size="17" font-weight="700" text-anchor="middle" fill="#1b1f24" stroke="#f1f3f5" stroke-width="5" paint-order="stroke" stroke-linejoin="round">Museum-date bias</text>
+<text x="1225" y="1496" font-size="15" font-weight="400" text-anchor="middle" fill="#57606a" stroke="#f1f3f5" stroke-width="5" paint-order="stroke" stroke-linejoin="round">msprime, moments</text>
+<text x="1225" y="1385.0" font-size="13" font-weight="700" text-anchor="middle" fill="#1b1f24">tsv</text>
+<text x="245" y="1491.4" font-size="15" font-weight="700" text-anchor="middle" fill="#ffffff">csv</text>
+<text x="245" y="1529.0" font-size="15" font-weight="700" text-anchor="middle" fill="#1b1f24" stroke="#f1f3f5" stroke-width="5" paint-order="stroke" stroke-linejoin="round">Collection years</text>
+<text x="585" y="1615" font-size="17" font-weight="700" text-anchor="middle" fill="#1b1f24" stroke="#f1f3f5" stroke-width="5" paint-order="stroke" stroke-linejoin="round">Old-specimen sensitivity</text>
+<text x="585" y="1634" font-size="15" font-weight="400" text-anchor="middle" fill="#57606a" stroke="#f1f3f5" stroke-width="5" paint-order="stroke" stroke-linejoin="round">old_sample_sensitivity.py</text>
+<text x="585" y="1533.0" font-size="13" font-weight="700" text-anchor="middle" fill="#1b1f24">tsv</text>
+<text x="895" y="1615" font-size="17" font-weight="700" text-anchor="middle" fill="#1b1f24" stroke="#f1f3f5" stroke-width="5" paint-order="stroke" stroke-linejoin="round">Temporal signal</text>
+<text x="895" y="1634" font-size="15" font-weight="400" text-anchor="middle" fill="#57606a" stroke="#f1f3f5" stroke-width="5" paint-order="stroke" stroke-linejoin="round">temporal_signal.py</text>
+<text x="895" y="1533.0" font-size="13" font-weight="700" text-anchor="middle" fill="#1b1f24">json</text>
+<text x="1500" y="1470.4" font-size="15" font-weight="700" text-anchor="middle" fill="#1b1f24">html</text>
+<text x="1500" y="1508.0" font-size="15" font-weight="700" text-anchor="middle" fill="#1b1f24" stroke="#f1f3f5" stroke-width="5" paint-order="stroke" stroke-linejoin="round">Science report</text>
+<text x="1500" y="1525.0" font-size="15" font-weight="400" text-anchor="middle" fill="#57606a" stroke="#f1f3f5" stroke-width="5" paint-order="stroke" stroke-linejoin="round">maps, figures</text>
+<text x="1645" y="1470.4" font-size="15" font-weight="700" text-anchor="middle" fill="#1b1f24">xlsx</text>
+<text x="1645" y="1508.0" font-size="15" font-weight="700" text-anchor="middle" fill="#1b1f24" stroke="#f1f3f5" stroke-width="5" paint-order="stroke" stroke-linejoin="round">Workbook</text>
+<text x="1645" y="1525.0" font-size="15" font-weight="400" text-anchor="middle" fill="#57606a" stroke="#f1f3f5" stroke-width="5" paint-order="stroke" stroke-linejoin="round">all statistics</text>
+<text x="1790" y="1470.4" font-size="15" font-weight="700" text-anchor="middle" fill="#1b1f24">html</text>
+<text x="1790" y="1508.0" font-size="15" font-weight="700" text-anchor="middle" fill="#1b1f24" stroke="#f1f3f5" stroke-width="5" paint-order="stroke" stroke-linejoin="round">MultiQC report</text>
+<text x="1500" y="1359" font-size="17" font-weight="700" text-anchor="middle" fill="#1b1f24" stroke="#f1f3f5" stroke-width="5" paint-order="stroke" stroke-linejoin="round">Report</text>
+<text x="1500" y="1378" font-size="15" font-weight="400" text-anchor="middle" fill="#57606a" stroke="#f1f3f5" stroke-width="5" paint-order="stroke" stroke-linejoin="round">make_report.py</text>
+<text x="1645" y="1359" font-size="17" font-weight="700" text-anchor="middle" fill="#1b1f24" stroke="#f1f3f5" stroke-width="5" paint-order="stroke" stroke-linejoin="round">Export tables</text>
+<text x="1645" y="1378" font-size="15" font-weight="400" text-anchor="middle" fill="#57606a" stroke="#f1f3f5" stroke-width="5" paint-order="stroke" stroke-linejoin="round">export_results.py</text>
+<text x="1790" y="1359" font-size="17" font-weight="700" text-anchor="middle" fill="#1b1f24" stroke="#f1f3f5" stroke-width="5" paint-order="stroke" stroke-linejoin="round">Read + VCF QC</text>
+<text x="1790" y="1378" font-size="15" font-weight="400" text-anchor="middle" fill="#57606a" stroke="#f1f3f5" stroke-width="5" paint-order="stroke" stroke-linejoin="round">MultiQC</text>
+<text x="1624" y="116" font-size="23" font-weight="700" text-anchor="start" fill="#1b1f24">Key</text>
+<text x="1680" y="147" font-size="16" font-weight="400" text-anchor="start" fill="#1b1f24">Reads</text>
+<text x="1680" y="178" font-size="16" font-weight="400" text-anchor="start" fill="#1b1f24">Historical / damaged</text>
+<text x="1680" y="209" font-size="16" font-weight="400" text-anchor="start" fill="#1b1f24">Existing VCF</text>
+<text x="1680" y="240" font-size="16" font-weight="400" text-anchor="start" fill="#1b1f24">Population structure</text>
+<text x="1680" y="271" font-size="16" font-weight="400" text-anchor="start" fill="#1b1f24">Geographic origin</text>
+<text x="1680" y="302" font-size="16" font-weight="400" text-anchor="start" fill="#1b1f24">Demography (GADMA2)</text>
+<text x="1680" y="333" font-size="16" font-weight="400" text-anchor="start" fill="#1b1f24">Dated specimens</text>
+<text x="1680" y="372" font-size="16" font-weight="400" text-anchor="start" fill="#1b1f24">Step</text>
+<text x="1680" y="406" font-size="16" font-weight="400" text-anchor="start" fill="#1b1f24">Step off by default</text>
+<text x="1680" y="440" font-size="16" font-weight="400" text-anchor="start" fill="#1b1f24">Feeds MultiQC</text>
+<text x="1632" y="486.0" font-size="13" font-weight="700" text-anchor="middle" fill="#ffffff">in</text>
+<text x="1682" y="486.0" font-size="13" font-weight="700" text-anchor="middle" fill="#1b1f24">out</text>
+<text x="1712" y="480" font-size="16" font-weight="400" text-anchor="start" fill="#1b1f24">Input, output file</text></svg>

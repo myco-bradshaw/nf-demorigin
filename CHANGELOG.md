@@ -460,6 +460,7 @@ nf-core structure, phase 1 (housekeeping). The science is unchanged.
 - **New: `-profile clark`.** Clark University's tiered SLURM settings ship with the pipeline (`conf/clark_slurm.config`). Institutional profiles from nf-core/configs also work (`-profile <institution>`; skipped with `NXF_OFFLINE=true`).
 - **Licence:** MIT (`LICENSE`). Also added `CITATIONS.md` and `CODE_OF_CONDUCT.md`.
 - **Docs:** the README is now an overview. The rest moved, unchanged, to `docs/usage.md` (running), `docs/output.md` (outputs, the report) and `docs/methods.md` (how each analysis works, validation).
+- **Docs: metro map.** The README shows the pipeline as an nf-core-style metro map (`docs/images/`, drawn by `docs/images/metro_map.py`) and its summary follows the map's four stages.
 - **nf-core lint can run.** Changes:
   - `manifest` name, homePage, contributors and license.
   - `.nf-core.yml`.
