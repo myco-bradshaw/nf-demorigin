@@ -241,7 +241,7 @@ def validateInputParameters() {
     def gm = params.gadma_max_repeats as int
     if (gm > gr && gm < 2 * gr)
         log.warn "--gadma_max_repeats ${gm} with --gadma_repeats ${gr}: no second batch of ${gr} repeats fits under the cap, so " +
-                 "fits whose repeats disagree get no extra batch. Use ${2 * gr} or more (or 0 for ${3 * gr}), or ${gr} to say so."
+                 "fits whose repeats disagree get no extra batch. Use ${2 * gr} or more (or 0 for ${3 * gr}), or ${gr} for no extra batches."
     if (gm > 0 && gm < gr)
         log.warn "--gadma_max_repeats ${gm} is below --gadma_repeats ${gr}: the first batch already runs ${gr} repeats and no more are added."
     if (params.mutation_rate && !params.callable_length && !params.sequence_length && params.input)
