@@ -237,6 +237,13 @@ def validateInputParameters() {
                  "mostly heterozygous. That inflates heterozygosity, most in low-coverage (museum) samples. Use --min_gt_depth ${hom_depth as int} or more."
 
     // time units: say which mode the GADMA fits will use (see modules/local/gadma)
+    def gr = params.gadma_repeats as int
+    def gm = params.gadma_max_repeats as int
+    if (gm > gr && gm < 2 * gr)
+        log.warn "--gadma_max_repeats ${gm} with --gadma_repeats ${gr}: no second batch of ${gr} repeats fits under the cap, so " +
+                 "fits whose repeats disagree get no extra batch. Use ${2 * gr} or more (or 0 for ${3 * gr}), or ${gr} to say so."
+    if (gm > 0 && gm < gr)
+        log.warn "--gadma_max_repeats ${gm} is below --gadma_repeats ${gr}: the first batch already runs ${gr} repeats and no more are added."
     if (params.mutation_rate && !params.callable_length && !params.sequence_length && params.input)
         log.info "--mutation_rate with --input: the genome-wide callable length is counted from the GVCFs (CALLABLE_SITES), so GADMA times will be in generations."
     if (params.mutation_rate && !params.callable_length && !params.sequence_length && !params.input)
