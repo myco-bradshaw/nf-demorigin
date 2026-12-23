@@ -452,9 +452,9 @@
                 },
                 "gadma_max_repeats": {
                     "type": "integer",
-                    "default": 30,
-                    "minimum": 1,
-                    "description": "While fewer than --min_repeats_agree repeats reach the best log-likelihood, the GADMA step runs further batches of --gadma_repeats (same settings, fresh random starts, each checkpointed) and merges them, up to this many repeats in all. Set it to --gadma_repeats to turn the extra batches off."
+                    "default": 0,
+                    "minimum": 0,
+                    "description": "While fewer than --min_repeats_agree repeats reach the best log-likelihood, the GADMA step runs further batches of --gadma_repeats (same settings, fresh random starts, each checkpointed) and merges them, up to this many repeats in all. 0 (default): three batches, 3 x --gadma_repeats. Set it to --gadma_repeats to turn the extra batches off."
                 },
                 "founder_tests": {
                     "type": "boolean",

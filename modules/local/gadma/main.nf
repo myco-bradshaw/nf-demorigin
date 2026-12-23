@@ -24,6 +24,8 @@ process GADMA {
     script:
     def k        = meta.pops.size()
     def init     = params.initial_structure ?: (['1'] * k).join(',')
+    // cap on repeats across batches; 0 = three batches (with the default 10 repeats: 30, the cap before 1.26)
+    def max_repeats = (params.gadma_max_repeats as int) > 0 ? (params.gadma_max_repeats as int) : 3 * (params.gadma_repeats as int)
     def fin      = meta.final_structure ?: params.final_structure ?: ((['2'] + ['1'] * (k - 1)).take(k)).join(',')
     // initial structure must not exceed the final one in any period
     if (init.split(',').size() != k || [init.split(','), fin.split(',')].transpose().any { a, b -> (a as int) > (b as int) })
@@ -131,8 +133,8 @@ process GADMA {
     while :; do
         read k n need < <(gadma_batches.py agree ${meta.id}_gadma --min-agree ${params.min_repeats_agree})
         [ "\$k" -ge "\$need" ] && break
-        if [ \$(( n + ${params.gadma_repeats} )) -gt ${params.gadma_max_repeats} ]; then
-            echo "[demorigin] \$k of \$n GADMA repeats reach the best log-likelihood (need \$need); --gadma_max_repeats ${params.gadma_max_repeats} reached" >&2
+        if [ \$(( n + ${params.gadma_repeats} )) -gt ${max_repeats} ]; then
+            echo "[demorigin] \$k of \$n GADMA repeats reach the best log-likelihood (need \$need); --gadma_max_repeats ${max_repeats} reached" >&2
             break
         fi
         nb=\$(( nb + 1 ))
