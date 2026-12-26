@@ -481,7 +481,7 @@ python scripts/gadma_progress.py 2803770      # a SLURM job ID
 python scripts/gadma_progress.py work/d0/79676a277d99bf3e5521a150df2683
 ```
 
-For each fit it shows the repeat batch, GADMA's clock, and per repeat the model stages started, the evaluations and the best log-likelihood, then how many repeats agree by the pipeline's own rule. Repeats far apart after a day or two mean the batch will probably end without agreement, so more repeats per batch would have helped. To see each repeat process's CPU and thread use on the node: `srun --jobid <id> --overlap ps -u $USER -o pid,nlwp,pcpu,rss,args`.
+For each fit it shows the repeat batch, GADMA's clock since the current attempt started, and for a fit resumed from its checkpoint the total time and number of resumes. Per repeat it shows the model stages started, the evaluations and the best log-likelihood (GADMA restarts these counts at each resume), then how many repeats agree by the pipeline's own rule. Repeats far apart after a day or two mean the batch will probably end without agreement, so more repeats per batch would have helped. To see each repeat process's CPU and thread use on the node: `srun --jobid <id> --overlap ps -u $USER -o pid,nlwp,pcpu,rss,args`.
 
 ## Long runs: checkpoints, retries and the cluster
 
