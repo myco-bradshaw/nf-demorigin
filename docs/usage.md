@@ -486,6 +486,7 @@ For each fit it shows the repeat batch, GADMA's clock since the current attempt 
 ## Long runs: checkpoints, retries and the cluster
 
 A GADMA fit can take a day or more, so every fit is **checkpointed**:
+- **Temporary files** go to a short folder per task under `$HOME/.demorigin_tmp`, removed when the task ends. A job the cluster kills can leave its folder behind; with no run active, delete `~/.demorigin_tmp` to clear them.
 - Every `--gadma_checkpoint_minutes` (15), the GADMA state is copied to `--gadma_checkpoint_dir` (default `<outdir>/gadma_checkpoints/<fit>`). This must be a local or shared disk; object-store outdirs (S3/GCS) are skipped.
 - If the job is killed (time limit, pre-emption, node failure, a restarted machine), Nextflow retries it up to `--gadma_max_retries` (3) times. Each retry continues from the checkpoint with GADMA's own resume. The same applies when you rerun the whole pipeline with `-resume`.
 - A checkpoint is reused only when the parameter file, spectrum and GADMA version are unchanged. It is never overwritten by a copy with fewer saved optimisation states.

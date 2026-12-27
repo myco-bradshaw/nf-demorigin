@@ -115,20 +115,16 @@ def patch_shared_table():
 
 def patch_resume():
     from gadma.core.core_run import CoreRun
-    run_stage = CoreRun.run_without_increase
+    end_of_stage = CoreRun.intermediate_callback
 
-    def run_without_increase(self, initial_kwargs={}):
-        result = run_stage(self, initial_kwargs)
-        # a fit run without interruption has already registered this value through its callbacks
-        if self.x_best is None or result.y > self.y_best:
-            try:        # one evaluation, so the stored model carries its theta (GADMA would redo it at every print)
-                self.engine.evaluate(result.x, *self.settings.get_engine_args())
-            except Exception:
-                pass
-            self.base_callback(result.x, result.y)
-        return result
+    def intermediate_callback(self, x, y):
+        # a stage fitted in this process has registered its result already, through the optimisers' callbacks; one
+        # restored from a checkpoint has not. Before GADMA's own step, which can take long (CLAIC).
+        if self.x_best is None or y > self.y_best:
+            self.base_callback(x, y)
+        return end_of_stage(self, x, y)
 
-    CoreRun.run_without_increase = run_without_increase
+    CoreRun.intermediate_callback = intermediate_callback
 
 
 def check():

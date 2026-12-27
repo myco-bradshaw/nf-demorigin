@@ -178,16 +178,16 @@ def test_a_restored_stage_is_registered_once():
 import warnings; warnings.filterwarnings("ignore")
 from types import SimpleNamespace as NS
 from gadma.core.core_run import CoreRun
-CoreRun.run_without_increase = lambda self, kw={}: NS(x=[1], y=self.result)
+CoreRun.intermediate_callback = lambda self, x, y: self.seen.append("end of stage")
 import gadma_patched; gadma_patched.patch_resume()
 def run(result, x_best, y_best):
     seen = []
-    r = NS(result=result, x_best=x_best, y_best=y_best, base_callback=lambda x, y: seen.append(y))
-    CoreRun.run_without_increase(r)
+    r = NS(seen=seen, x_best=x_best, y_best=y_best, base_callback=lambda x, y: seen.append(y))
+    CoreRun.intermediate_callback(r, [1], result)
     return seen
-assert run(-300.5, None, None) == [-300.5]          # restored: nothing registered yet
-assert run(-300.5, [1], -300.5) == []               # fitted in this process: its callbacks did it
-assert run(-334.2, [1], -300.5) == []               # a later, worse stage
+assert run(-300.5, None, None) == [-300.5, "end of stage"]          # restored: registered first
+assert run(-300.5, [1], -300.5) == ["end of stage"]                 # fitted in this process: already registered
+assert run(-334.2, [1], -300.5) == ["end of stage"]                 # a later, worse stage
 print("ok")
 """
     r = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, env=dict(os.environ, PYTHONPATH=BIN))
