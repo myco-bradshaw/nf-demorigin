@@ -11,10 +11,21 @@ command line (`gadma.core.main`) with the same arguments. Nothing else in GADMA 
 p_misid to the simulated spectrum, the code generators already write it into the model code, and structure changes
 already carry its value over. Worker processes are forked, so they inherit the patch.
 
+Two more patches change what GADMA stores and prints, never what it fits, so they are not part of PATCH_ID (which
+is in each fit's checkpoint fingerprint: changing it would discard running fits):
+
+- Memory. Every likelihood evaluation adds an entry to engine.saved_add_info, and the whole engine is sent to the
+  shared results table each time a repeat improves. To update its own row a repeat also fetched every other
+  repeat's engines. With 24 repeats of 20,000-40,000 evaluations this took gigabytes and killed fits after 1.5
+  days. The table now gets the engine with the entries of the stored model only, and a repeat reads only its row.
+- Resume. A repeat resumed after a finished structure stage did not put that stage's result back in the table, so a
+  best value reached before the final stage was lost. It is now registered when the stage is restored.
+
   gadma_patched.py -p params_file [--resume dir]     (exactly as `gadma`)
   gadma_patched.py --check                           (prints whether the patch is needed and works)
   gadma_patched.py --patch-id | --version
 """
+import copy
 import sys
 
 PATCH_ID = "demorigin-misid-1"
@@ -40,7 +51,84 @@ def apply():
     cls.__init__ = __init__
     cls.has_p_misid = property(has_p_misid)
     cls._demorigin_patch = PATCH_ID
+    patch_shared_table()
+    patch_resume()
     return True
+
+
+def slim_engine(engine, x):
+    """A shallow copy of engine whose saved_add_info holds only the entries of x (the engine itself if it has none)."""
+    info = getattr(engine, "saved_add_info", None)
+    if not info or getattr(engine, "model", None) is None:
+        return engine
+    try:
+        var2value = engine.model.var2value(x)
+        key = tuple(var2value[v] for v in engine.model.variables)
+        keep = {k: v for k, v in info.items() if k[0] == key}
+    except Exception:       # another engine's key format: store it as GADMA does
+        return engine
+    out = copy.copy(engine)
+    out.__dict__["saved_add_info"] = keep
+    return out
+
+
+def patch_shared_table():
+    from gadma.core import shared_dict as sd
+    core, base = sd.SharedDictForCoreRun, sd.SharedDict
+    construct = core.construct_model
+
+    def construct_model(self, group, engine, x, y):
+        return construct(self, group, slim_engine(engine, x), x, y)
+
+    class OwnRow:
+        """Stands in for the shared dict inside one update: copies hold one repeat's row, writes go through."""
+        def __init__(self, shared, process):
+            self.shared, self.process = shared, process
+
+        def keys(self):
+            return [self.process] if self.process in self.shared else []
+
+        def __getitem__(self, k):
+            return self.shared[k]
+
+        def __setitem__(self, k, v):
+            self.shared[k] = v
+
+    def one_row(name):
+        method = getattr(base, name)
+
+        def wrapper(self, process, *args, **kwargs):
+            shared = self.dict
+            if isinstance(shared, OwnRow):          # called from another wrapped update
+                return method(self, process, *args, **kwargs)
+            self.dict = OwnRow(shared, process)
+            try:
+                return method(self, process, *args, **kwargs)
+            finally:
+                self.dict = shared
+        return wrapper
+
+    core.construct_model = construct_model
+    for name in ("_put_new_model_for_process", "update_best_model_for_process", "add_model_for_process"):
+        setattr(base, name, one_row(name))
+
+
+def patch_resume():
+    from gadma.core.core_run import CoreRun
+    run_stage = CoreRun.run_without_increase
+
+    def run_without_increase(self, initial_kwargs={}):
+        result = run_stage(self, initial_kwargs)
+        # a fit run without interruption has already registered this value through its callbacks
+        if self.x_best is None or result.y > self.y_best:
+            try:        # one evaluation, so the stored model carries its theta (GADMA would redo it at every print)
+                self.engine.evaluate(result.x, *self.settings.get_engine_args())
+            except Exception:
+                pass
+            self.base_callback(result.x, result.y)
+        return result
+
+    CoreRun.run_without_increase = run_without_increase
 
 
 def check():

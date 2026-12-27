@@ -118,19 +118,28 @@ gadma_patched.py -p "$params" "${resume[@]}" &
 gpid=$!
 # GADMA runs its repeats in worker processes: stop them with it, or they keep computing as orphans
 stop_gadma() { kill -TERM $(pgrep -P "$gpid" 2>/dev/null) "$gpid" 2>/dev/null; }
-on_term() { checkpoint; record; stop_gadma; exit 143; }
+# The checkpoint loop. Asked to stop (TERM), it ends its sleep at once but finishes a save it is in the middle of:
+# a sleep left behind holds the task's output pipe open, and the task then only ends when the sleep does (up to
+# --gadma_checkpoint_minutes with its CPUs idle), and a half-made copy would collide with the final save below.
+lpid=""
+stop_loop() { [ -n "$lpid" ] && kill -TERM "$lpid" 2>/dev/null && wait "$lpid" 2>/dev/null; lpid=""; }
+on_term() { stop_loop; checkpoint; record; stop_gadma; exit 143; }
 trap on_term TERM INT
 
 if [ -n "$ck" ]; then
-    ( while kill -0 "$gpid" 2>/dev/null; do
-          sleep "$interval" & wait $!
-          checkpoint
+    ( stop=0; nap=""
+      trap 'stop=1; [ -n "$nap" ] && kill "$nap" 2>/dev/null' TERM
+      trap '' INT
+      while [ "$stop" -eq 0 ] && kill -0 "$gpid" 2>/dev/null; do
+          sleep "$interval" > /dev/null 2>&1 & nap=$!
+          wait "$nap" 2>/dev/null
+          [ "$stop" -eq 0 ] && checkpoint
       done ) &
     lpid=$!
 fi
 rc=0
 wait "$gpid" || rc=$?
-[ -n "${lpid:-}" ] && kill "$lpid" 2>/dev/null
+stop_loop
 if [ "$rc" -ne 0 ]; then
     checkpoint
     record

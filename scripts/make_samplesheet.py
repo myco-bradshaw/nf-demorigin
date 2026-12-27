@@ -539,8 +539,8 @@ def cmd_reads(a):
     print(f"\nwrote {a.out}: {len(table)} rows for {len(rows)} samples "
           f"({sum(1 for r in table if r['fastq_2'])} paired-end units, {sum(1 for r in table if r['bam'])} BAM/CRAM, "
           f"{sum(1 for r in table if r['gvcf'])} GVCF)", file=sys.stderr)
+    prob = Problems()       # the warnings so far were printed above: only the coordinates' ones now
     write_coords(a, meta, list(rows), prob)
-    prob.warnings.clear()
     prob.report()
     print(f"\nnext: nextflow run <demorigin> --input {a.out} --reference <ref.fa>"
           + (f" --pop_coords {a.pop_coords}" if a.pop_coords else " --pop_coords <coords.csv>") + " ...",

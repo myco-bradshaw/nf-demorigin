@@ -275,7 +275,7 @@
                 },
                 "model_criterion": {
                     "type": "string",
-                    "description": "Which GADMA best model to summarise.",
+                    "description": "Which of GADMA's best models is reported. aic: the best AIC (unlinked SNPs), or the best CLAIC (linked SNPs) among the repeats that reached the best log-likelihood; if the best CLAIC belongs to a repeat that stopped short of it, the best log-likelihood is reported. logLL: always the best log-likelihood.",
                     "default": "aic",
                     "enum": [
                         "aic",
@@ -788,7 +788,7 @@
                 },
                 "pilot": {
                     "type": "boolean",
-                    "description": "Pilot run: first population set, its given topology, the 1,2,2 model with migration, at the real GADMA settings. Reports runtime, repeat and Godambe convergence, and the projected cost of the full run. Skips origin, structure and sensitivity steps."
+                    "description": "Pilot run: first population set, its given topology, the most demanding of the models the full run would fit, at the real GADMA settings. Reports runtime, repeat and Godambe convergence, and the projected cost of the full run. Skips origin, structure and sensitivity steps."
                 },
                 "skip_clonality": {
                     "type": "boolean",

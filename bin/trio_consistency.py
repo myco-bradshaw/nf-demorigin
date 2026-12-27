@@ -258,7 +258,7 @@ def main():
     for p in a.summaries:
         d = json.load(open(p))
         sid = d.get("set_id")
-        ll = d.get("logLL_model_loglik") or -1e300
+        ll = d.get("model_loglik") or d.get("logLL_model_loglik") or -1e300
         if sid and d.get("newick") and (sid not in best or ll > best[sid][1]):
             best[sid] = (d["newick"], ll)
     rows, summ, _ = check([{"set_id": k, "newick": v[0], "support": None} for k, v in best.items()])
