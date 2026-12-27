@@ -61,3 +61,20 @@ def test_second_batch_counts_merged_repeats(tmp_path):
 
 def test_folder_without_gadma_output(tmp_path):
     assert "no GADMA output folder" in _run(str(tmp_path))
+
+
+def test_resumed_fit_shows_time_from_its_checkpoint(tmp_path):
+    g = tmp_path / "fit__st211_gadma"
+    g.mkdir()
+    _repeat(str(g), 1, 1, 52, -13541.63)
+    _log(str(g), [-13541.63], clock="[000:06:00]")
+    ck = tmp_path / "ck" / "fit__st211"
+    ck.mkdir(parents=True)
+    (ck / "runtime_seconds").write_text("137626\n")
+    (ck / "n_resumes").write_text("1\n")
+    (tmp_path / ".command.sh").write_text(
+        f'gadma_checkpointed.sh fit__st211.params fit__st211_gadma "{ck}" 900 true fit.fs\n'
+        'gadma_checkpointed.sh batch$nb.params fit__st211_gadma_b$nb "$ckb" 900 true fit.fs\n')
+    out = _run(str(tmp_path))
+    assert "0.1 h since this attempt started" in out
+    assert "resumed 1 time(s) from its checkpoint: 38.2 h on this batch in all" in out

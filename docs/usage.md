@@ -219,7 +219,7 @@ PopA,42.36,-71.06
 | `-profile slurm` + `--slurm_queue`, `--slurm_options`, `--slurm_queue_size` | –, –, 50 | One SLURM job per fit |
 | `-c conf/slurm_tiered.config` + `--slurm_queues`, `--slurm_hours` | Clark's partitions | Three partitions by job length, moving up on retry (see *Long runs: checkpoints, retries and the cluster*) |
 | `--pilot` | false | One set × one topology × 1,2,2 model at real settings: runtime and convergence (see above) |
-| `--gadma_repeats` | 10 | Repeats run side by side; each GADMA task gets this many CPUs plus 2, and about 1 GB of memory per repeat (at least 32 GB) |
+| `--gadma_repeats` | 10 | Repeats run side by side; each GADMA task gets this many CPUs plus 2, and 3.5 GB of memory per repeat + 8 GB |
 | `--min_repeats_agree` | 3 | Independent repeats that must reach the best logL before a fit is interpreted |
 | `--gadma_max_repeats` | 0 | While fewer agree, more batches of `--gadma_repeats` up to this many repeats in all. 0: 3 × `--gadma_repeats` (30 with the default); = `--gadma_repeats`: off |
 | `--founder_tests` | true | CI refit step: adjusted LRT of every size change after a split |
@@ -462,7 +462,7 @@ Look at `tables/demorigin_results.xlsx → Pilot_summary`.
 
 ## Speeding up GADMA and checking a running fit
 
-GADMA runs in parallel only across repeats. Each repeat is one single-threaded optimisation, and one model evaluation is never spread over several cores. A GADMA task gets `--gadma_repeats` + 2 CPUs: one per repeat, and two for GADMA's main process and the manager that shares results between repeats (in a 10-repeat fit on a cluster they used about two-thirds of a CPU, which left each repeat at 92%). More CPUs than that don't make a fit faster. Memory is about 1 GB per repeat (0.7–0.9 GB measured for three-population fits), and the task asks for 1.25 GB per repeat + 4 GB, at least 32 GB, doubled on a retry.
+GADMA runs in parallel only across repeats. Each repeat is one single-threaded optimisation, and one model evaluation is never spread over several cores. A GADMA task gets `--gadma_repeats` + 2 CPUs: one per repeat, and two for GADMA's main process and the manager that shares results between repeats (in a 10-repeat fit on a cluster they used about two-thirds of a CPU, which left each repeat at 92%). More CPUs than that don't make a fit faster. Memory grows as a fit runs, in every one of its processes: 0.5–0.9 GB each after 8–46 hours, and on the cluster four 24-repeat fits passed 34 GB after 31–38 hours. The task asks for 3.5 GB per repeat + 8 GB (92 GB for 24 repeats), at least 32 GB, doubled on a retry, which restarts the processes from the checkpoint. When the limit kills GADMA's manager process, GADMA exits with status 1, and that is retried too.
 
 What shortens a fit, largest gain first:
 - **More repeats in one batch.** A fit is interpreted once `--min_repeats_agree` repeats (3) reach the same best log-likelihood. With too few repeats per batch, a rugged likelihood surface needs further batches, which run one after another. `--gadma_repeats 24` runs 24 at once in about the time of 10, with the default cap (`--gadma_max_repeats 0`, three batches) scaling with it. Keep `--gadma_max_repeats` at least twice `--gadma_repeats` if you set it: below that, no second batch fits under the cap (the pipeline warns).
@@ -481,7 +481,7 @@ python scripts/gadma_progress.py 2803770      # a SLURM job ID
 python scripts/gadma_progress.py work/d0/79676a277d99bf3e5521a150df2683
 ```
 
-For each fit it shows the repeat batch, GADMA's clock, and per repeat the model stages started, the evaluations and the best log-likelihood, then how many repeats agree by the pipeline's own rule. Repeats far apart after a day or two mean the batch will probably end without agreement, so more repeats per batch would have helped. To see each repeat process's CPU and thread use on the node: `srun --jobid <id> --overlap ps -u $USER -o pid,nlwp,pcpu,rss,args`.
+For each fit it shows the repeat batch, GADMA's clock since the current attempt started, and for a fit resumed from its checkpoint the total time and number of resumes. Per repeat it shows the model stages started, the evaluations and the best log-likelihood (GADMA restarts these counts at each resume), then how many repeats agree by the pipeline's own rule. Repeats far apart after a day or two mean the batch will probably end without agreement, so more repeats per batch would have helped. To see each repeat process's CPU and thread use on the node: `srun --jobid <id> --overlap ps -u $USER -o pid,nlwp,pcpu,rss,args`.
 
 ## Long runs: checkpoints, retries and the cluster
 

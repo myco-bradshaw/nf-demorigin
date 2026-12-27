@@ -99,6 +99,42 @@ def hours(txt):
     return h + mi / 60 + s / 3600
 
 
+CKPT = re.compile(r'gadma_checkpointed\.sh\s+\S+\s+(\S+)\s+"([^"]*)"')
+
+
+def checkpoint_info(workdir):
+    """{batch output folder: (hours saved in its checkpoint over all attempts, resumes)} from .command.sh."""
+    info = {}
+    try:
+        txt = open(os.path.join(workdir, ".command.sh"), errors="replace").read()
+    except OSError:
+        return info
+    for out, ck in CKPT.findall(txt):
+        if not ck or "$" in ck:
+            continue
+        try:
+            secs = float(open(os.path.join(ck, "runtime_seconds")).read().strip())
+        except (OSError, ValueError):
+            continue
+        try:
+            nres = int(open(os.path.join(ck, "n_resumes")).read().strip())
+        except (OSError, ValueError):
+            nres = 0
+        info[out] = (secs / 3600, nres)
+    # later batches checkpoint next to the first batch's checkpoint, as <checkpoint>__batch<n>
+    first = next(iter(CKPT.findall(txt)), (None, ""))[1]
+    if first and "$" not in first:
+        for b in glob.glob(first + "__batch[0-9]*"):
+            n = re.sub(r".*__batch", "", b)
+            try:
+                secs = float(open(os.path.join(b, "runtime_seconds")).read().strip())
+                nres = int(open(os.path.join(b, "n_resumes")).read().strip() or 0)
+            except (OSError, ValueError):
+                continue
+            info[f"_b{n}"] = (secs / 3600, nres)
+    return info
+
+
 def report(workdir, min_agree, label=None):
     mains = sorted(d for d in glob.glob(os.path.join(workdir, "*_gadma")) if os.path.isdir(d))
     if not mains:
@@ -112,8 +148,16 @@ def report(workdir, min_agree, label=None):
         print(f"   work folder: {workdir}")
         t = hours(read_log(current))
         merged = len(repeats(main))
+        ck = checkpoint_info(workdir)
+        key = os.path.basename(main) if not batches else "_b" + re.sub(r".*_b", "", current)
+        saved = ck.get(key)
+        if saved is None and not batches:
+            saved = next((v for k, v in ck.items() if not k.startswith("_b")), None)
         print(f"   batch {len(batches) + 1}" + (f" (earlier batches merged: {merged} repeats)" if batches else "")
-              + (f", GADMA clock {t:.1f} h in this batch" if t is not None else ""))
+              + (f", GADMA clock {t:.1f} h since this attempt started" if t is not None else ""))
+        if saved and saved[1] > 0:
+            print(f"   resumed {saved[1]} time(s) from its checkpoint: {saved[0]:.1f} h on this batch in all, "
+                  "as of the last save (the counts below restart at each resume)")
         reps = repeats(current)
         for r in reps:
             ev = "?" if r["evaluations"] is None else f"{r['evaluations']:,}"

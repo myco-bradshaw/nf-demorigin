@@ -8,7 +8,9 @@
 # fingerprint of the inputs (parameter file without CPU count or paths, the spectrum, and the GADMA
 # version). A later attempt with the same fingerprint restarts GADMA with `--resume` from that copy.
 # A checkpoint is never replaced by a copy holding fewer saved optimisation states than it already
-# has, so a resumed run that dies early cannot destroy earlier progress.
+# has, so a resumed run that dies early cannot destroy earlier progress. A save interrupted between its
+# two renames is recovered from the previous copy (gadma.old), and a checkpoint that cannot be reused is
+# moved to CHECKPOINT_DIR.discarded, not deleted.
 #
 # Log history: GADMA rewrites each repeat's eval_file and GADMA_GA.log when it resumes, so the
 # evaluations made before a resume would be lost from the convergence diagnostics. Before every
@@ -49,6 +51,13 @@ fi
 prev=0
 n_res=0
 resume=()
+# A save is two renames (gadma -> gadma.old, gadma.tmp -> gadma). A job killed between them (the memory
+# limit, typically during the copy) leaves the previous state only in gadma.old: put it back.
+if [ -n "$ck" ] && [ ! -f "$ck/gadma/params_file" ] && [ -f "$ck/gadma.old/params_file" ]; then
+    rm -rf "$ck/gadma"
+    mv "$ck/gadma.old" "$ck/gadma"
+    echo "[demorigin] checkpoint $ck: a save was interrupted; restored the previous saved state" >&2
+fi
 if [ -n "$ck" ] && [ -f "$ck/fingerprint" ] && [ "$(cat "$ck/fingerprint")" = "$fp" ] && [ -f "$ck/gadma/params_file" ]; then
     rm -rf resume_from
     cp -r "$ck/gadma" resume_from
@@ -70,8 +79,13 @@ if [ -n "$ck" ] && [ -f "$ck/fingerprint" ] && [ "$(cat "$ck/fingerprint")" = "$
     fi
     echo "[demorigin] resuming GADMA from checkpoint $ck (resume #$n_res; ${prev}s already spent)" >&2
 elif [ -n "$ck" ] && [ -d "$ck" ]; then
-    echo "[demorigin] checkpoint $ck is from different inputs or incomplete: starting fresh" >&2
-    rm -rf "$ck"
+    # not reusable: kept aside (the last one only) rather than deleted, so an unexpected mismatch can be undone
+    why="incomplete (no saved GADMA state)"
+    [ -f "$ck/fingerprint" ] && [ "$(cat "$ck/fingerprint")" != "$fp" ] && why="from different inputs"
+    [ -f "$ck/fingerprint" ] || why="incomplete (no fingerprint)"
+    rm -rf "$ck.discarded"
+    mv "$ck" "$ck.discarded"
+    echo "[demorigin] checkpoint $ck is $why: starting fresh (old checkpoint moved to $ck.discarded)" >&2
 fi
 start=$(date +%s)
 
@@ -84,11 +98,11 @@ checkpoint() {
     mkdir -p "$ck" || return 0
     rm -rf "$ck/gadma.tmp"
     cp -r "$out" "$ck/gadma.tmp" 2>/dev/null || return 0
+    echo "$fp" > "$ck/fingerprint"        # before the renames: a kill between them still leaves it
     rm -rf "$ck/gadma.old"
     [ -d "$ck/gadma" ] && mv "$ck/gadma" "$ck/gadma.old"
     mv "$ck/gadma.tmp" "$ck/gadma"
     rm -rf "$ck/gadma.old"
-    echo "$fp" > "$ck/fingerprint"
     record
 }
 
