@@ -4,7 +4,7 @@
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 */
 include { PREPARE_DATA     } from '../subworkflows/local/prepare_data'
-include { GADMA_INFERENCE  } from '../subworkflows/local/gadma_inference'
+include { GADMA_INFERENCE; gadmaPlan } from '../subworkflows/local/gadma_inference'
 include { ORIGIN_INFERENCE } from '../subworkflows/local/origin_inference'
 include { STRUCTURE        } from '../subworkflows/local/structure'
 include { LINEAGE_DATING   } from '../subworkflows/local/lineage_dating'
@@ -47,13 +47,8 @@ workflow DEMORIGIN {
     ch_call_qc  = channel.empty()
     ch_mapping  = channel.value([])
     def has_years = params.sample_years as boolean
-    def popsFromFile = { f -> file(f, checkIfExists: true).readLines().findAll { it.trim() && !it.startsWith('#') }
-                                  .collect { it.trim().split(/\s+/)[1] }.unique() }
-    def pop_names = params.popmap ? popsFromFile.call(params.popmap) : []
-    // sample -> population of this run (popmap, or the samplesheet below): the refinement is applied to it
-    def sample_pop = params.popmap ? file(params.popmap).readLines().findAll { it.trim() && !it.startsWith('#') }
-                                         .collect { it.trim().split(/\s+/) }.findAll { it.size() >= 2 }
-                                         .collect { [it[0], it[1]] } : []
+    // [sample, population] pairs of this run (popmap, or the samplesheet below): the refinement is applied to them
+    def sample_pop = params.popmap ? popmapEntries(params.popmap) : []
     ch_years    = params.sample_years ? channel.fromPath(params.sample_years, checkIfExists: true).first() : channel.value([])
     // per-sample ploidy: samples listed as haploid get haploid genotypes (one chromosome each) after the
     // site filter; the others keep --ploidy. From --sample_ploidy (sample,ploidy) or the samplesheet column.
@@ -70,8 +65,7 @@ workflow DEMORIGIN {
     }
     def ploidy_of = params.sample_ploidy ? readPloidy.call(params.sample_ploidy) : [:]
     // sample names of this run (samplesheet or popmap), to catch misspelt --sample_ploidy entries
-    def known = params.popmap ? file(params.popmap).readLines().findAll { it.trim() && !it.startsWith('#') }
-                                    .collect { it.trim().split(/\s+/)[0] } : []
+    def known = sample_pop.collect { it[0] }
 
     if (params.input) {
         //
@@ -86,10 +80,7 @@ workflow DEMORIGIN {
         if (!params.sample_ploidy) ploidy_of = rows.collectEntries { [it.id, it.ploidy] }
         else rows.each { r -> if (ploidy_of.containsKey(r.id) && ploidy_of[r.id] != r.ploidy)
             log.warn "sample ${r.id}: --sample_ploidy says ${ploidy_of[r.id] == 1 ? 'haploid' : 'diploid'}, the samplesheet/--ploidy ${r.ploidy == 1 ? 'haploid' : 'diploid'}: calling uses the samplesheet, the genotypes afterwards --sample_ploidy" }
-        if (!params.popmap) {
-            pop_names  = rows.collect { it.population }.unique()
-            sample_pop = rows.collect { [it.id, it.population] }.unique()
-        }
+        if (!params.popmap) sample_pop = rows.collect { [it.id, it.population] }.unique()
         VARIANT_CALLING ( rows )
         ch_vcf      = VARIANT_CALLING.out.vcf
         ch_call_qc  = VARIANT_CALLING.out.qc
@@ -113,10 +104,8 @@ workflow DEMORIGIN {
                               : channel.fromPath(params.popmap, checkIfExists: true).first()
     }
     if (selecting && params.popmap) {
-        def kept  = popmapEntries(params.popmap).findAll { e -> (popsel == null || e[1] in popsel.names || e[1] == params.outgroup_pop) && !(e[0] in excluded) }
-        pop_names = kept.collect { it[1] }.unique()
-        known     = kept.collect { it[0] }
-        sample_pop = kept.collect { [it[0], it[1]] }
+        sample_pop = sample_pop.findAll { e -> (popsel == null || e[1] in popsel.names || e[1] == params.outgroup_pop) && !(e[0] in excluded) }
+        known      = sample_pop.collect { it[0] }
     }
 
     // haploid entries for samples this run does not have are probably misspelt: say so (they would be ignored)
@@ -140,6 +129,8 @@ workflow DEMORIGIN {
     def refine = refinement.mode == 'table' ? readRefinement(refinement.path) : [:]
     if (refine) checkRefinement(refine, sample_pop, popsel, refinement.path)
     def refining = refinement.mode != 'off'
+    // wrong --pop_sets names stop the run here, not after the QC (refined names: checkRefinement)
+    if (!params.skip_gadma && !refining) gadmaPlan(sample_pop.collect { it[1] }, true)
 
     //
     // 1. VCF QC (site + genotype filters, sample QC, clone correction) and final filtering
@@ -253,7 +244,8 @@ workflow DEMORIGIN {
     // population names, their coordinates (refined populations added to the given ones), and each refined
     // population's original region (the cline divides diversity by the region's callable length)
     ch_popmap_model = ch_popmap_qc
-    ch_model_names  = channel.value(pop_names)
+    // names in the input's order (the first label is the ancestral lineage), of the populations the QC left samples in
+    ch_model_names  = ch_popmap_qc.map { pm -> presentPops(modelPopNames(sample_pop, [:]), pm) }
     ch_coords_model = ch_coords
     ch_pop_region   = channel.value([])
     if (refining) {
@@ -261,7 +253,9 @@ workflow DEMORIGIN {
             .map { pm, t -> refinedPopmapText(pm, readRefinement(t.toString())) }
             .collectFile(name: 'popmap_model.txt')
             .first()
-        ch_model_names = ch_refine_table.map { t -> modelPopNames(sample_pop, readRefinement(t.toString())) }
+        ch_model_names = ch_refine_table.combine(ch_popmap_model)
+            .map { t, pm -> presentPops(modelPopNames(sample_pop, readRefinement(t.toString())), pm) }
+            .first()
         ch_pop_region  = ch_refine_table
             .map { t ->
                 def r = readRefinement(t.toString())
@@ -658,6 +652,15 @@ def checkRefinement(Map refine, List sample_pop, popsel, label) {
 // the populations of the models under a refinement ('' = left out)
 def modelPopNames(List sample_pop, Map refine) {
     return sample_pop.collect { sp -> refine.containsKey(sp[0]) ? refine[sp[0]] : sp[1] }.findAll { it }.unique()
+}
+
+// the populations of names (kept in their order) that still have samples in the popmap pm
+def presentPops(List names, pm) {
+    def have = popmapEntries(pm).collect { it[1] }.unique()
+    def gone = names.findAll { !(it in have) }
+    if (gone)
+        log.warn "No sample of ${gone.join(', ')} passed the QC: left out of the population models"
+    return names.findAll { it in have }
 }
 
 // the popmap text with the refinement applied: relabelled samples, left-out samples dropped

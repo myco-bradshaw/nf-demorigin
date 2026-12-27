@@ -12,8 +12,8 @@ with the same settings and fresh random starts) and merges it into the first, up
 
 After a merge MAIN looks like one GADMA run with all the repeats: numbered repeat folders, a GADMA.log whose
 last 'All best by ...' tables list every repeat (summarize_gadma.py reads the last table), and best-model
-files of the best repeat overall. Each batch keeps its own log as GADMA_batch<k>.log, and
-batches.tsv lists the batches (repeats, best logL, runtime).
+files of the best repeat overall, for each criterion (log-likelihood, CLAIC or AIC). Each batch keeps its own
+log as GADMA_batch<k>.log, and batches.tsv lists the batches (repeats, best logL, runtime).
 """
 import argparse
 import glob
@@ -23,10 +23,10 @@ import shutil
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
-from summarize_gadma import ANSI, REPEAT_TOL  # noqa: E402
+from summarize_gadma import ANSI, HEADING_OF, REPEAT_TOL, bounds_note  # noqa: E402
 from demorigin_version import VERSION  # noqa: E402
 
-HEADINGS = ("All best by log-likelihood models", "All best by CLAIC score models", "All best by AIC score models")
+HEADINGS = tuple(HEADING_OF.values())       # log-likelihood first
 
 
 def read_log(d):
@@ -57,6 +57,15 @@ def row_ll(line):
         return None
 
 
+def row_score(line):
+    """The CLAIC / AIC column of a score table's row (lower is better); infinity when GADMA has none."""
+    f = re.split(r"\t+|\s{2,}", line.strip())
+    try:
+        return float(f[2].split()[0])
+    except (ValueError, IndexError):
+        return float("inf")
+
+
 def renumber(line, offset):
     return re.sub(r"^(\s*Run\s+)(\d+)", lambda m: f"{m.group(1)}{int(m.group(2)) + offset}", line, count=1)
 
@@ -66,12 +75,19 @@ def repeat_lls(d):
     return [v for v in (row_ll(r) for r in rows) if v is not None]
 
 
+def at_best(lls):
+    """(values within the tolerance of the best, that tolerance): the one rule for 'the repeats agree'."""
+    top = max(lls)
+    tol = max(1.0, REPEAT_TOL * abs(top))
+    return sum(1 for v in lls if top - v <= tol), tol
+
+
 def agreement(d, min_agree):
-    lls = sorted(repeat_lls(d), reverse=True)
-    if not lls:
-        return 0, 0, min_agree
-    tol = max(1.0, REPEAT_TOL * abs(lls[0]))
-    return sum(1 for v in lls if lls[0] - v <= tol), len(lls), min_agree
+    lls = repeat_lls(d)
+    if not lls:         # no result table to judge: more batches could not change that (the loop would never end)
+        print(f"[demorigin] no result table in {d}/GADMA.log: repeat agreement not checked", file=sys.stderr)
+        return 0, 0, 0
+    return at_best(lls)[0], len(lls), min_agree
 
 
 def repeat_dirs(d):
@@ -98,33 +114,31 @@ def merge(main, batch):
     # merged result tables, appended to GADMA.log (the last table under each heading is the one read)
     merged = ["", f"[demorigin] repeats of {k} GADMA batches merged (batch {k}: repeats {offset + 1}-"
               f"{offset + len(repeat_lls(batch))})"]
-    for h in HEADINGS:
+    # each criterion has its own best model: the batch's files replace MAIN's only where the batch wins on it
+    took = False
+    for stem, h in HEADING_OF.items():
         hm, rm = table_lines(mtxt, h)
         hb, rb = table_lines(btxt, h)
         if not rm and not rb:
             continue
-        rows = rm + [renumber(x, offset) for x in rb]
-        key = (lambda x: -(row_ll(x) or -1e300)) if h == HEADINGS[0] else (lambda x: x)
         if h == HEADINGS[0]:
-            rows = sorted(rows, key=key)
-        else:   # score tables: sort by the score column (lower is better)
-            def score(x):
-                f = re.split(r"\t+|\s{2,}", x.strip())
-                try:
-                    return float(f[2])
-                except (ValueError, IndexError):
-                    return 1e300
-            rows = sorted(rows, key=score)
-        merged += ["", h, hm or hb] + rows
+            def cost(x):
+                v = row_ll(x)
+                return float("inf") if v is None else -v
+        else:
+            cost = row_score
+        wins = bool(rb) and (not rm or min(map(cost, rb)) < min(map(cost, rm)))
+        if wins:
+            for f in glob.glob(os.path.join(batch, stem + "*")):
+                shutil.copy(f, os.path.join(main, os.path.basename(f)))
+            took = took or h == HEADINGS[0]
+        merged += ["", h, hm or hb] + sorted(rm + [renumber(x, offset) for x in rb], key=cost)
+        note = bounds_note(btxt if wins else mtxt, h)
+        if note:
+            merged += ["", note]
     with open(os.path.join(main, "GADMA.log"), "a") as fh:
         fh.write("\n".join(merged) + "\n")
-    # best-model files: the batch's when its best log-likelihood is higher than every earlier repeat's
-    took = False
     lm = [v for v in (row_ll(r) for r in table_lines(mtxt, HEADINGS[0])[1]) if v is not None]
-    if lls_better(repeat_lls(batch), lm):
-        for f in glob.glob(os.path.join(batch, "best_*")):
-            shutil.copy(f, os.path.join(main, os.path.basename(f)))
-        took = True
     # runtime: sum over batches; resumes add up
     rt = []
     for d in (main, batch):
@@ -141,10 +155,6 @@ def merge(main, batch):
         fh.write(f"{k}\t{len(lb)}\t{max(lb) if lb else ''}\t{rt[1][0]}\n")
     shutil.rmtree(batch, ignore_errors=True)
     return k, took
-
-
-def lls_better(batch_lls, main_lls):
-    return bool(batch_lls) and (not main_lls or max(batch_lls) > max(main_lls))
 
 
 def main():

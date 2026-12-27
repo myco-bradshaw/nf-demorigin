@@ -347,3 +347,34 @@ def test_cpu_count_reaches_containers():
         assert "DEMORIGIN_CPUS" in names, engine
         # Docker doesn't mount $HOME, so its tasks keep the container's own /tmp
         assert ("TMPDIR" in names) == (engine != "docker"), engine
+
+
+def test_missing_coordinates_are_reported_on_the_reads_route(tmp_path):
+    """The warnings of the coordinates step were cleared before they were printed."""
+    (tmp_path / "reads").mkdir()
+    for s in ("A1", "A2", "B1", "B2"):
+        for m in (1, 2):
+            (tmp_path / "reads" / f"{s}_R{m}.fastq.gz").write_bytes(b"")
+    (tmp_path / "meta.csv").write_text("sample,population,latitude,longitude\nA1,A,1,2\nA2,A,1,2\nB1,B,,\nB2,B,,\n")
+    r = subprocess.run([sys.executable, os.path.join(ROOT, "scripts", "make_samplesheet.py"), "reads", "--reads",
+                        str(tmp_path / "reads"), "--metadata", str(tmp_path / "meta.csv"), "--out",
+                        str(tmp_path / "s.tsv"), "--pop-coords", str(tmp_path / "c.csv")], capture_output=True, text=True)
+    assert r.returncode == 0, r.stderr
+    assert "no specimen coordinates for B" in r.stderr
+
+
+def test_setup_asks_for_the_generation_time_without_a_mutation_rate(tmp_path):
+    """The pipeline has a default mutation rate, so dates do not need one from the user."""
+    vcf = tmp_path / "x.vcf"
+    vcf.write_text("##fileformat=VCFv4.2\n#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO\tFORMAT\tA1\tA2\tB1\tB2\n")
+    (tmp_path / "popmap.txt").write_text("A1\tA\nA2\tA\nB1\tB\nB2\tB\n")
+    (tmp_path / "coords.csv").write_text("population,latitude,longitude\nA,1,2\nB,3,4\n")
+    ans = {"route": "vcf", "vcf": str(vcf), "make_tables": "n", "popmap": str(tmp_path / "popmap.txt"),
+           "pop_coords": str(tmp_path / "coords.csv"), "generation_time": 0.5, "callable_length": 40000000,
+           "executor": "local", "profile": "conda"}
+    (tmp_path / "answers.json").write_text(json.dumps(ans))
+    run = tmp_path / "run"
+    r = subprocess.run([sys.executable, os.path.join(ROOT, "scripts", "demorigin_setup.py"), "--answers",
+                        str(tmp_path / "answers.json"), "-y", "--run-dir", str(run)], capture_output=True, text=True)
+    txt = (run / "params.yaml").read_text()
+    assert "generation_time: 0.5" in txt and "callable_length: 40000000" in txt and "mutation_rate" not in txt, r.stdout

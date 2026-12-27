@@ -124,12 +124,21 @@ def haversine(lat1, lon1, lat2, lon2):
 
 
 # --------------------------------------------------------------------------- #
+def gadma_loglik(run):
+    """GADMA's log-likelihood of the reported model (summaries before 1.26 don't say which model that is)."""
+    for k in ("model_loglik", "aic_model_loglik", "logLL_model_loglik"):
+        if run.get(k) is not None:
+            return run[k]
+    return None
+
+
 def rank_topologies(summaries, cis=None):
     """Rank every fit (topology x model structure x migration) within each population set.
 
     Criterion, in order of preference:
-      CLAIC from GADMA_CI (Godambe; valid for linked SNPs, penalises extra parameters),
-      GADMA's own AIC/CLAIC score, then log-likelihood (only valid when all fits share a model).
+      CLAIC from GADMA_CI (Godambe; valid for linked SNPs, penalises extra parameters), if every fit converged,
+      GADMA's own AIC (unlinked SNPs; its CLAIC is not used: the penalty means nothing away from an optimum),
+      then log-likelihood when all fits share a model, or AIC from the log-likelihood and the parameter count.
     Differences are read like AIC: > 10 strong, 4-10 moderate, < 4 not distinguishable."""
     cis = cis or {}
     by_set = {}
@@ -143,20 +152,25 @@ def rank_topologies(summaries, cis=None):
         def loglik(r):
             # a recomputed value on the folded spectrum (fitted misid of unknown value) is not GADMA's likelihood
             v = None if (r.get("ancestral_misid") and r.get("p_misid") is None) else r.get("loglik_recomputed")
-            if v is None:
-                v = r.get("aic_model_loglik", r.get("logLL_model_loglik"))
-            return v
+            return gadma_loglik(r) if v is None else v
+
+        def n_par(r):
+            c = ci_of(r)
+            return None if c.get("n_parameters") is None else c["n_parameters"] + len(c.get("dropped") or [])
         n_models = len({r.get("model_id", "default") for r in runs})
         # CLAIC only when every fit converged (its penalty is meaningless away from an optimum)
         if all(ci_of(r).get("claic_valid", ci_of(r).get("claic") is not None and
                              ci_of(r).get("convergence", {}).get("converged", False)) for r in runs):
             crit, score = "CLAIC (Godambe)", (lambda r: ci_of(r)["claic"])
-        elif all(r.get("aic_model_score", r.get("claic_model_score")) is not None for r in runs):
+        elif all(r.get("aic_model_score") is not None for r in runs):
             some_ci = any(ci_of(r) for r in runs)
-            crit = "GADMA AIC/CLAIC" + (" (CLAIC not used: not all fits converged)" if some_ci else "")
-            score = (lambda r: r.get("aic_model_score", r.get("claic_model_score")))
+            crit = "GADMA AIC" + (" (CLAIC not used: not all fits converged)" if some_ci else "")
+            score = (lambda r: r["aic_model_score"])
         elif n_models == 1:
             crit, score = "logL (uncorrected for linkage)", (lambda r: -(loglik(r) if loglik(r) is not None else -1e300))
+        elif all(n_par(r) is not None and loglik(r) is not None for r in runs):
+            crit = "AIC from logL (uncorrected for linkage; CLAIC not used: not all fits converged)"
+            score = (lambda r: 2.0 * n_par(r) - 2.0 * loglik(r))
         else:
             crit, score = "none available", (lambda r: 0.0)
         runs.sort(key=score)
@@ -182,7 +196,7 @@ def rank_topologies(summaries, cis=None):
                 "claic": c.get("claic") if c and c.get("claic_valid") else None,
                 "claic_penalty": c.get("claic_penalty") if c else None,
                 "claic_valid": "" if not c else ("yes" if c.get("claic_valid") else "no"),
-                "gadma_loglik": r.get("aic_model_loglik", r.get("logLL_model_loglik")),
+                "gadma_loglik": gadma_loglik(r), "model_chosen_by": r.get("model_chosen_by"),
                 "gadma_score": r.get("aic_model_score", r.get("claic_model_score", r.get("logLL_model_score"))),
                 # parameters of the model, and those the Godambe step could estimate (a parameter at a
                 # constraint is dropped from the second count; it is not a smaller model)
@@ -276,7 +290,7 @@ def set_status(rank_rows):
 
 
 def crit_short(c):
-    return "CLAIC" if c.startswith("CLAIC") else "AIC" if c.startswith("GADMA") else "logL" if c.startswith("logL") else ""
+    return "CLAIC" if c.startswith("CLAIC") else "AIC" if c.startswith(("GADMA", "AIC")) else "logL" if c.startswith("logL") else ""
 
 
 def support(d):
@@ -1462,8 +1476,9 @@ def fig_timeline(rows, outdir):
     return save(fig, outdir, "split_timeline")
 
 
-def pilot_summary(summaries, cis, full_fits, max_cpus):
-    """Runtime and convergence of the pilot fit(s), and what they imply for the full run."""
+def pilot_summary(summaries, cis, full_fits, max_cpus, stuck=100):
+    """Runtime and convergence of the pilot fit(s), and what they imply for the full run.
+    stuck: the stopping rule the pilot ran with (--gadma_stuck_generations)."""
     rows, notes = [], []
     for sm in summaries:
         rid = sm.get("run_id") or f"{sm['set_id']}__{sm['order_id']}"
@@ -1489,28 +1504,31 @@ def pilot_summary(summaries, cis, full_fits, max_cpus):
             if late:
                 notes.append(f"{r['run_id']}: repeat(s) {', '.join(map(str, late))} found their best value in the last "
                              "10% of the run — they were still improving when GADMA stopped, so the search is not "
-                             "finished. Raise --gadma_stuck_generations (or leave it at GADMA's default 100) and "
-                             "check the convergence plot.")
+                             f"finished. Raise --gadma_stuck_generations (now {stuck}) and check the convergence "
+                             "plot.")
             gaps = [t["longest_productive_gap"] for t in tr if t.get("longest_productive_gap") is not None]
             if gaps and not late:
                 g = max(gaps)
                 r["longest_productive_gap_generations"] = g
-                sug = int(min(100, max(20, math.ceil(1.25 * g))))
-                if sug < 100:
+                sug = int(max(20, math.ceil(1.25 * g)))
+                if sug < stuck:
                     notes.append(f"{r['run_id']}: no repeat improved after a pause longer than {g} generations, so "
-                                 f"--gadma_stuck_generations {sug} would have stopped no repeat before an improvement "
-                                 "it went on to find, and shortens every stage that has stalled (GADMA default 100).")
+                                 f"--gadma_stuck_generations {sug} (now {stuck}) would have stopped no repeat before an "
+                                 "improvement it went on to find, and shortens every stage that has stalled.")
                 else:
-                    notes.append(f"{r['run_id']}: repeats still improved after pauses of up to {g} generations — keep "
-                                 "GADMA's default stopping rule (100).")
+                    notes.append(f"{r['run_id']}: repeats still improved after pauses of up to {g} generations, close to "
+                                 f"the stopping rule ({stuck}): keep --gadma_stuck_generations {stuck}, or raise it to "
+                                 f"{sug} for more certainty.")
         n, k = r["repeats"] or 0, r["repeats_at_best"] or 0
-        if n and k >= max(2, -(-n // 3)):
+        need = repeats_needed(n) if n else 0
+        if n > 1 and k >= need:
             notes.append(f"{r['run_id']}: {k} of {n} repeats reach the best log-likelihood "
                          f"(within {r['tolerance_logL']:.1f} logL) — "
                          f"the optimum is reproducible with {n} repeats.")
         elif n:
-            notes.append(f"{r['run_id']}: only {k} of {n} repeats reach the best log-likelihood (gap to the next: "
-                         f"{(r['gap_best_to_second_logL'] or float('nan')):.1f} logL). Increase --gadma_repeats "
+            gap = r["gap_best_to_second_logL"]
+            notes.append(f"{r['run_id']}: only {k} of {n} repeats reach the best log-likelihood (need {need}"
+                         f"{'' if gap is None else f'; gap to the next: {gap:.1f} logL'}). Increase --gadma_repeats "
                          f"(e.g. {max(2 * n, 10)}) or GADMA iterations before the full run.")
         if r["godambe_converged"] == "NO":
             notes.append(f"{r['run_id']}: Godambe check says the best model is not at an optimum (gradient / "
@@ -2163,6 +2181,8 @@ def main():
                     help="compare split dates with this year (e.g. a known introduction date); none = no comparison")
     ap.add_argument("--map-data", default=None, help="folder of Natural Earth shapefiles in cartopy's layout "
                     "(assets/natural_earth); maps then need no internet")
+    ap.add_argument("--stuck-generations", type=int, default=100,
+                    help="GADMA's stopping rule in this run (--gadma_stuck_generations), for the pilot's advice")
     ap.add_argument("--min-repeats-agree", type=int, default=3,
                     help="GADMA repeats that must reach the best log-likelihood before a fit is interpreted")
     ap.add_argument("--population-refinement", default=None,
@@ -2524,7 +2544,8 @@ def main():
                                + ", ".join(poor[:4]) + ("…" if len(poor) > 4 else "") + ".", kind="caveat")
     pilot_rows, pilot_notes = ([], [])
     if a.pilot:
-        pilot_rows, pilot_notes = pilot_summary(summaries, cis, a.pilot_full_fits, a.max_cpus)
+        pilot_rows, pilot_notes = pilot_summary(summaries, cis, a.pilot_full_fits, a.max_cpus,
+                                                 a.stuck_generations or 100)
         write_tsv(os.path.join(a.outdir, "pilot_summary.tsv"), pilot_rows)
         merged = Verdicts()
         merged.extend(["PILOT RUN — " + n for n in pilot_notes], kind="answer")   # the pilot's findings lead

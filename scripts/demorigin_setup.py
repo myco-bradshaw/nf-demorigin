@@ -405,9 +405,9 @@ def validate(P, problems):
             problems.error("no sample of the popmap is in the VCF (different sample names?)")
         elif n_in < len(pm):
             problems.warn(f"{len(pm) - n_in} popmap samples are not in the VCF")
-    if P.get("mutation_rate") and P.get("vcf") and not P.get("callable_length"):
-        problems.warn("--mutation_rate without --callable_length on the VCF route: times stay in relative units")
-    if P.get("mutation_rate") and not (P.get("generation_time") or P.get("generation_time_range")):
+    if P.get("vcf") and not P.get("callable_length"):
+        problems.warn("no --callable_length on the VCF route: split times stay in relative units")
+    elif not (P.get("generation_time") or P.get("generation_time_range")):
         problems.warn("no generation time: split times come out in generations, not calendar years")
     return pops
 
@@ -562,7 +562,7 @@ def main():
     if not P.get("pop_coords"):
         P["pop_coords"] = ask.ask("pop_coords", "population coordinates CSV (population,latitude,longitude)",
                                   kind="path", required=True)
-    if A.get("make_tables") and os.path.exists(os.path.join(run_dir, "sample_coords.csv")):
+    if make and os.path.exists(os.path.join(run_dir, "sample_coords.csv")):
         if ask.yesno("use_sample_coords", "use the specimens' own coordinates for per-specimen ψ?", default=False):
             P["sample_coords"] = os.path.join(run_dir, "sample_coords.csv")
 
@@ -598,43 +598,45 @@ def main():
     print(f"\n--- models  (populations: {', '.join(sorted(pops)) or '?'})")
     ingroup = sorted(pops - {og})
     default_sets = "auto" if len(ingroup) > 3 else ""
-    ps = ask.ask("pop_sets", "population sets for GADMA ('A,B,C;A,D,E'; 'auto' = chosen from the structure; "
+    ps = ask.ask("pop_sets", "population sets for GADMA ('A,B,C;A,D,E'; 'auto' = trios covering every pair; "
                              "blank = all, if <= 3)", default_sets)
     if ps:
         P["pop_sets"] = ps
 
-    print("\n--- dating (blank mutation rate = relative units, no calendar dates)")
-    mu = ask.ask("mutation_rate", "mutation rate per site per generation", kind="float", check=positive)
+    print("\n--- dating (calendar dates need a generation time and, on the VCF route, the callable length)")
+    mu = ask.ask("mutation_rate", "mutation rate per site per generation (blank: the pipeline's default, a published "
+                                  "estimate for Schizophyllum commune, with its range)", kind="float", check=positive)
     if mu:
         P["mutation_rate"] = mu
-        if route == "vcf":
-            cl = ask.ask("callable_length", "callable genome length in bp, including invariant sites "
-                                            "(blank: relative units)", kind="int", check=positive,
-                         help="From the VCF route the pipeline cannot count invariant sites; the reads route "
-                              "counts them from the GVCFs.")
-            if cl:
-                P["callable_length"] = cl
+    if route == "vcf":
+        cl = ask.ask("callable_length", "callable genome length in bp, including invariant sites "
+                                        "(blank: relative units)", kind="int", check=positive,
+                     help="From the VCF route the pipeline cannot count invariant sites; the reads route "
+                          "counts them from the GVCFs.")
+        if cl:
+            P["callable_length"] = cl
+    if mu:
         mr = ask.ask("mutation_rate_range", "mutation rate range 'lo,hi' to widen the date intervals (blank: none)",
                      check=range_check)
         if mr:
             P["mutation_rate_range"] = mr
-        g = ask.ask("generation_time", "years per generation (blank: give a range instead)", kind="float",
-                    check=positive)
-        if g:
-            P["generation_time"] = g
-        gr = ask.ask("generation_time_range", "generation time range 'lo,hi' in years (blank: none)",
-                     check=range_check)
-        if gr:
-            P["generation_time_range"] = gr
-        sy = ask.ask("sampling_year", "calendar year dates count back from (blank: the latest collection / this year)",
-                     kind="int")
-        if sy:
-            P["sampling_year"] = sy
-        ty = ask.ask("dating_threshold_year", "a year to compare the split dates with, e.g. a known "
-                     "introduction date (blank: none)", kind="int",
-                     help="The report then gives, for each split, the probability that it is after this year.")
-        if ty:
-            P["dating_threshold_year"] = ty
+    g = ask.ask("generation_time", "years per generation (blank: give a range instead)", kind="float",
+                check=positive)
+    if g:
+        P["generation_time"] = g
+    gr = ask.ask("generation_time_range", "generation time range 'lo,hi' in years (blank: none)",
+                 check=range_check)
+    if gr:
+        P["generation_time_range"] = gr
+    sy = ask.ask("sampling_year", "calendar year dates count back from (blank: the latest collection / this year)",
+                 kind="int")
+    if sy:
+        P["sampling_year"] = sy
+    ty = ask.ask("dating_threshold_year", "a year to compare the split dates with, e.g. a known "
+                 "introduction date (blank: none)", kind="int",
+                 help="The report then gives, for each split, the probability that it is after this year.")
+    if ty:
+        P["dating_threshold_year"] = ty
 
     print("\n--- software")
     eng = env["engines"]

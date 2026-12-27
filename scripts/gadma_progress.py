@@ -5,10 +5,10 @@
   gadma_progress.py 2803770 2803771       these SLURM job IDs
   gadma_progress.py work/d0/79676a...     these task work folders (any executor)
 
-For each fit it prints how long GADMA has run, the repeat batch it is on, and per repeat the model stages
-started, the likelihood evaluations made and the best log-likelihood so far. Then whether enough repeats
-agree: within max(1, 0.1% of |logL|) of the best, as the pipeline judges them (--min-agree, default 3,
-as --min_repeats_agree). Read-only: it touches nothing in the run.
+For each fit it prints how long GADMA has run, the repeat batch it is on, and per repeat the model stage it is
+in, the likelihood evaluations made and the best log-likelihood so far, from the results table GADMA keeps in
+GADMA.log. Then whether enough repeats agree: within max(1, 0.1% of |logL|) of the best, as the pipeline judges
+them from the same table (--min-agree, default 3, as --min_repeats_agree). Read-only: it touches nothing in the run.
 """
 import argparse
 import glob
@@ -19,10 +19,9 @@ import sys
 
 HERE = os.path.dirname(os.path.realpath(__file__))
 sys.path.insert(0, os.path.join(HERE, "..", "bin"))
-from gadma_batches import HEADINGS, read_log, row_ll, table_lines  # noqa: E402
-from summarize_gadma import REPEAT_TOL  # noqa: E402
+from gadma_batches import HEADINGS, at_best, read_log, row_ll, table_lines  # noqa: E402
 
-FITNESS = re.compile(r"Value of fitness:\s*(-?[\d.]+(?:[eE][-+]?\d+)?)")
+FITNESS = re.compile(r"\s*(?:Value of fitness|y):\s*(-?[\d.]+(?:[eE][-+]?\d+)?)")
 CLOCK = re.compile(r"^\[(\d+):(\d\d):(\d\d)\]\s*$", re.M)
 
 
@@ -49,17 +48,22 @@ def job_workdir(jid):
     return m.group(1) if m else None
 
 
-def last_fitness(path):
-    best = None
+def read_ga_log(path):
+    """(best log-likelihood in a repeat's GADMA_GA.log, whether its last entry is an optimisation's result)."""
+    best, ended = None, False
     try:
         with open(path, errors="replace") as fh:
             for line in fh:
-                m = FITNESS.search(line)
+                if line.startswith("Generation #"):
+                    ended = False
+                m = FITNESS.match(line)
                 if m:
-                    best = float(m.group(1))
-    except OSError:
+                    v = float(m.group(1))
+                    best = v if best is None else max(best, v)
+                    ended = line.lstrip().startswith("y:")
+    except (OSError, ValueError):
         pass
-    return best
+    return best, ended
 
 
 def count_lines(path):
@@ -70,25 +74,38 @@ def count_lines(path):
         return None
 
 
-def repeats(gdir):
+def n_stages(workdir, fit):
+    """Structure stages GADMA goes through (final minus initial structure, plus one), from the fit's parameter file."""
+    try:
+        txt = open(os.path.join(workdir, f"{fit}.params"), errors="replace").read()
+        ini, fin = (sum(int(x) for x in re.search(rf"^{k} structure:\s*\[([\d, ]+)\]", txt, re.M).group(1).split(","))
+                    for k in ("Initial", "Final"))
+        return fin - ini + 1
+    except (OSError, AttributeError, ValueError):
+        return None
+
+
+def repeats(gdir, stages=None):
+    """Per repeat: stage, evaluations, and its best log-likelihood: GADMA's own table, else the repeat's log
+    (GADMA lists a repeat in the table once it has a result)."""
+    table = {}
+    for row in table_lines(read_log(gdir), HEADINGS[0])[1]:
+        m = re.match(r"\s*Run\s+(\d+)", row)
+        if m:
+            table[int(m.group(1))] = row_ll(row)
     out = []
     for r in sorted((x for x in os.listdir(gdir) if x.isdigit()), key=int):
         rd = os.path.join(gdir, r)
         if not os.path.isdir(rd):
             continue
-        out.append({"repeat": int(r),
-                    "stages": sum(1 for f in os.listdir(rd) if "save" in f),
-                    "evaluations": count_lines(os.path.join(rd, "eval_file")),
-                    "best": last_fitness(os.path.join(rd, "GADMA_GA.log"))})
+        n = sum(1 for f in os.listdir(rd) if "save" in f)
+        ev = count_lines(os.path.join(rd, "eval_file"))
+        logged, ended = read_ga_log(os.path.join(rd, "GADMA_GA.log"))
+        out.append({"repeat": int(r), "stages": n,
+                    "evaluations": None if ev is None else max(0, ev - 1),       # the first line is the header
+                    "best": table[int(r)] if table.get(int(r)) is not None else logged,
+                    "finished": bool(ended and stages and n >= stages)})
     return out
-
-
-def agreement(lls, min_agree):
-    lls = sorted((v for v in lls if v is not None), reverse=True)
-    if not lls:
-        return 0, 0, None
-    tol = max(1.0, REPEAT_TOL * abs(lls[0]))
-    return sum(1 for v in lls if lls[0] - v <= tol), len(lls), tol
 
 
 def hours(txt):
@@ -158,18 +175,23 @@ def report(workdir, min_agree, label=None):
         if saved and saved[1] > 0:
             print(f"   resumed {saved[1]} time(s) from its checkpoint: {saved[0]:.1f} h on this batch in all, "
                   "as of the last save (the counts below restart at each resume)")
-        reps = repeats(current)
+        stages = n_stages(workdir, fit)
+        reps = repeats(current, stages)
         for r in reps:
             ev = "?" if r["evaluations"] is None else f"{r['evaluations']:,}"
             best = "none yet" if r["best"] is None else f"{r['best']:.2f}"
-            print(f"   repeat {r['repeat']:>3}: stage {r['stages']}  {ev:>9} evaluations  best logL {best}")
+            state = "  finished" + (" before this resume" if saved and saved[1] > 0 and not r["evaluations"] else "") \
+                if r["finished"] else ""
+            print(f"   repeat {r['repeat']:>3}: stage {r['stages']}{f' of {stages}' if stages else ''}  {ev:>9} evaluations  "
+                  f"best logL {best}{state}")
         # agreement over every repeat so far: GADMA's own table (merged batches) plus the running batch's repeats
         _, rows = table_lines(read_log(main), HEADINGS[0])
         lls = [row_ll(x) for x in rows] if batches else []
         lls += [r["best"] for r in reps]
-        k, n, tol = agreement(lls, min_agree)
+        top = sorted((v for v in lls if v is not None), reverse=True)
+        k, n = 0, len(top)
         if n:
-            top = sorted((v for v in lls if v is not None), reverse=True)
+            k, tol = at_best(top)
             gap = f", next best {top[0] - top[1]:.1f} below" if len(top) > 1 else ""
             verdict = "enough" if k >= min_agree else f"need {min_agree}"
             print(f"   agreement: {k} of {n} repeats within {tol:.1f} of the best ({top[0]:.2f}{gap}) — {verdict}")

@@ -79,6 +79,7 @@ run ok "" test --refine_populations "$root/prevrun" --pop_sets auto
 run ok "" test --refine_populations off --pilot
 run ok "" test --skip_qc --thin_window null --ploidy haploid --transversions_only
 run ok "" test --pilot
+run ok "" test --pilot --model_structures "1,1,1;1,2,2" --test_migration
 run ok "" test --model_structures '1,1,1;1,2,2' --test_migration --mutation_rate 0.00000001 --callable_length 40000000
 run ok "" test_calling
 run ok "" test_calling --damage_mask_bp 3 --mutation_rate 0.0000001 --skip_genotype_qc
@@ -122,6 +123,7 @@ run fail "some samples are marked diploid" test --ploidy haploid --sample_ploidy
 run fail "not in the refined populations" test --population_refinement "$root/refine_samples.tsv" --pop_coords "$root/refine_coords.csv" --pop_sets 'P0,P1,P2'
 run fail "has no coordinates for the refined" test --population_refinement "$root/refine_samples.tsv" --pop_sets auto
 run fail "which --pilot turns off" test --refine_populations auto --pilot
+run fail "PX. in --pop_sets not found among the model populations" test --pop_sets P0,PX,P4
 run fail "no introductions_regions.tsv in that folder" test --refine_populations "$root/norun" --pop_sets auto
 run fail "no such folder or file" test --refine_populations "$root/missing_run"
 run fail "not both" test --refine_populations auto --population_refinement "$root/refine_samples.tsv"

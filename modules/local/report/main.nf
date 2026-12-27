@@ -39,7 +39,7 @@ process REPORT {
     // the full run's parallelism, for the pilot's projection: on one machine (local executor) its CPUs; on a
     // cluster every fit is its own job (0: the report gives per-job wall time)
     def run_cpus = task.executor == 'local' ? Runtime.runtime.availableProcessors() : 0
-    def pilot = params.pilot ? "--pilot --pilot-full-fits ${full_fits} --max-cpus ${run_cpus}" : ''
+    def pilot = params.pilot ? "--pilot --pilot-full-fits ${full_fits} --max-cpus ${run_cpus} --stuck-generations ${params.gadma_stuck_generations ?: 100}" : ''
     // the rate GADMA used: --mutation_rate, else the default (published Agaricomycete estimate), with its range
     def mu_eff   = params.mutation_rate ?: params.mutation_rate_default
     def mu_range = params.mutation_rate_range ?: (params.mutation_rate ? null : params.mutation_rate_default_range)

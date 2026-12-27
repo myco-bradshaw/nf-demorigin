@@ -70,7 +70,7 @@ Demographic modelling with GADMA2 and inference of geographic origin and spread 
 | `callable_length` | Genome-wide callable length in bp (variant + invariant sites passing the same filters as the VCF). With --mutation_rate gives absolute times; each fit uses callable_length x the fraction of VCF SNPs its SFS kept, so all sets share one time scale. | `integer` |  |  |  |
 | `generation_time` | Generation time in years. | `number` |  |  |  |
 | `time_units_drawing` | Time units in model plots. (accepted: `years`\|`kya`\|`generations`) | `string` | years |  |  |
-| `model_criterion` | Which GADMA best model to summarise. (accepted: `aic`\|`logLL`) | `string` | aic |  |  |
+| `model_criterion` | Which of GADMA's best models is reported. aic: the best AIC (unlinked SNPs), or the best CLAIC (linked SNPs) among the repeats that reached the best log-likelihood; if the best CLAIC belongs to a repeat that stopped short of it, the best log-likelihood is reported. logLL: always the best log-likelihood. (accepted: `aic`\|`logLL`) | `string` | aic |  |  |
 | `gadma_extra_params` | Text file of extra GADMA parameter lines appended verbatim. | `string` |  |  |  |
 | `ancestral_misid` | When alleles are polarised, let GADMA estimate the ancestral-misidentification rate (recommended with a single outgroup). | `boolean` | True |  |  |
 | `n_bootstrap` | Block-bootstrap spectra per run (used for CLAIC with linked SNPs and for parameter CIs). 0 disables both. | `integer` | 100 |  |  |
@@ -182,7 +182,7 @@ Applied to the raw VCF before any analysis
 | `sample_years` | Table with sample and year columns (CSV or TSV; unknown years as N/A). Enables the old-specimen sensitivity analysis and --exclude_before. | `string` |  |  |  |
 | `old_sample_year` | Specimens collected before this year are 'old' in the sensitivity analysis. | `integer` | 1950 |  |  |
 | `exclude_before` | Remove ingroup specimens collected before this year (for a full rerun without them). Unknown years are kept. | `integer` |  |  |  |
-| `pilot` | Pilot run: first population set, its given topology, the 1,2,2 model with migration, at the real GADMA settings. Reports runtime, repeat and Godambe convergence, and the projected cost of the full run. Skips origin, structure and sensitivity steps. | `boolean` |  |  |  |
+| `pilot` | Pilot run: first population set, its given topology, the most demanding of the models the full run would fit, at the real GADMA settings. Reports runtime, repeat and Godambe convergence, and the projected cost of the full run. Skips origin, structure and sensitivity steps. | `boolean` |  |  |  |
 | `skip_clonality` | Skip the multilocus linkage disequilibrium (r̄d) test per population. | `boolean` | False |  |  |
 | `clonality_max_missing` | Loci missing in more than this fraction of a population's samples are not used for r̄d. | `number` | 0.2 |  |  |
 | `clonality_permutations` | Permutations for the r̄d test (smallest p-value = 1/(n+1)). | `integer` | 199 |  |  |
