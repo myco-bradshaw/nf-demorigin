@@ -222,7 +222,7 @@ def specimen_check(a, pm, old, years, flags):
                 sp = [(idx[units[pairs[k][0]]], idx[units[pairs[k][1]]]) for k in keep]
                 return run_tdoa(sub, sc, sp, NUM[:, keep], DEN[:, keep], m, ns, tag)
             o_all, ci_all = tdoa(cu, "_all")
-            o_mod, ci_mod = tdoa(modern, "_modern")
+            o_mod, _ = tdoa(modern, "_modern")
             dkm = float(haversine(o_all["latitude"], o_all["longitude"], o_mod["latitude"], o_mod["longitude"]))
             half = 0.0
             if ci_all:

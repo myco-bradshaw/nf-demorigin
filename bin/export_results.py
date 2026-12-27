@@ -130,7 +130,8 @@ SHEET_DOCS = {
                               "scripts/refine_populations.py) and related samples removed by the QC.",
                               {"new_population": "population in GADMA, psi/TDOA and the cline (empty = left out)",
                                "action": "unchanged / relabelled / excluded / removed by QC"}),
-    "Topology_ranking": ("Every GADMA fit (topology x model) ranked within its population set by CLAIC (or GADMA's AIC). "
+    "Topology_ranking": ("Every GADMA fit (topology x model) ranked within its population set by CLAIC (or, when not every "
+                         "fit converged, by AIC or log-likelihood: see criterion). "
                          "status: NOT INTERPRETED until the repeats agree (--min_repeats_agree) and the fit is at an "
                          "optimum.",
                          {"ancestral_lineage": "first GADMA label = first-diverging lineage",
@@ -140,6 +141,7 @@ SHEET_DOCS = {
                                          "structure have different parameter counts",
                           "repeats_agree": "enough GADMA repeats reach the best log-likelihood",
                           "loglik_recomputed": "log-likelihood of the best model recomputed with moments",
+                          "model_chosen_by": "which of GADMA's best models is reported (--model_criterion)",
                           "delta_loglik": "difference from the best topology in the set"}),
     "Model_tests": ("Structured comparisons on the best topology: alternative structures / migration settings "
                     "(delta = score of alternative minus best; > 10 strong, 4-10 moderate, < 4 not distinguishable), "
@@ -541,8 +543,9 @@ def main():
                      "at heterozygotes, missingness and mapping rate (permutation p-values).")
     if any(r["used_by"].find("CLONALITY") >= 0 for r in sw_rows):
         parts.append("Multilocus linkage disequilibrium within populations was measured with the standardised index "
-                     "of association r̄d (Agapow & Burt 2001), over all loci and over pairs of loci on different "
-                     "contigs, with significance from per-locus permutations.")
+                     "of association r̄d (Agapow & Burt 2001), over all loci and over pairs of loci in different "
+                     "linkage blocks (different contigs, or windows of --clonality_block_bp apart on one), with "
+                     "significance from per-locus permutations.")
     if has("gadma"):
         parts.append("Each best model's fit was assessed from Anscombe residuals of the observed against the "
                      "optimally scaled model spectrum; when several population sets were fitted, their best topologies were "
@@ -660,7 +663,7 @@ def main():
                                                  "times_comparable_across_sets", "sfs_site_fraction",
                                                  "sfs_snp_subsample", "genome_callable_length", "callable_length_source",
                                                  "effective_sequence_length", "gadma_runtime_seconds", "gadma_resumes",
-                                                 "gadma_result_reused",
+                                                 "gadma_result_reused", "model_chosen_by", "model_loglik",
                                                  "repeat_convergence", "time_units")})
     sheets["GADMA_runs"] = run_rows
     sheets["Goodness_of_fit"] = read_tsv(find([a.report_dir], "goodness_of_fit.tsv"))

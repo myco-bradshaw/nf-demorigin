@@ -50,7 +50,7 @@ def find_demes_yaml(gadma_dir, criterion):
     """The graph GADMA_SUMMARIZE reports (same lookup), read straight from GADMA's output."""
     sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
     import summarize_gadma as sg
-    return sg.find_best_yaml(gadma_dir, criterion) or sg.find_best_yaml(gadma_dir, "logLL")
+    return sg.find_best_yaml(gadma_dir, criterion)
 
 
 def free_parameters(d):

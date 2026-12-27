@@ -26,17 +26,47 @@ from demorigin_version import VERSION  # noqa: E402,F401  (single source of the 
 REPEAT_TOL = 0.001
 
 
+def _stem_yaml(d, stem):
+    for suffix in ("_demes_code.py.yml", "_demes_code.yml"):
+        hits = glob.glob(os.path.join(d, stem + suffix))
+        if hits:
+            return hits[0]
+    return None
+
+
+def choose_model(d, criterion):
+    """Which of GADMA's best models is reported: (demes YAML, stem of its files, why).
+
+    GADMA 2.0.x writes '<name>_demes_code.py.yml' (docs show '<name>_demes_code.yml'); demes code is only
+    generated when Mutation rate and Sequence length are set.
+
+    criterion 'logLL' is the best log-likelihood. 'aic' is GADMA's best AIC (unlinked SNPs), or its best CLAIC
+    (linked SNPs) if that repeat reached the best log-likelihood too, within the tolerance the repeats are
+    compared with. CLAIC's penalty means something only at a likelihood optimum; for a repeat that stopped short
+    of it the penalty can be thousands of units either way, so the lowest CLAIC can belong to a poor fit while
+    the repeat agreement is judged on the best ones."""
+    ll = _stem_yaml(d, "best_logLL_model")
+    if criterion == "aic":
+        y = _stem_yaml(d, "best_claic_model")
+        if y:
+            log = parse_log(d)
+            best, mine = log.get("logLL_model_loglik"), log.get("claic_model_loglik")
+            if ll is None or best is None or mine is None or best - mine <= max(1.0, REPEAT_TOL * abs(best)):
+                return y, "best_claic_model", "best CLAIC"
+            return ll, "best_logLL_model", (f"best log-likelihood ({best:.2f}); the best CLAIC belongs to a repeat "
+                                            f"that stopped {best - mine:.1f} below it")
+        y = _stem_yaml(d, "best_aic_model")
+        if y:
+            return y, "best_aic_model", "best AIC"
+    if ll:
+        return ll, "best_logLL_model", "best log-likelihood"
+    hits = sorted(glob.glob(os.path.join(d, "*demes*.yml")), key=len)
+    return (hits[0], None, "the only model file found") if hits else (None, None, None)
+
+
 def find_best_yaml(d, criterion):
-    """GADMA 2.0.x writes '<name>_demes_code.py.yml' (docs show '<name>_demes_code.yml');
-    demes code is only generated when Mutation rate and Sequence length are set."""
-    stems = {"logLL": ["best_logLL_model"], "aic": ["best_claic_model", "best_aic_model"]}[criterion]
-    for stem in stems:
-        for suffix in ("_demes_code.py.yml", "_demes_code.yml"):
-            hits = glob.glob(os.path.join(d, stem + suffix))
-            if hits:
-                return hits[0]
-    hits = [h for h in glob.glob(os.path.join(d, "*demes*.yml"))]
-    return sorted(hits, key=len)[0] if hits else None
+    """The demes YAML of the reported model (choose_model)."""
+    return choose_model(d, criterion)[0]
 
 
 ANSI = re.compile(r"\x1b\[[0-9;]*m")
@@ -108,11 +138,28 @@ def _last_table(txt, heading):
         f = re.split(r"\t+|\s{2,}", line)
         m = re.match(r"(?:Run\s+)?(\S+)$", f[0])
         try:
+            # a CLAIC is printed with its step size: '30930.55 (eps=1.0e-05)'
+            sc = re.match(r"(-?\d[\d.]*(?:[eE][+-]?\d+)?)(?:\s*\(eps=.*\))?$", f[2]) if len(f) > 2 else None
             rows.append({"run": m.group(1) if m else f[0], "loglik": float(f[1]),
-                         "score": float(f[2]) if len(f) > 2 and re.match(r"^-?[\d.eE+-]+$", f[2]) else None})
+                         "score": float(sc.group(1)) if sc else None})
         except (ValueError, IndexError):
             continue
     return rows
+
+
+HEADING_OF = {"best_logLL_model": "All best by log-likelihood models",
+              "best_claic_model": "All best by CLAIC score models",
+              "best_aic_model": "All best by AIC score models"}
+
+
+def bounds_note(txt, heading):
+    """GADMA's 'Some parameters of the best model hit their bounds: ...' line for the last table of heading."""
+    i = txt.rfind(heading)
+    if i < 0:
+        return None
+    end = txt.find("All best by", i + len(heading))
+    m = re.search(r"INFO: Some parameters of the best\s+model hit their bounds:.*", txt[i:end if end > 0 else len(txt)])
+    return m.group(0) if m else None
 
 
 def parse_log(d):
@@ -790,7 +837,7 @@ def main():
     except Exception as e:  # diagnostics must never stop the summary
         res["repeat_traces_error"] = f"{type(e).__name__}: {e}"
     res["times_comparable_across_sets"] = mode in ("absolute", "relative")
-    y = find_best_yaml(a.gadma_dir, a.criterion) or find_best_yaml(a.gadma_dir, "logLL")
+    y, stem, why = choose_model(a.gadma_dir, a.criterion)
     if y is None:
         res["error"] = "no demes YAML found in GADMA output"
         with open(a.out + ".json", "w") as fh:
@@ -804,6 +851,16 @@ def main():
     if missing:
         res["warning"] = f"population labels {missing} not among extant demes {extant}"
     res["demes_yaml_source"] = os.path.relpath(y, a.gadma_dir)
+    # the model reported from here on, its own log-likelihood in GADMA's table, and whether it (not another
+    # criterion's best) hit GADMA's parameter bounds
+    res["model_chosen_by"] = why
+    kind = {"best_logLL_model": "logLL", "best_claic_model": "claic", "best_aic_model": "aic"}.get(stem)
+    res["model_loglik"] = res.get(f"{kind}_model_loglik")
+    if stem in HEADING_OF and os.path.exists(os.path.join(a.gadma_dir, "GADMA.log")):
+        with open(os.path.join(a.gadma_dir, "GADMA.log"), errors="replace") as fh:
+            txt = ANSI.sub("", fh.read())
+        if HEADING_OF[stem] in txt:
+            res["hit_bounds"] = bounds_note(txt, HEADING_OF[stem]) is not None
     res["time_units"] = {
         "absolute": f"{g.time_units} (absolute: mutation rate x callable length scaled by this SFS's site fraction)",
         "relative": f"{g.time_units} (relative units: no mutation rate; mu x callable genome fixed at 1, "
@@ -853,8 +910,8 @@ def main():
         plt.close(fig)
     except Exception as e:
         res["plot_error"] = f"{type(e).__name__}: {e}"
-    for png in ("best_aic_model.png", "best_claic_model.png", "best_logLL_model.png"):
-        p = os.path.join(a.gadma_dir, png)
+    for png in (stem, "best_logLL_model"):
+        p = os.path.join(a.gadma_dir, f"{png}.png")
         if os.path.exists(p):
             shutil.copy(p, a.out + ".gadma_model.png")
             break

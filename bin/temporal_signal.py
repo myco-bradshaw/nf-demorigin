@@ -25,7 +25,6 @@ tests give p < 0.05. Otherwise the upper end of the interval still bounds the ra
 end lies above it is inconsistent with the specimens. Outputs <out>.json and <out>_samples.tsv.
 """
 import argparse
-import gzip
 import json
 import math
 import sys
@@ -33,35 +32,10 @@ import sys
 import numpy as np
 
 sys.path.insert(0, __import__("os").path.dirname(__import__("os").path.realpath(__file__)))
+from demorigin_io import open_any, read_popmap, read_years  # noqa: E402
 from demorigin_version import VERSION  # noqa: E402
 
 TRANSITIONS = {frozenset("AG"), frozenset("CT")}
-
-
-def open_any(p):
-    return gzip.open(p, "rt") if str(p).endswith((".gz", ".bgz")) else open(p)
-
-
-def read_popmap(p):
-    pm = {}
-    for line in open(p):
-        f = line.split()
-        if len(f) >= 2 and not line.startswith("#"):
-            pm[f[0]] = f[1]
-    return pm
-
-
-def read_years(p):
-    yrs = {}
-    for line in open(p):
-        f = [x.strip() for x in line.replace("\t", ",").split(",")]
-        if len(f) < 2 or f[0].lower() == "sample":
-            continue
-        try:
-            yrs[f[0]] = float(f[1])
-        except ValueError:
-            pass
-    return yrs
 
 
 def load(vcf, pm, outgroup, ancestral, haploid, block_bp, pop_call_rate=0.0, max_missing=None,
@@ -245,7 +219,7 @@ def main():
     a = ap.parse_args()
 
     pm = read_popmap(a.popmap)
-    yrs = read_years(a.years)
+    yrs = {k: y for k, y in read_years(a.years).items() if y is not None}     # unknown years: not used here
     haploid = set(open(a.haploid).read().split()) if a.haploid else set()
     old = frozenset(k for k, y_ in yrs.items() if a.old_year is not None and y_ < a.old_year)
     samples, D, C, R, N, masked, counts = load(a.vcf, pm, a.outgroup, a.ancestral, haploid, a.block_bp,

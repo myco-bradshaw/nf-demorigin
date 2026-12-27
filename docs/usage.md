@@ -16,6 +16,7 @@ How to prepare the inputs, run the pipeline and choose its options. What each ou
 - [Designs with long-distance (e.g. human-mediated) dispersal](#designs-with-long-distance-eg-human-mediated-dispersal)
 - [Running with containers](#running-with-containers)
 - [Pilot run (do this before the full runs)](#pilot-run-do-this-before-the-full-runs)
+- [Speeding up GADMA and checking a running fit](#speeding-up-gadma-and-checking-a-running-fit)
 - [Long runs: checkpoints, retries and the cluster](#long-runs-checkpoints-retries-and-the-cluster)
 - [Refining the populations (`--refine_populations`)](#refining-the-populations---refine_populations)
 - [Power study: can your data answer the question?](#power-study-can-your-data-answer-the-question)
@@ -217,10 +218,10 @@ PopA,42.36,-71.06
 | `--gadma_stuck_generations`, `--gadma_global_maxiter`, `--gadma_local_maxiter` | 200, GADMA defaults | Stopping rules (GADMA's own stuck default is 100); the pilot suggests a value |
 | `-profile slurm` + `--slurm_queue`, `--slurm_options`, `--slurm_queue_size` | –, –, 50 | One SLURM job per fit |
 | `-c conf/slurm_tiered.config` + `--slurm_queues`, `--slurm_hours` | Clark's partitions | Three partitions by job length, moving up on retry (see *Long runs: checkpoints, retries and the cluster*) |
-| `--pilot` | false | One set × one topology × 1,2,2 model at real settings: runtime and convergence (see above) |
-| `--gadma_repeats` | 10 | Also sets cpus for each GADMA task |
+| `--pilot` | false | One set × one topology × the full run's most demanding model, at real settings: runtime and convergence (see above) |
+| `--gadma_repeats` | 10 | Repeats run side by side; each GADMA task gets this many CPUs plus 2, and 3.5 GB of memory per repeat + 8 GB |
 | `--min_repeats_agree` | 3 | Independent repeats that must reach the best logL before a fit is interpreted |
-| `--gadma_max_repeats` | 30 | While fewer agree, more batches of `--gadma_repeats` up to this many repeats (= `--gadma_repeats`: off) |
+| `--gadma_max_repeats` | 0 | While fewer agree, more batches of `--gadma_repeats` up to this many repeats in all. 0: 3 × `--gadma_repeats` (30 with the default); = `--gadma_repeats`: off |
 | `--founder_tests` | true | CI refit step: adjusted LRT of every size change after a split |
 | `--refine_populations` | `off` | Population refinement for GADMA, ψ/TDOA and the cline: `off`, `auto` (from this run's introductions and QC), a previous run's results folder, or a refinement samples table (see *Refining the populations*) |
 | `--refine_split_evidence` | `moderate` | Split a region into lineages at this introductions evidence or stronger (`moderate` ≥ 70% bootstrap, `strong` ≥ 95%) |
@@ -449,19 +450,43 @@ Every step runs in a prebuilt, pinned image: `-profile singularity` (or `apptain
 nextflow run demorigin -profile docker -params-file params_A_asia_direction.yaml --pilot --outdir pilot
 ```
 
-`--pilot` fits only the first population set, in the order given (the first label is the ancestral lineage). It fits that one topology with the `1,2,2` model and migration, at your real settings: `--gadma_repeats`, default GADMA iterations and `--n_bootstrap`. Origin, structure and sensitivity steps are skipped. The report opens with a **Pilot run** section giving:
+`--pilot` fits only the first population set, in the order given (the first label is the ancestral lineage). It fits that one topology with the most demanding model the full run would use (the most time periods in `--final_structure` / `--model_structures`, with migration unless `--no_migrations`), at your real settings: `--gadma_repeats`, the GADMA stopping rules and `--n_bootstrap`. Origin, structure and sensitivity steps are skipped. The report opens with a **Pilot run** section giving:
 - wall-clock GADMA runtime and the CPUs used. Give GADMA at least as many CPUs as repeats, otherwise the repeats run in batches;
-- how many repeats reached the best log-likelihood, within max(1, 0.1% of |logL|), the same criterion as the "repeats at best" column of the ranking table. If fewer than max(2, ⅓ of the repeats) did, increase `--gadma_repeats`;
+- how many repeats reached the best log-likelihood, within max(1, 0.1% of |logL|), the same criterion as the "repeats at best" column of the ranking table. If fewer than `--min_repeats_agree` (3) did, increase `--gadma_repeats`;
 - whether the Godambe check finds a true optimum, whether parameters hit bounds, and whether there are enough bootstrap spectra;
 - the projected CPU-hours and wall time for the full run, from the number of fits it would make (sets × topologies × models);
 - a **convergence plot**: each repeat's best log-likelihood so far against time. Repeats that level off at the same value have converged. A repeat that levels off lower is stuck in a worse optimum. A repeat still climbing at the end was stopped too early;
-- a **stopping-rule suggestion**: the longest pause (in GA generations) after which any repeat still found a ≥ 1 logL improvement. Setting `--gadma_stuck_generations` to about 1.25× that pause stops stalled stages sooner without cutting off an improvement. If a repeat was still improving at the end, the report says to keep GADMA's default (100) instead.
+- a **stopping-rule suggestion**: the longest pause (in GA generations) after which any repeat still found a ≥ 1 logL improvement. Setting `--gadma_stuck_generations` to about 1.25× that pause stops stalled stages sooner without cutting off an improvement. If repeats still improved after pauses close to the rule the pilot ran with (default 200), or were still improving at the end, the report says to keep it or raise it.
 
 Look at `tables/demorigin_results.xlsx → Pilot_summary`.
+
+## Speeding up GADMA and checking a running fit
+
+GADMA runs in parallel only across repeats. Each repeat is one single-threaded optimisation, and one model evaluation is never spread over several cores. A GADMA task gets `--gadma_repeats` + 2 CPUs: one per repeat, and two for GADMA's main process and the manager that shares results between repeats (in a 10-repeat fit on a cluster they used about two-thirds of a CPU, which left each repeat at 92%). More CPUs than that don't make a fit faster. Memory used to grow as a fit ran (0.5–0.9 GB per process after 8–46 hours; four 24-repeat fits passed 34 GB after 31–38 hours). Most of that was GADMA's bookkeeping: each improvement copied every evaluation made so far, for every repeat, through its shared results table. `bin/gadma_patched.py` now stores one model per entry and reads one repeat's row (24 repeats with 6,000 evaluations each: 0.03 s and no extra memory per improvement, before 12 s and 0.4 GB), without changing what is fitted. The request is left as it was until long fits confirm the lower need. The task asks for 3.5 GB per repeat + 8 GB (92 GB for 24 repeats), at least 32 GB, doubled on a retry, which restarts the processes from the checkpoint. When the limit kills GADMA's manager process, GADMA exits with status 1, and that is retried too.
+
+What shortens a fit, largest gain first:
+- **More repeats in one batch.** A fit is interpreted once `--min_repeats_agree` repeats (3) reach the same best log-likelihood. With too few repeats per batch, a rugged likelihood surface needs further batches, which run one after another. `--gadma_repeats 24` runs 24 at once in about the time of 10, with the default cap (`--gadma_max_repeats 0`, three batches) scaling with it. Keep `--gadma_max_repeats` at least twice `--gadma_repeats` if you set it: below that, no second batch fits under the cap (the pipeline warns).
+- **The stopping rule.** The pilot's stopping-rule suggestion (`--gadma_stuck_generations`) cuts stages that have stalled; lower it only to the suggested value.
+- **Fewer fits.** `--pop_sets auto` fits every set × 3 topologies; sets chosen for your hypotheses remove whole jobs.
+- **Simpler models.** Sudden size changes only (a file with the line `Only sudden: True`, given as `--gadma_extra_params`), symmetric migration or a smaller `--final_structure` make each evaluation and the search cheaper, but change the models you compare: a scientific choice, not a speed setting.
+- **Projections.** An evaluation's cost grows with the spectrum's size, the product of (projected chromosomes + 1) per population. Check it first (`head -1 <work folder>/*.fs`); with small samples the automatic projections are already small, and reducing them gains little.
+
+The bootstrap refits (`GADMA_CI_REFIT`) get one CPU per refit (`--ci_refit_bootstraps`, 20), so they run all at once.
+
+**How far has a fit got?** `scripts/gadma_progress.py` reads a running fit's work folder without touching it:
+
+```bash
+python scripts/gadma_progress.py              # every GADMA job of yours in the SLURM queue
+python scripts/gadma_progress.py 2803770      # a SLURM job ID
+python scripts/gadma_progress.py work/d0/79676a277d99bf3e5521a150df2683
+```
+
+For each fit it shows the repeat batch, GADMA's clock since the current attempt started, and for a fit resumed from its checkpoint the total time and number of resumes. Per repeat it shows the model stage out of the total, the evaluations (GADMA restarts this count at each resume), the best log-likelihood from GADMA's own results table, and whether it has finished; then how many repeats agree by the pipeline's own rule. Repeats far apart after a day or two mean the batch will probably end without agreement, so more repeats per batch would have helped. To see each repeat process's CPU and thread use on the node: `srun --jobid <id> --overlap ps -u $USER -o pid,nlwp,pcpu,rss,args`.
 
 ## Long runs: checkpoints, retries and the cluster
 
 A GADMA fit can take a day or more, so every fit is **checkpointed**:
+- **Temporary files** go to a short folder per task under `$HOME/.demorigin_tmp`, removed when the task ends. A job the cluster kills can leave its folder behind; with no run active, delete `~/.demorigin_tmp` to clear them.
 - Every `--gadma_checkpoint_minutes` (15), the GADMA state is copied to `--gadma_checkpoint_dir` (default `<outdir>/gadma_checkpoints/<fit>`). This must be a local or shared disk; object-store outdirs (S3/GCS) are skipped.
 - If the job is killed (time limit, pre-emption, node failure, a restarted machine), Nextflow retries it up to `--gadma_max_retries` (3) times. Each retry continues from the checkpoint with GADMA's own resume. The same applies when you rerun the whole pipeline with `-resume`.
 - A checkpoint is reused only when the parameter file, spectrum and GADMA version are unchanged. It is never overwritten by a copy with fewer saved optimisation states.
@@ -514,7 +539,7 @@ nextflow run myco-bradshaw/nf-demorigin -profile singularity,slurm_tiered -param
 - Exit codes 175–177 are also retried, as well as 104 and 130–145.
 - The setup script sets this up when you choose the `tiered` scheme: it asks for the three partitions and their hours, puts them in `params.yaml` with `--slurm_options` (e.g. an account) and `--slurm_queue_size`, and puts the head job on the unlimited partition. It offers the scheme by default when `sinfo` lists Clark's three partitions. Clark University's settings ship with the pipeline as a profile: `-profile singularity,clark` (`conf/clark_slurm.config`, the tiered file with Clark's partitions); `-profile slurm_tiered` is the same for any cluster.
 
-Run Nextflow itself inside `screen`/`tmux` or a small long-running job. GADMA jobs ask for `--gadma_repeats` CPUs each. Set the time in `resourceLimits` to your partition's limit: with checkpoints, a fit longer than the limit simply continues in its next attempt.
+Run Nextflow itself inside `screen`/`tmux` or a small long-running job. GADMA jobs ask for `--gadma_repeats` + 2 CPUs each. Set the time in `resourceLimits` to your partition's limit: with checkpoints, a fit longer than the limit simply continues in its next attempt.
 
 **Stopping rules:** `--gadma_stuck_generations` (GADMA default 100), `--gadma_global_maxiter` and `--gadma_local_maxiter` are passed to GADMA. Take them from the pilot's suggestion rather than guessing.
 
