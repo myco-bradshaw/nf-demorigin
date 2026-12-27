@@ -258,7 +258,6 @@ def test_temporal_signal_reads_years_like_every_other_step(tmp_path):
 def test_summary_names_the_reported_model(tmp_path):
     pytest.importorskip("demes")
     import demes
-    import make_report  # noqa: F401
     b = demes.Builder(time_units="generations")
     b.add_deme("anc", epochs=[{"start_size": 100, "end_time": 50}])
     b.add_deme("A", ancestors=["anc"], epochs=[{"start_size": 100}])
