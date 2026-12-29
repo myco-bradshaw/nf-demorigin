@@ -200,7 +200,7 @@ PopA,42.36,-71.06
 | `--max_sample_missing_old` | – | looser missingness cap for specimens collected before `--old_sample_year` |
 | `--relatedness_threshold`, `--remove_relatives` | 0.35, false | flag (and optionally thin) related samples within populations; see above |
 | `--museum_bias_refit` | times | `MUSEUM_BIAS` refits the times only, or `all` parameters |
-| `--thin_window` | `10kb` | LD-thinned SNP set for ADMIXTURE, PCA, TreeMix and clonality. The SFS uses every SNP, so GADMA is told the SNPs are linked and ranks its models by CLAIC from the block-bootstrap spectra (`--linked_snps` overrides). With `--thin_all` the thinned set goes into the SFS too, and GADMA treats it as unlinked (AIC). Topology ranking uses the Godambe CLAIC either way when fits converge |
+| `--thin_window` | `10kb` | LD-thinned SNP set for ADMIXTURE, PCA, TreeMix and clonality. The SFS uses every SNP, so GADMA is told the SNPs are linked and `GADMA_CI` ranks the models by CLAIC from the block-bootstrap spectra (`--linked_snps` overrides). With `--thin_all` the thinned set goes into the SFS too, and GADMA treats it as unlinked (AIC). Topology ranking uses the Godambe CLAIC either way when fits converge |
 | `--initial_structure` / `--final_structure` | `1,1,1` / `2,1,1` | GADMA model structure |
 | `--mutation_rate_range`, `--generation_time_range`, `--sampling_year`, `--dating_threshold_year` | –, –, median collection year, – | Date splits with rate uncertainty and, optionally, compare them with a threshold year (see *Dating the splits*) |
 | `--mutation_rate_default`, `--mutation_rate_default_range` | 2.0e-8, '3.6e-9,4.1e-8' | Rate (and range) used without `--mutation_rate` (*S. commune*, Baranova et al. 2015); `0` = relative units |
@@ -368,7 +368,7 @@ This gives the genome-wide **callable length** for absolute units. With `--input
 **3. Final filtering** (`BCFTOOLS_FILTER`). Subset to retained samples, drop sites no longer polymorphic, apply the per-population call rate (`--min_pop_call_rate`), and, only if you set it, a global site-missingness cap (`--max_missing`; off by default, since one cap over all samples would cost every population sites wherever old specimens are missing).
 
 Two VCFs come out:
-- **every SNP** for the SFS, GADMA, ψ, the diversity cline, Tajima's D and the old-specimen check. These analyses resample genomic blocks (and GADMA ranks fits by CLAIC), which accounts for linkage, so thinning would only discard data: one SNP per 10 kb leaves at most ~4,700 SNPs on a 47 Mb genome;
+- **every SNP** for the SFS, GADMA, ψ, the diversity cline, Tajima's D and the old-specimen check. These analyses resample genomic blocks (and fits are ranked by CLAIC), which accounts for linkage, so thinning would only discard data: one SNP per 10 kb leaves at most ~4,700 SNPs on a 47 Mb genome;
 - an **LD-thinned** set (`--thin_window 10kb`) for ADMIXTURE, PCA, TreeMix and the clonality test, which assume unlinked SNPs.
 
 `--thin_all` restores the behaviour before 1.14 (the thinned set everywhere).

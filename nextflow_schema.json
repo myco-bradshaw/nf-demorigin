@@ -245,7 +245,7 @@
                 },
                 "linked_snps": {
                     "type": "boolean",
-                    "description": "Tell GADMA the SNPs are linked (it then ranks models by CLAIC from the --n_bootstrap spectra BUILD_SFS writes). Default: true, since the SFS uses every SNP; false with --thin_all (and --thin_window) or with fewer than 2 bootstrap spectra."
+                    "description": "Tell GADMA the SNPs are linked (it then does not score its repeats by AIC, which assumes unlinked SNPs; GADMA_CI computes the CLAIC from the --n_bootstrap spectra). Default: true, since the SFS uses every SNP; false with --thin_all (and --thin_window) or with fewer than 2 bootstrap spectra."
                 },
                 "mutation_rate": {
                     "type": "number",
@@ -275,7 +275,7 @@
                 },
                 "model_criterion": {
                     "type": "string",
-                    "description": "Which of GADMA's best models is reported. aic: the best AIC (unlinked SNPs), or the best CLAIC (linked SNPs) among the repeats that reached the best log-likelihood; if the best CLAIC belongs to a repeat that stopped short of it, the best log-likelihood is reported. logLL: always the best log-likelihood.",
+                    "description": "Which of GADMA's best models is reported. aic: the best AIC with unlinked SNPs; with linked SNPs (the default) the best log-likelihood, since GADMA's own CLAIC is not usable. logLL: always the best log-likelihood.",
                     "default": "aic",
                     "enum": [
                         "aic",

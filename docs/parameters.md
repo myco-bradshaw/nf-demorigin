@@ -64,13 +64,13 @@ Demographic modelling with GADMA2 and inference of geographic origin and spread 
 | `symmetric_migrations` | Force symmetric migration. | `boolean` | False |  |  |
 | `local_optimizer` | GADMA local optimizer. | `string` | BFGS_log |  |  |
 | `gadma_repeats` | Independent GA repeats per fit (also = cpus requested). A fit is interpreted only when enough of them reach the same best log-likelihood (--min_repeats_agree). | `integer` | 10 |  |  |
-| `linked_snps` | Tell GADMA the SNPs are linked (it then ranks models by CLAIC from the --n_bootstrap spectra BUILD_SFS writes). Default: true, since the SFS uses every SNP; false with --thin_all (and --thin_window) or with fewer than 2 bootstrap spectra. | `boolean` |  |  |  |
+| `linked_snps` | Tell GADMA the SNPs are linked (it then does not score its repeats by AIC, which assumes unlinked SNPs; GADMA_CI computes the CLAIC from the --n_bootstrap spectra). Default: true, since the SFS uses every SNP; false with --thin_all (and --thin_window) or with fewer than 2 bootstrap spectra. | `boolean` |  |  |  |
 | `mutation_rate` | Mutation rate per site per generation (for absolute units). | `number` |  |  |  |
 | `sequence_length` | Legacy: one fixed sequence length for every population set. Times are then NOT comparable across sets; prefer --callable_length. | `integer` |  |  |  |
 | `callable_length` | Genome-wide callable length in bp (variant + invariant sites passing the same filters as the VCF). With --mutation_rate gives absolute times; each fit uses callable_length x the fraction of VCF SNPs its SFS kept, so all sets share one time scale. | `integer` |  |  |  |
 | `generation_time` | Generation time in years. | `number` |  |  |  |
 | `time_units_drawing` | Time units in model plots. (accepted: `years`\|`kya`\|`generations`) | `string` | years |  |  |
-| `model_criterion` | Which of GADMA's best models is reported. aic: the best AIC (unlinked SNPs), or the best CLAIC (linked SNPs) among the repeats that reached the best log-likelihood; if the best CLAIC belongs to a repeat that stopped short of it, the best log-likelihood is reported. logLL: always the best log-likelihood. (accepted: `aic`\|`logLL`) | `string` | aic |  |  |
+| `model_criterion` | Which of GADMA's best models is reported. aic: the best AIC with unlinked SNPs; with linked SNPs (the default) the best log-likelihood, since GADMA's own CLAIC is not usable. logLL: always the best log-likelihood. (accepted: `aic`\|`logLL`) | `string` | aic |  |  |
 | `gadma_extra_params` | Text file of extra GADMA parameter lines appended verbatim. | `string` |  |  |  |
 | `ancestral_misid` | When alleles are polarised, let GADMA estimate the ancestral-misidentification rate (recommended with a single outgroup). | `boolean` | True |  |  |
 | `n_bootstrap` | Block-bootstrap spectra per run (used for CLAIC with linked SNPs and for parameter CIs). 0 disables both. | `integer` | 100 |  |  |
