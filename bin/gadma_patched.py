@@ -11,7 +11,7 @@ command line (`gadma.core.main`) with the same arguments. Nothing else in GADMA 
 p_misid to the simulated spectrum, the code generators already write it into the model code, and structure changes
 already carry its value over. Worker processes are forked, so they inherit the patch.
 
-Two more patches change what GADMA stores and prints, never what it fits, so they are not part of PATCH_ID (which
+Three more patches change what GADMA stores and prints, never what it fits, so they are not part of PATCH_ID (which
 is in each fit's checkpoint fingerprint: changing it would discard running fits):
 
 - Memory. Every likelihood evaluation adds an entry to engine.saved_add_info, and the whole engine is sent to the
@@ -20,6 +20,11 @@ is in each fit's checkpoint fingerprint: changing it would discard running fits)
   days. The table now gets the engine with the entries of the stored model only, and a repeat reads only its row.
 - Resume. A repeat resumed after a finished structure stage did not put that stage's result back in the table, so a
   best value reached before the final stage was lost. It is now registered when the stage is restored.
+- No CLAIC. With linked SNPs and bootstraps GADMA scores each repeat by CLAIC at the end of every structure stage,
+  once more at the end, and again for every finished stage after a resume. Each time costs 500-1,000 simulations of a
+  3-population model per step size, up to four step sizes ("Singular matrix"), hours in a large fit. The score is
+  not usable: 2.0.3 takes the gradient on the data instead of on each bootstrap. The pipeline computes its own CLAIC
+  (GADMA_CI) and reports the best log-likelihood. GADMA's AIC (unlinked SNPs) costs nothing and stays.
 
   gadma_patched.py -p params_file [--resume dir]     (exactly as `gadma`)
   gadma_patched.py --check                           (prints whether the patch is needed and works)
@@ -119,9 +124,11 @@ def patch_resume():
 
     def intermediate_callback(self, x, y):
         # a stage fitted in this process has registered its result already, through the optimisers' callbacks; one
-        # restored from a checkpoint has not. Before GADMA's own step, which can take long (CLAIC).
+        # restored from a checkpoint has not
         if self.x_best is None or y > self.y_best:
             self.base_callback(x, y)
+        if self.claic_score:
+            return None
         return end_of_stage(self, x, y)
 
     CoreRun.intermediate_callback = intermediate_callback
