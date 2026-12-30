@@ -28,13 +28,14 @@
 <path d="M1060,1090 V1068" stroke="#8a929b" stroke-width="2.5"/>
 <path d="M245,1164 L245,1225" fill="none" stroke="#8a929b" stroke-width="4" stroke-linecap="butt" stroke-dasharray="9 6"/>
 <polygon points="245.0,1240.0 236.0,1225.0 254.0,1225.0" fill="#8a929b"/>
-<path d="M540,1326 L564.0,1326.0 Q588,1326 599.0,1304.7 L625,1254" fill="none" stroke="#8a929b" stroke-width="5" stroke-linecap="round"/>
+<path d="M540,1310 L566.0,1310.0 Q592,1310 605.2,1287.6 L625,1254" fill="none" stroke="#8a929b" stroke-width="5" stroke-linecap="round"/>
 <path d="M750,1242 V1220" stroke="#8a929b" stroke-width="2.5"/>
 <path d="M990,1242 V1220" stroke="#8a929b" stroke-width="2.5"/>
-<path d="M440,1420 V1398" stroke="#8a929b" stroke-width="2.5"/>
-<path d="M728,1420 V1398" stroke="#8a929b" stroke-width="2.5"/>
-<path d="M895,1420 V1398" stroke="#8a929b" stroke-width="2.5"/>
-<path d="M1058,1420 V1398" stroke="#8a929b" stroke-width="2.5"/>
+<path d="M430,1420 V1398" stroke="#8a929b" stroke-width="2.5"/>
+<path d="M546,1420 V1398" stroke="#8a929b" stroke-width="2.5"/>
+<path d="M754,1420 V1398" stroke="#8a929b" stroke-width="2.5"/>
+<path d="M908,1420 V1398" stroke="#8a929b" stroke-width="2.5"/>
+<path d="M1060,1420 V1398" stroke="#8a929b" stroke-width="2.5"/>
 <path d="M1225,1420 V1398" stroke="#8a929b" stroke-width="2.5"/>
 <path d="M245,1480 L274.0,1480.0 Q300,1480 316.2,1500.3 L380,1580" fill="none" stroke="#8a929b" stroke-width="5" stroke-linecap="round"/>
 <path d="M585,1568 V1546" stroke="#8a929b" stroke-width="2.5"/>
@@ -125,27 +126,30 @@
 <path d="M1042.0,1028.4 q0,-4 4,-4 H1067.2 L1078.0,1035.2 V1063.6000000000001 q0,4 -4,4 H1046.0 q-4,0 -4,-4 Z" fill="#ffffff" stroke="#1b1f24" stroke-width="2.6"/><path d="M1067.2,1024.4 V1035.2 H1078.0" fill="none" stroke="#1b1f24" stroke-width="2.6"/>
 <rect x="1037.0" y="1040.3999999999999" width="46.0" height="19.84" rx="4" fill="#ffffff" stroke="#1b1f24" stroke-width="2.2"/>
 <rect x="232" y="1241" width="26" height="36" rx="13" fill="#ffffff" stroke="#1b1f24" stroke-width="4" stroke-dasharray="6 4"/>
-<path d="M515.0,1296.0 q0,-4 4,-4 H550.0 L565.0,1307.0 V1348.0 q0,4 -4,4 H519.0 q-4,0 -4,-4 Z" fill="#ffffff" stroke="#1b1f24" stroke-width="2.6"/><path d="M550.0,1292.0 V1307.0 H565.0" fill="none" stroke="#1b1f24" stroke-width="2.6"/>
-<rect x="510.0" y="1317.0" width="60.0" height="22.0" rx="4" fill="#3d4651" stroke="#1b1f24" stroke-width="2.2"/>
+<path d="M515.0,1280.0 q0,-4 4,-4 H550.0 L565.0,1291.0 V1332.0 q0,4 -4,4 H519.0 q-4,0 -4,-4 Z" fill="#ffffff" stroke="#1b1f24" stroke-width="2.6"/><path d="M550.0,1276.0 V1291.0 H565.0" fill="none" stroke="#1b1f24" stroke-width="2.6"/>
+<rect x="510.0" y="1301.0" width="60.0" height="22.0" rx="4" fill="#3d4651" stroke="#1b1f24" stroke-width="2.2"/>
 <rect x="737" y="1241" width="26" height="26" rx="13" fill="#ffffff" stroke="#1b1f24" stroke-width="4"/>
 <path d="M732.0,1180.4 q0,-4 4,-4 H757.2 L768.0,1187.2 V1215.6000000000001 q0,4 -4,4 H736.0 q-4,0 -4,-4 Z" fill="#ffffff" stroke="#1b1f24" stroke-width="2.6"/><path d="M757.2,1176.4 V1187.2 H768.0" fill="none" stroke="#1b1f24" stroke-width="2.6"/>
 <rect x="727.0" y="1192.3999999999999" width="46.0" height="19.84" rx="4" fill="#ffffff" stroke="#1b1f24" stroke-width="2.2"/>
 <rect x="977" y="1241" width="26" height="26" rx="13" fill="#ffffff" stroke="#1b1f24" stroke-width="4"/>
 <path d="M972.0,1180.4 q0,-4 4,-4 H997.2 L1008.0,1187.2 V1215.6000000000001 q0,4 -4,4 H976.0 q-4,0 -4,-4 Z" fill="#ffffff" stroke="#1b1f24" stroke-width="2.6"/><path d="M997.2,1176.4 V1187.2 H1008.0" fill="none" stroke="#1b1f24" stroke-width="2.6"/>
 <rect x="967.0" y="1192.3999999999999" width="46.0" height="19.84" rx="4" fill="#ffffff" stroke="#1b1f24" stroke-width="2.2"/>
-<rect x="427" y="1419" width="26" height="26" rx="13" fill="#ffffff" stroke="#1b1f24" stroke-width="4"/>
-<path d="M422.0,1358.4 q0,-4 4,-4 H447.2 L458.0,1365.2 V1393.6000000000001 q0,4 -4,4 H426.0 q-4,0 -4,-4 Z" fill="#ffffff" stroke="#1b1f24" stroke-width="2.6"/><path d="M447.2,1354.4 V1365.2 H458.0" fill="none" stroke="#1b1f24" stroke-width="2.6"/>
-<rect x="417.0" y="1370.3999999999999" width="46.0" height="19.84" rx="4" fill="#ffffff" stroke="#1b1f24" stroke-width="2.2"/>
-<rect x="572" y="1419" width="26" height="26" rx="13" fill="#ffffff" stroke="#1b1f24" stroke-width="4"/>
-<rect x="715" y="1419" width="26" height="26" rx="13" fill="#ffffff" stroke="#1b1f24" stroke-width="4"/>
-<path d="M710.0,1358.4 q0,-4 4,-4 H735.2 L746.0,1365.2 V1393.6000000000001 q0,4 -4,4 H714.0 q-4,0 -4,-4 Z" fill="#ffffff" stroke="#1b1f24" stroke-width="2.6"/><path d="M735.2,1354.4 V1365.2 H746.0" fill="none" stroke="#1b1f24" stroke-width="2.6"/>
-<rect x="705.0" y="1370.3999999999999" width="46.0" height="19.84" rx="4" fill="#ffffff" stroke="#1b1f24" stroke-width="2.2"/>
-<rect x="882" y="1419" width="26" height="26" rx="13" fill="#ffffff" stroke="#1b1f24" stroke-width="4"/>
-<path d="M877.0,1358.4 q0,-4 4,-4 H902.2 L913.0,1365.2 V1393.6000000000001 q0,4 -4,4 H881.0 q-4,0 -4,-4 Z" fill="#ffffff" stroke="#1b1f24" stroke-width="2.6"/><path d="M902.2,1354.4 V1365.2 H913.0" fill="none" stroke="#1b1f24" stroke-width="2.6"/>
-<rect x="872.0" y="1370.3999999999999" width="46.0" height="19.84" rx="4" fill="#ffffff" stroke="#1b1f24" stroke-width="2.2"/>
-<rect x="1045" y="1419" width="26" height="26" rx="13" fill="#ffffff" stroke="#1b1f24" stroke-width="4"/>
-<path d="M1040.0,1358.4 q0,-4 4,-4 H1065.2 L1076.0,1365.2 V1393.6000000000001 q0,4 -4,4 H1044.0 q-4,0 -4,-4 Z" fill="#ffffff" stroke="#1b1f24" stroke-width="2.6"/><path d="M1065.2,1354.4 V1365.2 H1076.0" fill="none" stroke="#1b1f24" stroke-width="2.6"/>
-<rect x="1035.0" y="1370.3999999999999" width="46.0" height="19.84" rx="4" fill="#ffffff" stroke="#1b1f24" stroke-width="2.2"/>
+<rect x="417" y="1419" width="26" height="26" rx="13" fill="#ffffff" stroke="#1b1f24" stroke-width="4"/>
+<path d="M412.0,1358.4 q0,-4 4,-4 H437.2 L448.0,1365.2 V1393.6000000000001 q0,4 -4,4 H416.0 q-4,0 -4,-4 Z" fill="#ffffff" stroke="#1b1f24" stroke-width="2.6"/><path d="M437.2,1354.4 V1365.2 H448.0" fill="none" stroke="#1b1f24" stroke-width="2.6"/>
+<rect x="407.0" y="1370.3999999999999" width="46.0" height="19.84" rx="4" fill="#ffffff" stroke="#1b1f24" stroke-width="2.2"/>
+<rect x="533" y="1419" width="26" height="26" rx="13" fill="#ffffff" stroke="#1b1f24" stroke-width="4"/>
+<path d="M528.0,1358.4 q0,-4 4,-4 H553.2 L564.0,1365.2 V1393.6000000000001 q0,4 -4,4 H532.0 q-4,0 -4,-4 Z" fill="#ffffff" stroke="#1b1f24" stroke-width="2.6"/><path d="M553.2,1354.4 V1365.2 H564.0" fill="none" stroke="#1b1f24" stroke-width="2.6"/>
+<rect x="523.0" y="1370.3999999999999" width="46.0" height="19.84" rx="4" fill="#ffffff" stroke="#1b1f24" stroke-width="2.2"/>
+<rect x="632" y="1419" width="26" height="26" rx="13" fill="#ffffff" stroke="#1b1f24" stroke-width="4"/>
+<rect x="741" y="1419" width="26" height="26" rx="13" fill="#ffffff" stroke="#1b1f24" stroke-width="4"/>
+<path d="M736.0,1358.4 q0,-4 4,-4 H761.2 L772.0,1365.2 V1393.6000000000001 q0,4 -4,4 H740.0 q-4,0 -4,-4 Z" fill="#ffffff" stroke="#1b1f24" stroke-width="2.6"/><path d="M761.2,1354.4 V1365.2 H772.0" fill="none" stroke="#1b1f24" stroke-width="2.6"/>
+<rect x="731.0" y="1370.3999999999999" width="46.0" height="19.84" rx="4" fill="#ffffff" stroke="#1b1f24" stroke-width="2.2"/>
+<rect x="895" y="1419" width="26" height="26" rx="13" fill="#ffffff" stroke="#1b1f24" stroke-width="4"/>
+<path d="M890.0,1358.4 q0,-4 4,-4 H915.2 L926.0,1365.2 V1393.6000000000001 q0,4 -4,4 H894.0 q-4,0 -4,-4 Z" fill="#ffffff" stroke="#1b1f24" stroke-width="2.6"/><path d="M915.2,1354.4 V1365.2 H926.0" fill="none" stroke="#1b1f24" stroke-width="2.6"/>
+<rect x="885.0" y="1370.3999999999999" width="46.0" height="19.84" rx="4" fill="#ffffff" stroke="#1b1f24" stroke-width="2.2"/>
+<rect x="1047" y="1419" width="26" height="26" rx="13" fill="#ffffff" stroke="#1b1f24" stroke-width="4"/>
+<path d="M1042.0,1358.4 q0,-4 4,-4 H1067.2 L1078.0,1365.2 V1393.6000000000001 q0,4 -4,4 H1046.0 q-4,0 -4,-4 Z" fill="#ffffff" stroke="#1b1f24" stroke-width="2.6"/><path d="M1067.2,1354.4 V1365.2 H1078.0" fill="none" stroke="#1b1f24" stroke-width="2.6"/>
+<rect x="1037.0" y="1370.3999999999999" width="46.0" height="19.84" rx="4" fill="#ffffff" stroke="#1b1f24" stroke-width="2.2"/>
 <rect x="1212" y="1419" width="26" height="36" rx="13" fill="#ffffff" stroke="#1b1f24" stroke-width="4"/>
 <path d="M1207.0,1358.4 q0,-4 4,-4 H1232.2 L1243.0,1365.2 V1393.6000000000001 q0,4 -4,4 H1211.0 q-4,0 -4,-4 Z" fill="#ffffff" stroke="#1b1f24" stroke-width="2.6"/><path d="M1232.2,1354.4 V1365.2 H1243.0" fill="none" stroke="#1b1f24" stroke-width="2.6"/>
 <rect x="1202.0" y="1370.3999999999999" width="46.0" height="19.84" rx="4" fill="#ffffff" stroke="#1b1f24" stroke-width="2.2"/>
@@ -276,28 +280,31 @@
 <text x="1060" y="1055.0" font-size="13" font-weight="700" text-anchor="middle" fill="#1b1f24">json</text>
 <text x="245" y="1299" font-size="17" font-weight="700" text-anchor="middle" fill="#1b1f24" stroke="#f1f3f5" stroke-width="5" paint-order="stroke" stroke-linejoin="round">Refine populations</text>
 <text x="245" y="1318" font-size="15" font-weight="400" text-anchor="middle" fill="#57606a" stroke="#f1f3f5" stroke-width="5" paint-order="stroke" stroke-linejoin="round">refine_populations.py</text>
-<text x="540" y="1333.4" font-size="15" font-weight="700" text-anchor="middle" fill="#ffffff">csv</text>
-<text x="577" y="1352" font-size="15" font-weight="700" text-anchor="start" fill="#1b1f24" stroke="#f1f3f5" stroke-width="5" paint-order="stroke" stroke-linejoin="round">Coordinates</text>
+<text x="540" y="1317.4" font-size="15" font-weight="700" text-anchor="middle" fill="#ffffff">csv</text>
+<text x="577" y="1338" font-size="15" font-weight="700" text-anchor="start" fill="#1b1f24" stroke="#f1f3f5" stroke-width="5" paint-order="stroke" stroke-linejoin="round">Coordinates</text>
 <text x="750" y="1289" font-size="17" font-weight="700" text-anchor="middle" fill="#1b1f24" stroke="#f1f3f5" stroke-width="5" paint-order="stroke" stroke-linejoin="round">Expansion origin (ψ, TDOA)</text>
 <text x="750" y="1308" font-size="15" font-weight="400" text-anchor="middle" fill="#57606a" stroke="#f1f3f5" stroke-width="5" paint-order="stroke" stroke-linejoin="round">demorigin_tools.py</text>
 <text x="750" y="1207.0" font-size="13" font-weight="700" text-anchor="middle" fill="#1b1f24">tsv</text>
 <text x="990" y="1289" font-size="17" font-weight="700" text-anchor="middle" fill="#1b1f24" stroke="#f1f3f5" stroke-width="5" paint-order="stroke" stroke-linejoin="round">Diversity cline</text>
 <text x="990" y="1308" font-size="15" font-weight="400" text-anchor="middle" fill="#57606a" stroke="#f1f3f5" stroke-width="5" paint-order="stroke" stroke-linejoin="round">demorigin_tools.py</text>
 <text x="990" y="1207.0" font-size="13" font-weight="700" text-anchor="middle" fill="#1b1f24">tsv</text>
-<text x="440" y="1467" font-size="17" font-weight="700" text-anchor="middle" fill="#1b1f24" stroke="#f1f3f5" stroke-width="5" paint-order="stroke" stroke-linejoin="round">Build SFS</text>
-<text x="440" y="1486" font-size="15" font-weight="400" text-anchor="middle" fill="#57606a" stroke="#f1f3f5" stroke-width="5" paint-order="stroke" stroke-linejoin="round">demorigin_tools.py</text>
-<text x="440" y="1385.0" font-size="13" font-weight="700" text-anchor="middle" fill="#1b1f24">fs</text>
-<text x="585" y="1467" font-size="17" font-weight="700" text-anchor="middle" fill="#1b1f24" stroke="#f1f3f5" stroke-width="5" paint-order="stroke" stroke-linejoin="round">Fit models</text>
-<text x="585" y="1486" font-size="15" font-weight="400" text-anchor="middle" fill="#57606a" stroke="#f1f3f5" stroke-width="5" paint-order="stroke" stroke-linejoin="round">GADMA2, moments</text>
-<text x="728" y="1467" font-size="17" font-weight="700" text-anchor="middle" fill="#1b1f24" stroke="#f1f3f5" stroke-width="5" paint-order="stroke" stroke-linejoin="round">Summarise fits</text>
-<text x="728" y="1486" font-size="15" font-weight="400" text-anchor="middle" fill="#57606a" stroke="#f1f3f5" stroke-width="5" paint-order="stroke" stroke-linejoin="round">moments, demes</text>
-<text x="728" y="1385.0" font-size="13" font-weight="700" text-anchor="middle" fill="#1b1f24">yml</text>
-<text x="895" y="1467" font-size="17" font-weight="700" text-anchor="middle" fill="#1b1f24" stroke="#f1f3f5" stroke-width="5" paint-order="stroke" stroke-linejoin="round">Confidence intervals</text>
-<text x="895" y="1486" font-size="15" font-weight="400" text-anchor="middle" fill="#57606a" stroke="#f1f3f5" stroke-width="5" paint-order="stroke" stroke-linejoin="round">Godambe, moments</text>
-<text x="895" y="1385.0" font-size="13" font-weight="700" text-anchor="middle" fill="#1b1f24">tsv</text>
-<text x="1058" y="1467" font-size="17" font-weight="700" text-anchor="middle" fill="#1b1f24" stroke="#f1f3f5" stroke-width="5" paint-order="stroke" stroke-linejoin="round">Refit fallback</text>
-<text x="1058" y="1486" font-size="15" font-weight="400" text-anchor="middle" fill="#57606a" stroke="#f1f3f5" stroke-width="5" paint-order="stroke" stroke-linejoin="round">moments</text>
-<text x="1058" y="1385.0" font-size="13" font-weight="700" text-anchor="middle" fill="#1b1f24">tsv</text>
+<text x="430" y="1467" font-size="17" font-weight="700" text-anchor="middle" fill="#1b1f24" stroke="#f1f3f5" stroke-width="5" paint-order="stroke" stroke-linejoin="round">Build SFS</text>
+<text x="430" y="1486" font-size="15" font-weight="400" text-anchor="middle" fill="#57606a" stroke="#f1f3f5" stroke-width="5" paint-order="stroke" stroke-linejoin="round">demorigin_tools.py</text>
+<text x="430" y="1385.0" font-size="13" font-weight="700" text-anchor="middle" fill="#1b1f24">fs</text>
+<text x="546" y="1467" font-size="17" font-weight="700" text-anchor="middle" fill="#1b1f24" stroke="#f1f3f5" stroke-width="5" paint-order="stroke" stroke-linejoin="round">Tree check</text>
+<text x="546" y="1486" font-size="15" font-weight="400" text-anchor="middle" fill="#57606a" stroke="#f1f3f5" stroke-width="5" paint-order="stroke" stroke-linejoin="round">tree_check.py</text>
+<text x="546" y="1385.0" font-size="13" font-weight="700" text-anchor="middle" fill="#1b1f24">tsv</text>
+<text x="645" y="1467" font-size="17" font-weight="700" text-anchor="middle" fill="#1b1f24" stroke="#f1f3f5" stroke-width="5" paint-order="stroke" stroke-linejoin="round">Fit models</text>
+<text x="645" y="1486" font-size="15" font-weight="400" text-anchor="middle" fill="#57606a" stroke="#f1f3f5" stroke-width="5" paint-order="stroke" stroke-linejoin="round">GADMA2</text>
+<text x="754" y="1467" font-size="17" font-weight="700" text-anchor="middle" fill="#1b1f24" stroke="#f1f3f5" stroke-width="5" paint-order="stroke" stroke-linejoin="round">Summarise fits</text>
+<text x="754" y="1486" font-size="15" font-weight="400" text-anchor="middle" fill="#57606a" stroke="#f1f3f5" stroke-width="5" paint-order="stroke" stroke-linejoin="round">moments, demes</text>
+<text x="754" y="1385.0" font-size="13" font-weight="700" text-anchor="middle" fill="#1b1f24">yml</text>
+<text x="908" y="1467" font-size="17" font-weight="700" text-anchor="middle" fill="#1b1f24" stroke="#f1f3f5" stroke-width="5" paint-order="stroke" stroke-linejoin="round">Confidence intervals</text>
+<text x="908" y="1486" font-size="15" font-weight="400" text-anchor="middle" fill="#57606a" stroke="#f1f3f5" stroke-width="5" paint-order="stroke" stroke-linejoin="round">Godambe, moments</text>
+<text x="908" y="1385.0" font-size="13" font-weight="700" text-anchor="middle" fill="#1b1f24">tsv</text>
+<text x="1060" y="1467" font-size="17" font-weight="700" text-anchor="middle" fill="#1b1f24" stroke="#f1f3f5" stroke-width="5" paint-order="stroke" stroke-linejoin="round">Refit fallback</text>
+<text x="1060" y="1486" font-size="15" font-weight="400" text-anchor="middle" fill="#57606a" stroke="#f1f3f5" stroke-width="5" paint-order="stroke" stroke-linejoin="round">moments</text>
+<text x="1060" y="1385.0" font-size="13" font-weight="700" text-anchor="middle" fill="#1b1f24">tsv</text>
 <text x="1225" y="1477" font-size="17" font-weight="700" text-anchor="middle" fill="#1b1f24" stroke="#f1f3f5" stroke-width="5" paint-order="stroke" stroke-linejoin="round">Museum-date bias</text>
 <text x="1225" y="1496" font-size="15" font-weight="400" text-anchor="middle" fill="#57606a" stroke="#f1f3f5" stroke-width="5" paint-order="stroke" stroke-linejoin="round">msprime, moments</text>
 <text x="1225" y="1385.0" font-size="13" font-weight="700" text-anchor="middle" fill="#1b1f24">tsv</text>

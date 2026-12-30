@@ -155,3 +155,29 @@ for c in ({"Asia": (15, 105), "Oceania": (-18, 178), "USA": (30, -90)}, {"Antill
                            capture_output=True, text=True, timeout=300)
         assert p.returncode == 0, p.stderr
         assert p.stdout.split() == [want, want], p.stdout + p.stderr
+
+
+def test_tree_check_in_the_report(tmp_path):
+    """The tree check is a table and a page section, and is stated for a set whose GADMA fits are not interpreted."""
+    import json
+    tree = tmp_path / "tree"
+    tree.mkdir()
+    (tree / "P0-P1-P2.tree_check.json").write_text(json.dumps({
+        "set_id": "P0-P1-P2", "status": "clear", "first": "P0", "closest_pair": ["P1", "P2"], "support": 1.0,
+        "n_bootstrap": 100, "f4_first": 0.001, "f4_first_z": 0.4, "fst_closest": 0.02, "barely_distinct": True}))
+    (tree / "P0-P1-P2.tree_check.tsv").write_text(
+        "set_id\tpair\tsplits_first_if_closest\tdifference\tfst\tstatus\nP0-P1-P2\tP1|P2\tP0\t0.2\t0.02\tclear\n")
+    cwd = os.getcwd()
+    os.chdir(FIX)
+    try:
+        gadma = sorted(os.path.join("gadma", f) for f in os.listdir("gadma") if f.endswith(".json"))
+        run_script("make_report.py", "--summaries", *gadma, "--popmap", "popmap_qc.txt", "--coords", "coords.csv",
+                   "--tree-dir", tree, "--outdir", tmp_path / "out")
+    finally:
+        os.chdir(cwd)
+    rows = list(csv.DictReader(open(tmp_path / "out" / "summary_verdicts.tsv"), delimiter="\t"))
+    hit = [r for r in rows if "tree check" in r["finding"]]
+    assert [r["section"] for r in hit] == ["Answers"] and "P0 splits off first" in hit[0]["finding"]
+    assert [r["section"] for r in rows if "barely distinct" in r["finding"]] == ["Data notes"]
+    assert "Which tree do the data support?" in open(tmp_path / "out" / "demorigin_report.html").read()
+    assert len(list(csv.DictReader(open(tmp_path / "out" / "tree_check.tsv"), delimiter="\t"))) == 1

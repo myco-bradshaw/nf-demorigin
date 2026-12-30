@@ -180,14 +180,15 @@ from types import SimpleNamespace as NS
 from gadma.core.core_run import CoreRun
 CoreRun.intermediate_callback = lambda self, x, y: self.seen.append("end of stage")
 import gadma_patched; gadma_patched.patch_resume()
-def run(result, x_best, y_best):
+def run(result, x_best, y_best, claic=False):
     seen = []
-    r = NS(seen=seen, x_best=x_best, y_best=y_best, base_callback=lambda x, y: seen.append(y))
+    r = NS(seen=seen, x_best=x_best, y_best=y_best, claic_score=claic, base_callback=lambda x, y: seen.append(y))
     CoreRun.intermediate_callback(r, [1], result)
     return seen
 assert run(-300.5, None, None) == [-300.5, "end of stage"]          # restored: registered first
 assert run(-300.5, [1], -300.5) == ["end of stage"]                 # fitted in this process: already registered
 assert run(-334.2, [1], -300.5) == ["end of stage"]                 # a later, worse stage
+assert run(-300.5, None, None, claic=True) == [-300.5]              # linked SNPs: GADMA's CLAIC is skipped
 print("ok")
 """
     r = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, env=dict(os.environ, PYTHONPATH=BIN))

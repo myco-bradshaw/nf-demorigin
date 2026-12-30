@@ -16,6 +16,7 @@ How to prepare the inputs, run the pipeline and choose its options. What each ou
 - [Designs with long-distance (e.g. human-mediated) dispersal](#designs-with-long-distance-eg-human-mediated-dispersal)
 - [Running with containers](#running-with-containers)
 - [Pilot run (do this before the full runs)](#pilot-run-do-this-before-the-full-runs)
+- [Choosing the tree (`--topologies`)](#choosing-the-tree---topologies)
 - [Speeding up GADMA and checking a running fit](#speeding-up-gadma-and-checking-a-running-fit)
 - [Long runs: checkpoints, retries and the cluster](#long-runs-checkpoints-retries-and-the-cluster)
 - [Refining the populations (`--refine_populations`)](#refining-the-populations---refine_populations)
@@ -186,7 +187,7 @@ PopA,42.36,-71.06
 | `--ancestral` | auto | `outgroup`, `aa` (INFO/AA), `ref`, `none`. `none` → folded SFS and ψ skipped |
 | `--outgroup_pop` | – | popmap population used for polarisation; excluded from all analyses |
 | `--pop_sets` | all pops if ≤ 3 | `A,B,C;A,D,E`, or `auto`: trios chosen so every pair of populations is fitted together at least once, with overlapping trios for the cross-set checks (4 trios for 5 populations). Required when you have > 3 populations |
-| `--topologies` | `all` | `fixed` runs only the order given |
+| `--topologies`, `--tree_min_support` | `all`, 0.95 | Which trees GADMA fits per set of three: `all` three, only the one the tree check supports (`supported`), or the order given (`fixed`, first population splits off first). See [Choosing the tree](#choosing-the-tree---topologies) |
 | `--projections` | auto | e.g. `20,20,16` (chromosomes); auto maximises sample size × site retention per population |
 | `--transversions_only` | false | Remove transitions (DNA damage in historical specimens) |
 | `--origin_pops` | all | Populations used for the TDOA origin search and diversity cline |
@@ -200,7 +201,7 @@ PopA,42.36,-71.06
 | `--max_sample_missing_old` | – | looser missingness cap for specimens collected before `--old_sample_year` |
 | `--relatedness_threshold`, `--remove_relatives` | 0.35, false | flag (and optionally thin) related samples within populations; see above |
 | `--museum_bias_refit` | times | `MUSEUM_BIAS` refits the times only, or `all` parameters |
-| `--thin_window` | `10kb` | LD-thinned SNP set for ADMIXTURE, PCA, TreeMix and clonality. The SFS uses every SNP, so GADMA is told the SNPs are linked and ranks its models by CLAIC from the block-bootstrap spectra (`--linked_snps` overrides). With `--thin_all` the thinned set goes into the SFS too, and GADMA treats it as unlinked (AIC). Topology ranking uses the Godambe CLAIC either way when fits converge |
+| `--thin_window` | `10kb` | LD-thinned SNP set for ADMIXTURE, PCA, TreeMix and clonality. The SFS uses every SNP, so GADMA is told the SNPs are linked and `GADMA_CI` ranks the models by CLAIC from the block-bootstrap spectra (`--linked_snps` overrides). With `--thin_all` the thinned set goes into the SFS too, and GADMA treats it as unlinked (AIC). Topology ranking uses the Godambe CLAIC either way when fits converge |
 | `--initial_structure` / `--final_structure` | `1,1,1` / `2,1,1` | GADMA model structure |
 | `--mutation_rate_range`, `--generation_time_range`, `--sampling_year`, `--dating_threshold_year` | –, –, median collection year, – | Date splits with rate uncertainty and, optionally, compare them with a threshold year (see *Dating the splits*) |
 | `--mutation_rate_default`, `--mutation_rate_default_range` | 2.0e-8, '3.6e-9,4.1e-8' | Rate (and range) used without `--mutation_rate` (*S. commune*, Baranova et al. 2015); `0` = relative units |
@@ -368,7 +369,7 @@ This gives the genome-wide **callable length** for absolute units. With `--input
 **3. Final filtering** (`BCFTOOLS_FILTER`). Subset to retained samples, drop sites no longer polymorphic, apply the per-population call rate (`--min_pop_call_rate`), and, only if you set it, a global site-missingness cap (`--max_missing`; off by default, since one cap over all samples would cost every population sites wherever old specimens are missing).
 
 Two VCFs come out:
-- **every SNP** for the SFS, GADMA, ψ, the diversity cline, Tajima's D and the old-specimen check. These analyses resample genomic blocks (and GADMA ranks fits by CLAIC), which accounts for linkage, so thinning would only discard data: one SNP per 10 kb leaves at most ~4,700 SNPs on a 47 Mb genome;
+- **every SNP** for the SFS, GADMA, ψ, the diversity cline, Tajima's D and the old-specimen check. These analyses resample genomic blocks (and fits are ranked by CLAIC), which accounts for linkage, so thinning would only discard data: one SNP per 10 kb leaves at most ~4,700 SNPs on a 47 Mb genome;
 - an **LD-thinned** set (`--thin_window 10kb`) for ADMIXTURE, PCA, TreeMix and the clonality test, which assume unlinked SNPs.
 
 `--thin_all` restores the behaviour before 1.14 (the thinned set everywhere).
@@ -460,6 +461,32 @@ nextflow run demorigin -profile docker -params-file params_A_asia_direction.yaml
 
 Look at `tables/demorigin_results.xlsx → Pilot_summary`.
 
+## Choosing the tree (`--topologies`)
+
+GADMA does not search for the tree. It takes it from the order of the populations: **the first one splits off first, and the other two are closest relatives**. `Asia,Americas,Antilles` means the tree `(Asia,(Americas,Antilles))`; swapping the last two changes nothing. Three populations have three possible trees.
+
+Before any fit, the pipeline reads which of the three trees each set supports straight from its spectrum (`TREE_CHECK`, a few seconds per set). It uses two statistics, each repeated on the block-bootstrap spectra: which pair differs least, and which pair shares most derived alleles. The result is in the report (*Which tree do the data support?*), in `tree_check/` and in the workbook's `Tree_check` sheet.
+
+| `--topologies` | Fits per set of three | Use it when |
+|---|---|---|
+| `all` (default) | 3 | You want GADMA's likelihood to compare the trees as well. The report says whether its best tree and the tree check agree |
+| `supported` | 1 when the check is clear, else 3 | Fits are expensive, and the tree itself is not the question |
+| `fixed` | 1, the order in `--pop_sets` | You have the tree from elsewhere. The report warns when the tree check supports another one |
+
+```bash
+nextflow run myco-bradshaw/nf-demorigin ... --pop_sets auto --topologies supported
+```
+
+- **Clear** means both statistics give the same pair in at least `--tree_min_support` (0.95) of the bootstrap spectra. Without an outgroup (`--ancestral none`) only the first statistic exists. With `--n_bootstrap 0` no tree is ever clear, so all are fitted.
+- **Don't read the tree from Fst.** The report lists it, but a bottleneck in one population raises it whatever the tree is.
+- **Conflict** means the two statistics disagree. The usual causes are gene flow, and more genotyping errors or DNA damage in one population: those raise its difference from both others, so it looks like the outsider. Check the genotype QC, and compare with a `--transversions_only` run.
+- **What you give up** with `supported` or `fixed`: GADMA cannot tell you that the tree is wrong. A wrong tree can still be fitted; watch for migration at its upper limit between two populations the tree keeps apart, and for repeats that disagree.
+- **Switching later is cheap.** The fits of the supported tree are the same under `all` and `supported`, so with `-resume` nothing already fitted is repeated.
+- **Closest pair with Fst below 0.05:** the report points it out. The split between them is hard to date, and merging the two into one population (`--popmap`) gives a model with fewer weakly determined parameters.
+- **A tree gives the order of splits, not the direction of spread.** See [Methods](methods.md#why-three-lines-of-evidence) for how the origin is judged.
+
+**For your methods section.** With one fitted tree per set, say how it was chosen, for example: _"The rooted tree of each population set was determined before model fitting from pairwise differences (dXY) and shared derived alleles (outgroup f3) in the joint site frequency spectrum, with support from 100 block-bootstrap spectra; GADMA was fitted to that tree only, so tree choice was not based on model likelihood."_ `pipeline_info/software_methods.md` has this sentence filled in for your run.
+
 ## Speeding up GADMA and checking a running fit
 
 GADMA runs in parallel only across repeats. Each repeat is one single-threaded optimisation, and one model evaluation is never spread over several cores. A GADMA task gets `--gadma_repeats` + 2 CPUs: one per repeat, and two for GADMA's main process and the manager that shares results between repeats (in a 10-repeat fit on a cluster they used about two-thirds of a CPU, which left each repeat at 92%). More CPUs than that don't make a fit faster. Memory used to grow as a fit ran (0.5–0.9 GB per process after 8–46 hours; four 24-repeat fits passed 34 GB after 31–38 hours). Most of that was GADMA's bookkeeping: each improvement copied every evaluation made so far, for every repeat, through its shared results table. `bin/gadma_patched.py` now stores one model per entry and reads one repeat's row (24 repeats with 6,000 evaluations each: 0.03 s and no extra memory per improvement, before 12 s and 0.4 GB), without changing what is fitted. The request is left as it was until long fits confirm the lower need. The task asks for 3.5 GB per repeat + 8 GB (92 GB for 24 repeats), at least 32 GB, doubled on a retry, which restarts the processes from the checkpoint. When the limit kills GADMA's manager process, GADMA exits with status 1, and that is retried too.
@@ -467,7 +494,7 @@ GADMA runs in parallel only across repeats. Each repeat is one single-threaded o
 What shortens a fit, largest gain first:
 - **More repeats in one batch.** A fit is interpreted once `--min_repeats_agree` repeats (3) reach the same best log-likelihood. With too few repeats per batch, a rugged likelihood surface needs further batches, which run one after another. `--gadma_repeats 24` runs 24 at once in about the time of 10, with the default cap (`--gadma_max_repeats 0`, three batches) scaling with it. Keep `--gadma_max_repeats` at least twice `--gadma_repeats` if you set it: below that, no second batch fits under the cap (the pipeline warns).
 - **The stopping rule.** The pilot's stopping-rule suggestion (`--gadma_stuck_generations`) cuts stages that have stalled; lower it only to the suggested value.
-- **Fewer fits.** `--pop_sets auto` fits every set × 3 topologies; sets chosen for your hypotheses remove whole jobs.
+- **Fewer fits.** `--pop_sets auto` fits every set × 3 topologies. `--topologies supported` fits only the tree the data support, a third of the jobs when every set's tree is clear (see [Choosing the tree](#choosing-the-tree---topologies)); sets chosen for your hypotheses remove whole jobs too.
 - **Simpler models.** Sudden size changes only (a file with the line `Only sudden: True`, given as `--gadma_extra_params`), symmetric migration or a smaller `--final_structure` make each evaluation and the search cheaper, but change the models you compare: a scientific choice, not a speed setting.
 - **Projections.** An evaluation's cost grows with the spectrum's size, the product of (projected chromosomes + 1) per population. Check it first (`head -1 <work folder>/*.fs`); with small samples the automatic projections are already small, and reducing them gains little.
 
@@ -489,6 +516,7 @@ A GADMA fit can take a day or more, so every fit is **checkpointed**:
 - **Temporary files** go to a short folder per task under `$HOME/.demorigin_tmp`, removed when the task ends. A job the cluster kills can leave its folder behind; with no run active, delete `~/.demorigin_tmp` to clear them.
 - Every `--gadma_checkpoint_minutes` (15), the GADMA state is copied to `--gadma_checkpoint_dir` (default `<outdir>/gadma_checkpoints/<fit>`). This must be a local or shared disk; object-store outdirs (S3/GCS) are skipped.
 - If the job is killed (time limit, pre-emption, node failure, a restarted machine), Nextflow retries it up to `--gadma_max_retries` (3) times. Each retry continues from the checkpoint with GADMA's own resume. The same applies when you rerun the whole pipeline with `-resume`.
+- **A renamed fit keeps its progress.** Folders are named after the set, the population order and the model, so writing a set in another order or changing `--topologies` renames its fits. A fit that finds nothing under its own name looks through the folders beside it for the same inputs and copies the match (finished or half done). The log says `this fit was saved under another name`. The old folder is left as it is.
 - A checkpoint is reused only when the parameter file, spectrum and GADMA version are unchanged. It is never overwritten by a copy with fewer saved optimisation states.
 - **Convergence history survives resumes.** GADMA restarts its per-repeat logs on resume, so before each resume the logs held by the checkpoint are archived. They end up in `<fit>_gadma/resume_history/`, and the convergence plots and stopping-rule suggestion use the whole run. Dotted lines in the plot mark the resumes.
 - **Expensive steps are not rerun needlessly.**

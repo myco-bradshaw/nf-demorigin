@@ -51,6 +51,8 @@ CITATIONS = {
     "bamutil": "Jun G., Wing M.K., Abecasis G.R. & Kang H.M. (2015) An efficient and scalable analysis framework for variant extraction and refinement from population-scale DNA sequence data. Genome Res 25:918–925.",
     "nj": "Saitou N. & Nei M. (1987) The neighbor-joining method: a new method for reconstructing phylogenetic trees. Mol Biol Evol 4:406–425.",
     "fstats": "Patterson N. et al. (2012) Ancient admixture in human history. Genetics 192:1065–1093.",
+    "dxy": "Nei M. & Li W.-H. (1979) Mathematical model for studying genetic variation in terms of restriction endonucleases. PNAS 76:5269–5273.",
+    "hudson_fst": "Hudson R.R., Slatkin M. & Maddison W.P. (1992) Estimation of levels of gene flow from DNA sequence data. Genetics 132:583–589.",
     "tempest": "Rambaut A., Lam T.T., Max Carvalho L. & Pybus O.G. (2016) Exploring the temporal structure of heterochronous sequences using TempEst (formerly Path-O-Gen). Virus Evol 2:vew007.",
     "baranova": "Baranova M.A. et al. (2015) Extraordinary genetic diversity in a wood decay mushroom. Mol Biol Evol 32:2775–2783.",
     "tajima": "Tajima F. (1989) Statistical method for testing the neutral mutation hypothesis by DNA polymorphism. Genetics 123:585–595.",
@@ -130,6 +132,16 @@ SHEET_DOCS = {
                               "scripts/refine_populations.py) and related samples removed by the QC.",
                               {"new_population": "population in GADMA, psi/TDOA and the cline (empty = left out)",
                                "action": "unchanged / relabelled / excluded / removed by QC"}),
+    "Tree_check": ("Which rooted tree each set of three populations supports, read from its joint spectrum before any fit "
+                   "(tree_check.py). The closest pair has the smallest difference and the most shared derived alleles; "
+                   "the third population splits off first.",
+                   {"difference": "mean pairwise difference between the two populations per SNP (dXY)",
+                    "fst": "Hudson's Fst (ratio of averages)",
+                    "shared_derived": "mean product of the derived-allele frequencies (outgroup f3 on the ancestral "
+                                      "allele); empty for a folded spectrum",
+                    "support_difference": "share of block-bootstrap spectra in which this pair differs least",
+                    "support_shared": "share of block-bootstrap spectra in which this pair shares most",
+                    "status": "clear: both statistics agree in at least --tree_min_support of the bootstraps"}),
     "Topology_ranking": ("Every GADMA fit (topology x model) ranked within its population set by CLAIC (or, when not every "
                          "fit converged, by AIC or log-likelihood: see criterion). "
                          "status: NOT INTERPRETED until the repeats agree (--min_repeats_agree) and the fit is at an "
@@ -525,6 +537,18 @@ def main():
         parts.append("The share of SNPs with misidentified ancestral alleles was estimated jointly with each model "
                      "(GADMA's p_misid; GADMA 2.0.3 ignores this option for structure models, which the pipeline "
                      "corrects), and applied to the expected spectrum in all later likelihood calculations.")
+    if any(r["used_by"].find("TREE_CHECK") >= 0 for r in sw_rows):
+        _topo = str(_pp.get("topologies", "all"))
+        parts.append("The rooted tree of each set of three populations was read from its joint spectrum before model "
+                     "fitting: the closest pair had the smallest mean pairwise difference (dXY; Nei & Li 1979) and, for "
+                     "polarised spectra, the most shared derived alleles (outgroup f3 on the ancestral allele; Patterson "
+                     "et al. 2012), with support from the block-bootstrap spectra. "
+                     + {"supported": f"GADMA was fitted to that tree only when both statistics agreed in at least "
+                                     f"{float(_pp.get('tree_min_support') or 0.95):.0%} of the bootstrap spectra, and to all "
+                                     "three rooted trees otherwise; for sets with one fitted tree, the tree was therefore "
+                                     "not chosen by GADMA's likelihood.",
+                        "fixed": "GADMA was fitted to one tree per set, chosen by the user and not by its likelihood."}
+                       .get(_topo, "GADMA was fitted to all three rooted trees of each set."))
     if any(r["used_by"].find("GADMA_CI") >= 0 for r in sw_rows):
         parts.append("Parameter 95% confidence intervals and the composite-likelihood AIC used to rank models were "
                      "computed with the Godambe information from block-bootstrapped spectra (Coffman et al. 2016).")
@@ -593,7 +617,7 @@ def main():
         for k in refs:
             fh.write(f"- {CITATIONS[k]}\n")
         for k in ("nextflow", "bcftools", "gadma", "moments", "dadi", "demes", "godambe", "build", "psi", "cline", "tajima", "rbard", "king", "nj", "fstats",
-                  "tempest", "baranova", "numpy", "scipy", "matplotlib"):
+                  "dxy", "hudson_fst", "tempest", "baranova", "numpy", "scipy", "matplotlib"):
             fh.write(f"- {CITATIONS[k]}\n")
 
     # ---------------- workbook ----------------
@@ -628,6 +652,7 @@ def main():
     sheets["Origin_estimates"] = read_tsv(find([a.report_dir], "origin_estimates.tsv"))
     sheets["Temporal_signal"] = read_tsv(find([a.report_dir], "temporal_signal.tsv"))
     sheets["Population_refinement"] = read_tsv(find([a.report_dir], "population_refinement.tsv"))
+    sheets["Tree_check"] = read_tsv(find([a.report_dir], "tree_check.tsv"))
     sheets["Topology_ranking"] = read_tsv(find([a.report_dir], "topology_ranking.tsv"))
     sheets["Model_tests"] = read_tsv(find([a.report_dir], "model_tests.tsv"))
     d, e, s, m = gadma_tables(a.summaries)

@@ -51,7 +51,7 @@ Four lines of analysis run from the filtered VCF. GADMA infers a population tree
 | ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------- | ------------------- |
 | **Population structure** | Introductions per region → f-statistics → [`TreeMix`](https://bitbucket.org/nygcresearch/treemix) → [`ADMIXTURE`](https://dalexander.github.io/admixture/) → GADMA2 dating of each lineage | How populations are related and mixed, and whether a region was colonised once or several times                     | `--skip_structure`  |
 | **Geographic origin**    | ψ directionality index with TDOA → diversity cline                                                                                                                                         | Where the expansion started. Both need at least 3 populations with coordinates; ψ also needs polarised alleles      | `--skip_origin`     |
-| **Demography**           | SFS → [`GADMA2`](https://github.com/ctlab/GADMA) → model summary → confidence intervals, refitted where needed → museum-date bias                                                          | Which population is ancestral, with split times, sizes and gene flow. At most 3 populations per set                 | `--skip_gadma`      |
+| **Demography**           | SFS → tree check → [`GADMA2`](https://github.com/ctlab/GADMA) → model summary → confidence intervals, refitted where needed → museum-date bias                                                          | Which population is ancestral, with split times, sizes and gene flow. At most 3 populations per set                 | `--skip_gadma`      |
 | **Dated specimens**      | Old-specimen sensitivity → temporal signal                                                                                                                                                 | Whether old specimens change the results, and whether collection years give a mutation rate. Needs collection years | leave out the years |
 
 **Refine populations** _(optional: `--refine_populations`)_ uses the introductions to split regions that hold several lineages, before the origin and demography lines. Details: [Refining the populations](docs/usage.md#refining-the-populations---refine_populations).
@@ -116,7 +116,7 @@ nextflow run myco-bradshaw/nf-demorigin -profile singularity \
 ```
 
 > [!TIP]
-> GADMA fits can take a day or more. Add `--pilot` for [a one-model trial](docs/usage.md#pilot-run-do-this-before-the-full-runs) that reports run time and convergence before the full run.
+> GADMA fits can take days. Add `--pilot` for [a one-model trial](docs/usage.md#pilot-run-do-this-before-the-full-runs) that reports run time and convergence before the full run, and `--topologies supported` to fit only [the tree your data support](docs/usage.md#choosing-the-tree---topologies) instead of all three.
 
 Per-task resource ceilings are set with Nextflow's `process.resourceLimits` in a `-c` config or an institutional profile. Clark University's cluster profile ships with the pipeline (`-profile clark,singularity`), and any profile from [nf-core/configs](https://github.com/nf-core/configs) works too.
 
