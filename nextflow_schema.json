@@ -189,12 +189,20 @@
                 },
                 "topologies": {
                     "type": "string",
-                    "description": "'all' runs one GADMA job per distinct rooted topology; 'fixed' uses the order given.",
+                    "description": "Which rooted trees GADMA fits for each set of three populations. all: the three possible trees, compared by likelihood. supported: only the tree the check before the fits supports (TREE_CHECK), a third of the jobs; all three when that check is not clear. fixed: the order given in --pop_sets, whose first population splits off first.",
                     "default": "all",
                     "enum": [
                         "all",
+                        "supported",
                         "fixed"
                     ]
+                },
+                "tree_min_support": {
+                    "type": "number",
+                    "default": 0.95,
+                    "minimum": 0.5,
+                    "maximum": 1,
+                    "description": "Share of the block-bootstrap spectra that must give the same closest pair, by both statistics of the tree check, for its tree to count as clear (and to be fitted alone with --topologies supported)."
                 },
                 "projections": {
                     "type": "string",

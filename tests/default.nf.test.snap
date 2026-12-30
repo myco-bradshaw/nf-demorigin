@@ -59,6 +59,9 @@
                 "TREEMIX": {
                     "treemix": "stub"
                 },
+                "TREE_CHECK": {
+                    "tree_check": "stub"
+                },
                 "VCF_SAMPLE_QC": {
                     "vcf_sample_qc": "stub"
                 },
@@ -177,6 +180,9 @@
                 "structure/treemix/m0.llik",
                 "tables",
                 "tables/demorigin_results.xlsx",
+                "tree_check",
+                "tree_check/P0-P2-P4.tree_check.json",
+                "tree_check/P0-P2-P4.tree_check.tsv",
                 "vcf_sample_qc",
                 "vcf_sample_qc/qc",
                 "vcf_sample_qc/qc/keep_samples.txt",
@@ -193,6 +199,6 @@
             "nf-test": "0.9.3",
             "nextflow": "25.10.4"
         },
-        "timestamp": "2026-12-20T09:31:48.320494905"
+        "timestamp": "2026-12-29T20:00:48.898348859"
     }
 }

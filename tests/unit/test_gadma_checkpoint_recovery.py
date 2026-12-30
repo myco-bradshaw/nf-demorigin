@@ -81,3 +81,42 @@ def test_unusable_checkpoint_is_kept_aside(tmp_path):
     assert "from different inputs: starting fresh" in r.stderr
     assert (tmp_path / "ck.discarded" / "gadma" / "params_file").exists()   # recovered, then kept aside
     assert not (work / "fit_gadma" / "resumed.txt").exists()
+
+
+def test_same_fit_under_another_name_is_resumed(tmp_path):
+    # a population set written in another order (or --topologies fixed instead of all) renames its fits
+    work, env = _setup(tmp_path)
+    fp = _fingerprint(work, env, tmp_path)
+    root = tmp_path / "cks"
+    old, other, new = root / "A-B-C__C-A-B__st211", root / "A-B-C__A-B-C__st211", root / "C-A-B__C-A-B__st211"
+    _checkpoint_with_old_only(old, fp)
+    _checkpoint_with_old_only(other, "0" * 32)
+    r = _run(work, env, new)
+    assert r.returncode == 0, r.stderr
+    assert f"copied {old} to {new}" in r.stderr and "137626s already spent" in r.stderr
+    assert (work / "fit_gadma" / "resumed.txt").exists()
+    assert (old / "gadma.old" / "params_file").exists() and (other / "fingerprint").exists()   # left as they were
+    assert not (root / (new.name + ".adopting")).exists()
+
+
+def test_finished_fit_under_another_name_is_reused(tmp_path):
+    work, env = _setup(tmp_path)
+    _fingerprint(work, env, tmp_path)               # leaves a finished fit in tmp_path/probe_ck
+    (tmp_path / "ci_refit").mkdir()                 # folders without a fingerprint are ignored
+    r = _run(work, env, tmp_path / "renamed")
+    assert r.returncode == 0, r.stderr
+    assert "saved under another name" in r.stderr and "reusing finished GADMA result" in r.stderr
+    assert (work / "fit_gadma" / "runtime.tsv").read_text().split("\t")[2].strip() == "1"
+
+
+def test_discarded_checkpoint_comes_back_with_its_inputs(tmp_path):
+    # other inputs were run in between: the first ones find their state in <name>.discarded, and the state
+    # that takes its place there is the one it replaces
+    work, env = _setup(tmp_path)
+    ck = tmp_path / "ck"
+    _checkpoint_with_old_only(tmp_path / "ck.discarded", _fingerprint(work, env, tmp_path / "p"))
+    _checkpoint_with_old_only(ck, "0" * 32)
+    r = _run(work, env, ck)
+    assert r.returncode == 0, r.stderr
+    assert "resuming GADMA from checkpoint" in r.stderr
+    assert (tmp_path / "ck.discarded" / "fingerprint").read_text().strip() == "0" * 32

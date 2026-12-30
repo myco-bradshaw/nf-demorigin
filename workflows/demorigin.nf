@@ -279,12 +279,14 @@ workflow DEMORIGIN {
     ch_model_pngs = channel.empty()
     ch_ci = channel.empty()
     ch_full_fits = channel.value(0)
+    ch_trees = channel.empty()
     if (!params.skip_gadma) {
         GADMA_INFERENCE ( PREPARE_DATA.out.vcf, ch_popmap_model, ch_model_names, ch_callable, ch_years, has_years, ch_haploid )
         ch_summaries  = GADMA_INFERENCE.out.summaries
         ch_model_pngs = GADMA_INFERENCE.out.pngs
         ch_ci         = GADMA_INFERENCE.out.ci.mix(GADMA_INFERENCE.out.bias)
         ch_full_fits  = GADMA_INFERENCE.out.full_fits
+        ch_trees      = GADMA_INFERENCE.out.trees
         ch_versions   = ch_versions.mix(GADMA_INFERENCE.out.versions)
     }
 
@@ -348,7 +350,8 @@ workflow DEMORIGIN {
         // Natural Earth shapefiles for the maps: compute nodes usually have no internet for cartopy to fetch them
         channel.value(file("${projectDir}/assets/natural_earth", checkIfExists: true)),
         ch_refine_table,
-        ch_temporal
+        ch_temporal,
+        ch_trees.collect().ifEmpty([])
     )
     ch_versions = ch_versions.mix(REPORT.out.versions)
     // every versions.yml in one layout before it is read: "PROCESS": at column 0, one tool per line under it,

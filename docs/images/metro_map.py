@@ -143,17 +143,18 @@ def draw(theme):
     O = 1254
     m.line("grey", [(245,1164),(245,1225)], w=4, dash="9 6", arrow=True)
     m.station(245,O,["Refine populations"],["refine_populations.py"],O+10,opt=True)
-    m.line("grey", [(540,1326),(588,1326),(625,O)], w=5)
-    m.file(540,1322,"csv"); m.text(577,1352,"Coordinates",15,"text","start",700,True)
+    m.line("grey", [(540,1310),(592,1310),(625,O)], w=5)
+    m.file(540,1306,"csv"); m.text(577,1338,"Coordinates",15,"text","start",700,True)
     m.station(750,O,["Expansion origin (\u03c8, TDOA)"],["demorigin_tools.py"]); m.out(750,O,"tsv")
     m.station(990,O,["Diversity cline"],["demorigin_tools.py"]); m.out(990,O,"tsv")
 
     D = 1432
-    m.station(440,D,["Build SFS"],["demorigin_tools.py"]); m.out(440,D,"fs")
-    m.station(585,D,["Fit models"],["GADMA2, moments"])
-    m.station(728,D,["Summarise fits"],["moments, demes"]); m.out(728,D,"yml")
-    m.station(895,D,["Confidence intervals"],["Godambe, moments"]); m.out(895,D,"tsv")
-    m.station(1058,D,["Refit fallback"],["moments"]); m.out(1058,D,"tsv")
+    m.station(430,D,["Build SFS"],["demorigin_tools.py"]); m.out(430,D,"fs")
+    m.station(546,D,["Tree check"],["tree_check.py"]); m.out(546,D,"tsv")
+    m.station(645,D,["Fit models"],["GADMA2"])
+    m.station(754,D,["Summarise fits"],["moments, demes"]); m.out(754,D,"yml")
+    m.station(908,D,["Confidence intervals"],["Godambe, moments"]); m.out(908,D,"tsv")
+    m.station(1060,D,["Refit fallback"],["moments"]); m.out(1060,D,"tsv")
     m.station(1225,D,["Museum-date bias"],["msprime, moments"],D+10); m.out(1225,D,"tsv")
     T = 1580
     m.line("grey", [(245,1480),(300,1480),(380,T)], w=5)
