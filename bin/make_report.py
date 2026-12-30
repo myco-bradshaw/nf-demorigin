@@ -4,6 +4,7 @@ make_report.py — combine GADMA topology comparisons with psi/TDOA and
 diversity-cline origin estimates into figures and a self-contained HTML report.
 
 Outputs (in --outdir):
+  tree_check.tsv                 which tree each set's spectrum supports before any fit (tree_check.py)
   topology_ranking.tsv           every GADMA run, ranked within each population set
   origin_estimates.tsv           origin point from each line of evidence
   figures/*.png|pdf              static figures
@@ -130,6 +131,69 @@ def gadma_loglik(run):
         if run.get(k) is not None:
             return run[k]
     return None
+
+
+def load_tree_checks(tree_dir):
+    """(rows of every *.tree_check.tsv, {set_id: summary}) written by tree_check.py; empty without a folder."""
+    if not tree_dir:
+        return [], {}
+    sums = {}
+    for f in sorted(glob.glob(os.path.join(tree_dir, "**", "*.tree_check.json"), recursive=True)):
+        s_ = load_json(f)
+        if s_ and s_.get("set_id"):
+            sums[s_["set_id"]] = s_
+    rows = []
+    for f in sorted(glob.glob(os.path.join(tree_dir, "**", "*.tree_check.tsv"), recursive=True)):
+        rows += read_tsv(f)
+    return rows, sums
+
+
+def tree_check_notes(checks, summaries, best, status):
+    """[(text, kind)] comparing the tree read from each spectrum (tree_check.py) with the trees GADMA fitted.
+
+    The check needs no fitted model, so it is reported also for sets whose GADMA fits are not interpreted;
+    the comparison with GADMA's best tree is made only for interpreted sets."""
+    notes = []
+    pct = lambda v: "?" if v is None else f"{float(v):.0%}"   # noqa: E731
+    for sid, t in checks.items():
+        st, pair = t.get("status"), t.get("closest_pair") or []
+        fitted = {r["ancestral_lineage"] for r in summaries if r.get("set_id") == sid and r.get("ancestral_lineage")}
+        if st == "clear":
+            txt = (f"{sid}: tree check (from the spectrum, before any fit): {t['first']} splits off first, "
+                   f"{' and '.join(pair)} are closest, in {pct(t.get('support'))} of {t.get('n_bootstrap')} bootstrap "
+                   "spectra")
+            gadma_first = best[sid]["ancestral_lineage"] if sid in best and not (status or {}).get(sid) else None
+            if fitted and t["first"] not in fitted:
+                notes.append((txt + f". GADMA was given only the tree in which {' or '.join(sorted(fitted))} splits off "
+                              "first, which this does NOT support: refit with --topologies supported (or all) before "
+                              "reading its times and sizes.", "caveat"))
+            elif len(fitted) == 1:
+                notes.append((txt + ". GADMA was given only this tree, so its likelihood was not used to choose it: "
+                              "say so when reporting it.", "answer"))
+            elif gadma_first and gadma_first != t["first"]:
+                notes.append((txt + f". GADMA's best fit has {gadma_first} splitting off first: they DISAGREE. The check "
+                              "makes no assumption about sizes or migration, so look first at that fit's convergence "
+                              "and at migration rates near their upper bound, which can stand in for a wrong tree.",
+                              "caveat"))
+            elif gadma_first:
+                notes.append((txt + "; GADMA's best fit has the same tree.", "answer"))
+            else:
+                notes.append((txt + ".", "answer"))
+        elif st in ("unclear", "conflict", "no bootstrap", "no data"):
+            notes.append((f"{sid}: the tree check cannot decide which population splits off first: "
+                          f"{t.get('note') or st}. Fit every tree (--topologies all) and let GADMA compare them.",
+                          "caveat"))
+        z = t.get("f4_first_z")
+        if st == "clear" and z is not None and abs(float(z)) > 3:
+            more = pair[0] if float(t["f4_first"]) > 0 else pair[1]
+            notes.append((f"{sid}: {t['first']} shares more derived alleles with {more} than with "
+                          f"{pair[1] if more == pair[0] else pair[0]} (f4 z = {abs(float(z)):.1f}). In this tree both should "
+                          "share equally, so this points to gene flow after the splits.", "note"))
+        if st == "clear" and t.get("barely_distinct"):
+            notes.append((f"{sid}: {' and '.join(pair)} are barely distinct (Fst {float(t['fst_closest']):.3f}). The time "
+                          "of the split between them is hard to estimate; consider a run with the two merged into one "
+                          "population.", "note"))
+    return notes
 
 
 def rank_topologies(summaries, cis=None):
@@ -2114,6 +2178,7 @@ figcaption{{color:var(--muted);font-size:.85rem}} code{{font-size:.85em}}
 Arrows: splits of the best GADMA topology per population set (ancestral demes placed at the origin estimate or the centroid of their descendants — a visual aid, not an inferred location).</p>
 <h2>Origin estimates</h2><div class="card scroll"><table><thead><tr>{''.join(f'<th>{esc(k)}</th>' for k in (ctx['origin_rows'][0].keys() if ctx['origin_rows'] else []))}</tr></thead><tbody>{orig_rows}</tbody></table></div>
 {ctx.get("div_html", "")}
+{ctx.get("tree_html", "")}
 <h2>GADMA fits ranked (topology × model)</h2>
 <div class="card scroll"><table><thead><tr><th>set</th><th>rank</th><th>topology</th><th>model</th><th>first label (ancestral lineage)</th><th>criterion</th><th>Δ</th><th>logL (GADMA)</th><th>converged</th><th>repeats at best</th><th>status</th></tr></thead><tbody>{rank_rows}</tbody></table></div>
 {ctx.get("ci_html", "")}
@@ -2159,6 +2224,7 @@ def main():
     ap.add_argument("--structure-dir", default=None, help="f-stats / ADMIXTURE / TreeMix outputs")
     ap.add_argument("--ci-dir", default=None, help="GADMA_CI *.ci.json files")
     ap.add_argument("--lineage-dir", default=None, help="LINEAGE_DATING summaries (*.summary.json) and CIs (*.ci.json)")
+    ap.add_argument("--tree-dir", default=None, help="TREE_CHECK outputs (*.tree_check.json, *.tree_check.tsv)")
     ap.add_argument("--popmap", default=None, help="(QC-cleaned) popmap, for labelling ADMIXTURE plots")
     ap.add_argument("--run-label", default="", help="free text shown under the report title")
     ap.add_argument("--coords", required=True)
@@ -2223,6 +2289,8 @@ def main():
     # topology, model tests, founder events, split times and dates are reported as data, not as findings
     status = set_status(rank_rows)
     best_ok = {sid: run for sid, run in best.items() if not status.get(sid)}
+    tree_rows, tree_checks = load_tree_checks(a.tree_dir)
+    write_tsv(os.path.join(a.outdir, "tree_check.tsv"), tree_rows)
     mtests = model_tests(rank_rows, summaries, status, cis)
     write_tsv(os.path.join(a.outdir, "model_tests.tsv"), mtests)
     psi_sum = load_json(a.psi_prefix + "_summary.json") if a.psi_prefix else None
@@ -2436,6 +2504,8 @@ def main():
         for r_ in div_rows:
             v = pb.get(r_["population"])
             r_["pi_per_callable_bp"] = f"{v:.4g}" if v is not None else ""
+    for n_, k_ in tree_check_notes(tree_checks, summaries, best, status):
+        verdict.append(n_, kind=k_)
     for sid, run in best.items():
         if status.get(sid):
             # no topology, model-test, founder or origin reading until the optimum is reproduced
@@ -2458,6 +2528,8 @@ def main():
             lvl = support(d) + (" support" if d > 4 else "")
             sup = (f" (Δ{crit_short(rr[0]['criterion'])} to next fit, {alt}, = {d:.1f}: "
                    + (f"provisional — {lvl} if the fits converge" if unconverged else lvl) + ")")
+        if len({r["ancestral_lineage"] for r in rr}) == 1 and len(run.get("population_order") or []) > 2:
+            sup += " (the only tree fitted)"
         extra = []
         rc = run.get("repeat_convergence")
         n_best = rc.get("n_at_best", rc.get("n_within_1pct", 0)) if rc else 0
@@ -2884,8 +2956,18 @@ def main():
                    list(dict.fromkeys(k for r in pilot_rows for k in r)))
                    + "<div class=\"card\"><ul>" + "".join(f"<li>{html.escape(n)}</li>" for n in pilot_notes)
                    + "</ul></div>" + ci_html)
+    tree_html = ""
+    if tree_rows:
+        tree_html = ("<h2>Which tree do the data support?</h2><p class=\"sub\">Read from each set's joint spectrum before "
+                     "any model is fitted. The closest pair differs least (<i>difference</i>, per SNP) and shares most "
+                     "derived alleles (<i>shared_derived</i>); the third population splits off first. <i>support</i> = "
+                     "share of block-bootstrap spectra giving that pair. A tree is <i>clear</i> when both statistics "
+                     "agree at --tree_min_support.</p>")
+        tree_html += table("Tree check per population set", tree_rows,
+                           ["set_id", "pair", "splits_first_if_closest", "difference", "fst", "shared_derived",
+                            "support_difference", "support_shared", "closest", "status"], 90)
     build_html({"figs": figs, "rank_rows": rank_rows, "origin_rows": origin_rows, "verdict": verdict,
-                "struct_html": struct_html, "ci_html": ci_html, "sens_html": sens_html,
+                "struct_html": struct_html, "ci_html": ci_html, "sens_html": sens_html, "tree_html": tree_html,
                 "run_label": a.run_label, "div_html": div_html,
                 "qc_html": pc_html + qc_html(qc),
                 "mapdata": mapdata}, a.outdir)

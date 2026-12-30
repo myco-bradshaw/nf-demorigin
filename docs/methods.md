@@ -30,6 +30,17 @@ GADMA infers a population tree, sizes, split times and migration rates — but i
 
 **How topologies are tested.** GADMA labels populations "most ancient first", and the most recently formed population joins the next split, so label order *is* the topology. For each set of 3 populations the pipeline runs GADMA once per distinct rooted topology (3 runs; swapping labels 2 and 3 gives an equivalent model) and recomputes the log-likelihood of each best model from its demes graph against the same SFS with moments. All runs in a set have the same number of parameters, so ΔlogL is directly comparable (= ΔAIC/2).
 
+**The tree check before the fits (`TREE_CHECK`).** The same question is answered without a model from the joint spectrum of each set of 3 populations and its block-bootstrap spectra (`bin/tree_check.py`):
+
+- **Difference:** the mean pairwise difference between two populations per SNP (d<sub>XY</sub>; Nei & Li 1979). The closest pair has the smallest. Drift within a population after its split leaves it unchanged, so a bottleneck does not mislead it, and it does not depend on the ancestral allele. Errors do matter: false variants in one population raise its difference from both others.
+- **Shared derived alleles:** the mean product of the two populations' derived-allele frequencies, which is outgroup f3 with the ancestral allele as the outgroup (Patterson et al. 2012). The closest pair has the largest. Errors private to one population barely change it, but it needs polarised alleles.
+- **Clear** only when both give the same pair in at least `--tree_min_support` (0.95) of the bootstrap spectra; otherwise `--topologies supported` fits all three trees.
+- **Gene flow:** in a tree without it, the population that splits off first shares equally much with the other two. The check reports that difference, f4(ancestral, first; second, third), with a bootstrap z; |z| > 3 is noted in the report.
+- **F<sub>ST</sub>** of each pair is Hudson's estimator (Hudson et al. 1992) as a ratio of averages (Bhatia et al. 2013). It is shown for information and never decides the tree, because a bottleneck raises it: in the bundled simulation, with the history (P0,(P2,P4)), the lowest F<sub>ST</sub> is between P0 and P2, while both statistics above give the right tree in every bootstrap.
+- **Limits:** strong gene flow between two populations that are not closest relatives can make them the closest pair by both statistics. No check on three populations can rule that out.
+
+Tested on spectra simulated with msprime (8 chromosomes per population, 200 blocks of 50 kb, 9% of ancestral alleles mislabelled): the right tree was clear with gene flow between the closest pair, with weaker gene flow outside it, and with a severe bottleneck in the first population to split; a star-shaped split came out as unclear; and heavy damage in one population, which made the difference alone support a wrong tree in every bootstrap, came out as a conflict, so all trees would be fitted.
+
 The report then checks agreement: is the population nearest the ψ origin also GADMA's ancestral lineage?
 
 ## Model choice, convergence and units

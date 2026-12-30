@@ -88,6 +88,12 @@ run ok "" test_calling --input "$root/ok.csv" --skip_origin
 run ok "" test --mutation_rate 0.00000001 --callable_length 40000000 --generation_time 1 --mutation_rate_range '0.000000005,0.00000002' --generation_time_range '0.5,2' --sampling_year 1990
 run ok "" test_calling --damage_mask_mode all
 run ok "" test --pop_sets auto
+# only the tree each set's check supports is fitted (the stub check supports the first population's): one fit per set
+run ok "" test --pop_sets auto --topologies supported
+count() { grep -oF -- "$1" "$root/case$n/run.log" | wc -l; }
+sets=$(count ":TREE_CHECK ("); fits=$(count ":GADMA_INFERENCE:GADMA (")
+if [ "$sets" -gt 1 ] && [ "$fits" -eq "$sets" ]; then echo "PASS   $fits fits for $sets population sets"
+else echo "FAIL   $fits fits for $sets population sets"; fails=$((fails + 1)); fi
 run ok "" test_calling --input "$root/year_one_row.csv"
 # absolute units with collection years: MUSEUM_BIAS wiring, and the calling route's callable length
 run ok "" test --mutation_rate 0.00000001 --callable_length 40000000 --generation_time 1 --sample_years "$here/tests/data/sample_years.csv"

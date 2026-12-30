@@ -1,4 +1,5 @@
 include { BUILD_SFS       } from '../../../modules/local/build_sfs/main'
+include { TREE_CHECK      } from '../../../modules/local/tree_check/main'
 include { GADMA           } from '../../../modules/local/gadma/main'
 include { GADMA_SUMMARIZE } from '../../../modules/local/gadma_summarize/main'
 include { GADMA_CI        } from '../../../modules/local/gadma_ci/main'
@@ -163,8 +164,36 @@ workflow GADMA_INFERENCE {
     )
     ch_versions = ch_versions.mix(BUILD_SFS.out.versions.first())
 
+    // which tree each set of three populations supports, read from its spectrum before any fit (one topology's
+    // spectrum is enough: the others hold the same data with the populations in another order)
+    ch_spectra = BUILD_SFS.out.sfs.join(BUILD_SFS.out.boot)
+    TREE_CHECK (
+        ch_spectra
+            .filter { meta, fs, js, boot -> meta.pops.size() == 3 && meta.order_id == meta.set_id }
+            .map { meta, fs, js, boot -> [ meta, fs, boot ] }
+    )
+    ch_versions = ch_versions.mix(TREE_CHECK.out.versions.first())
+
+    // --topologies supported: fit only the tree the check supports; every tree of a set whose check is not clear
+    ch_to_fit = ch_spectra
+    if (topo_mode == 'supported') {
+        ch_keep = TREE_CHECK.out.json.map { meta, js ->
+            def tc = new groovy.json.JsonSlurper().parseText(js.text)
+            log.info "Tree check ${tc.set_id}: " + (tc.status == 'clear' ? "${tc.first} splits off first; fitting this tree only"
+                                                                         : "${tc.status}; fitting every tree")
+            [ meta.set_id, tc.keep_first ]
+        }
+        ch_to_fit = ch_spectra
+            .filter { meta, fs, js, boot -> meta.pops.size() == 3 }
+            .map { meta, fs, js, boot -> [ meta.set_id, meta, fs, js, boot ] }
+            .combine(ch_keep, by: 0)
+            .filter { set_id, meta, fs, js, boot, keep -> meta.pops[0] in keep }
+            .map { set_id, meta, fs, js, boot, keep -> [ meta, fs, js, boot ] }
+            .mix(ch_spectra.filter { meta, fs, js, boot -> meta.pops.size() < 3 })
+    }
+
     // one SFS (+ bootstraps) per topology, shared by every model fitted to it
-    ch_fits = BUILD_SFS.out.sfs.join(BUILD_SFS.out.boot)
+    ch_fits = ch_to_fit
         .flatMap { meta, fs, js, boot ->
             def models = modelsFor(meta.pops.size(), structures, fin_struct, params.no_migrations as boolean, test_mig)
             (params.pilot ? [ pilotModel(models) ] : models).collect { m ->
@@ -229,6 +258,7 @@ workflow GADMA_INFERENCE {
 
     emit:
     bias      = ch_bias
+    trees     = TREE_CHECK.out.json.map { it[1] }.mix(TREE_CHECK.out.tsv.map { it[1] })
     summaries = GADMA_SUMMARIZE.out.json.map { it[1] }
     pngs      = GADMA_SUMMARIZE.out.pngs.map { it[1] }.flatten()
     ci        = ch_ci

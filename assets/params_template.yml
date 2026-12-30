@@ -37,7 +37,7 @@ ploidy: auto                             # auto | haploid | diploid
 
 # ------------------------------------------------------------------ demographic models (GADMA)
 pop_sets: auto                           # 'A,B,C;A,D' (2-3 populations per set) or auto (from structure)
-# topologies: all                        # all rooted topologies of each set, or fixed (order as given)
+# topologies: all                        # all three trees of each set, supported (only the tree the data support), or fixed (order as given)
 # model_structures: '1,1,1;2,1,1'        # epochs per population in each model fitted
 # gadma_repeats: 4
 

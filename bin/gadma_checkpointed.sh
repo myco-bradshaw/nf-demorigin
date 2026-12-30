@@ -23,6 +23,11 @@
 # which sets GADMA's process count, or an edit to this wrapper), and its cache is lost when the work
 # directory is cleaned; neither changes the fit, so neither should cost a refit.
 #
+# Same fit, other name: CHECKPOINT_DIR is named after the population set and order, so writing a set in
+# another order, or fitting fewer trees, renames it. When CHECKPOINT_DIR holds nothing for this fingerprint,
+# the folders beside it are searched for it, and a match (finished first, else the one with most saved
+# states) is copied here. The original is left as it is.
+#
 # Writes OUTDIR/runtime.tsv: cumulative seconds over all attempts, number of resumes, reused (0/1).
 set -uo pipefail
 
@@ -35,6 +40,39 @@ gv=$(gadma --version 2>/dev/null | tail -1)
 patch=""
 grep -qiE '^Ancestral state misid error:[[:space:]]*True' "$params" && patch=$(gadma_patched.py --patch-id)
 fp=$( { grep -Ev '^(Number of processes|Input data|Directory with bootstrap|Output directory):' "$params"; echo "gadma $gv $patch"; cat "$@"; } | md5sum | cut -d' ' -f1)
+
+n_saved() { [ -d "$1" ] && find "$1" -name 'save_file*' 2>/dev/null | wc -l || echo 0; }
+is_fp() { [ -f "$1" ] && [ "$(cat "$1" 2>/dev/null)" = "$fp" ]; }
+has_finished() { is_fp "$1/finished_fingerprint" && [ -d "$1/finished" ]; }
+has_state() { is_fp "$1/fingerprint" && { [ -f "$1/gadma/params_file" ] || [ -f "$1/gadma.old/params_file" ]; }; }
+
+# ---- the same fit saved under another name: copy it here
+adopt() {
+    has_finished "$ck" || has_state "$ck" && return 0
+    local d from="" most=-1 n tmp="$ck.adopting"
+    rm -rf "$tmp"
+    for d in "$(dirname "$ck")"/*/; do
+        d=${d%/}
+        [ "$d" = "$ck" ] && continue
+        case "$d" in *.adopting) continue ;; esac
+        if has_finished "$d"; then from=$d; break; fi
+        if has_state "$d"; then
+            n=$(n_saved "$d/gadma")
+            [ "$n" -gt "$most" ] && { from=$d; most=$n; }
+        fi
+    done
+    [ -n "$from" ] || return 0
+    # the copy is checked before it is used: the fit it comes from may be running and saving right now
+    if cp -r "$from" "$tmp" 2>/dev/null && { has_finished "$tmp" || has_state "$tmp"; }; then
+        [ -d "$ck" ] && { rm -rf "$ck.discarded"; mv "$ck" "$ck.discarded"; }
+        mv "$tmp" "$ck"
+        echo "[demorigin] this fit was saved under another name: copied $from to $ck (same inputs and GADMA version)" >&2
+    else
+        rm -rf "$tmp"
+        echo "[demorigin] $from holds this fit under another name but could not be copied: not used" >&2
+    fi
+}
+[ -n "$ck" ] && adopt
 
 # ---- a finished result for exactly these inputs: reuse it
 if [ -n "$ck" ] && [ -f "$ck/finished_fingerprint" ] && [ "$(cat "$ck/finished_fingerprint")" = "$fp" ] && [ -d "$ck/finished" ]; then
@@ -88,8 +126,6 @@ elif [ -n "$ck" ] && [ -d "$ck" ]; then
     echo "[demorigin] checkpoint $ck is $why: starting fresh (old checkpoint moved to $ck.discarded)" >&2
 fi
 start=$(date +%s)
-
-n_saved() { [ -d "$1" ] && find "$1" -name 'save_file*' 2>/dev/null | wc -l || echo 0; }
 
 checkpoint() {
     [ -n "$ck" ] && [ -d "$out" ] || return 0

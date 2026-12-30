@@ -17,6 +17,10 @@
 - Noskova et al. 2023. GADMA2: more efficient and flexible demographic inference from genetic data. *GigaScience* 12: giad059.
 - Noskova et al. 2020. GADMA: Genetic algorithm for inferring demographic history of multiple populations from allele frequency spectrum data. *GigaScience* 9: giaa005.
 - Peter & Slatkin 2013. Detecting range expansions from genetic data. *Evolution* 67: 3274–3289.
+- Patterson et al. 2012. Ancient admixture in human history. *Genetics* 192: 1065–1093 (f-statistics; tree check).
+- Nei & Li 1979. Mathematical model for studying genetic variation in terms of restriction endonucleases. *PNAS* 76: 5269–5273 (pairwise difference, dXY; tree check).
+- Hudson, Slatkin & Maddison 1992. Estimation of levels of gene flow from DNA sequence data. *Genetics* 132: 583–589 (Fst; tree check).
+- Bhatia et al. 2013. Estimating and interpreting FST: the impact of rare variants. *Genome Res.* 23: 1514–1521 (Fst as a ratio of averages).
 - Ramachandran et al. 2005. Support from the relationship of genetic and geographic distance in human populations for a serial founder effect originating in Africa. *PNAS* 102: 15942–15947.
 - Jouganous et al. 2017 (moments); Gower et al. 2022 (demes).
 - Gutenkunst, Hernandez, Williamson & Bustamante 2009. Inferring the joint demographic history of multiple populations from multidimensional SNP frequency data. *PLoS Genet.* 5: e1000695. [doi:10.1371/journal.pgen.1000695](https://doi.org/10.1371/journal.pgen.1000695) (dadi, with `--engine dadi`).

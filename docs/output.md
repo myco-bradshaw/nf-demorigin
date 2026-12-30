@@ -22,6 +22,8 @@ results/
 │                            qc_summary.json (incl. warnings), figures/ (sample_qc, pairwise_distance, pca)
 ├── filtered_vcf/            final analysis VCF + <name>.filtered.bcftools_stats.txt
 ├── sfs/                     <set>__<order>.fs (dadi/moments format) + .json (projections, sites used, site_fraction)
+├── tree_check/              <set>.tree_check.tsv/.json: which tree each set of three supports, before any fit (pairwise
+│                            difference, Fst, shared derived alleles, bootstrap support; status clear / unclear / conflict)
 ├── gadma/<set>/             full GADMA output directory per topology run + params file
 ├── gadma_summary/<set>/     .summary.json (topology, splits, sizes, migrations, recomputed logL), demes YAML, demesdraw plot
 ├── ancestral/ (in prepare)  ancestral_alleles.summary.tsv/json: SNPs polarised per outgroup
@@ -37,6 +39,7 @@ results/
 │                            diversity_by_pop.tsv (He, π, θW, Tajima's D), diversity_grid.tsv, diversity_summary.json
 ├── report/
 │   ├── demorigin_report.html     summary verdicts, interactive Leaflet map, tables, all figures
+│   ├── tree_check.tsv            the tree checks of all sets in one table
 │   ├── topology_ranking.tsv, model_tests.tsv, origin_estimates.tsv
 │   ├── split_timeline.tsv, split_timeline_checks.tsv   divergence times per pair, compared across sets
 │   ├── goodness_of_fit.tsv, trio_consistency.tsv, trio_time_order.tsv
