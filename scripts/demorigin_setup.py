@@ -405,7 +405,9 @@ def validate(P, problems):
             problems.error("no sample of the popmap is in the VCF (different sample names?)")
         elif n_in < len(pm):
             problems.warn(f"{len(pm) - n_in} popmap samples are not in the VCF")
-    if P.get("vcf") and not P.get("callable_length"):
+    if not P.get("mutation_rate"):
+        problems.warn("no mutation rate: split times stay relative, without dates")
+    elif P.get("vcf") and not P.get("callable_length"):
         problems.warn("no --callable_length on the VCF route: split times stay in relative units")
     elif not (P.get("generation_time") or P.get("generation_time_range")):
         problems.warn("no generation time: split times come out in generations, not calendar years")
@@ -624,7 +626,7 @@ def main():
     if ps:
         P["pop_sets"] = ps
 
-    print("\n--- dating (calendar dates need a generation time and, on the VCF route, the callable length)")
+    print("\n--- dating (needs a mutation rate; on the VCF route also the callable length; for years also a generation time)")
     mu = ask.ask("mutation_rate", "mutation rate of your organism, per site per generation (blank: split times stay relative)",
                  kind="float", check=positive,
                  help="There is no default: rates differ a hundredfold between organisms. docs/usage.md, 'Which mutation rate?', "

@@ -31,7 +31,7 @@ process DIYABC_PREPARE {
                 params.transversions_only ? '--transversions-only' : '',
                 params.diyabc_sensitivity ? '' : '--main-only' ].findAll { it }.join(' ')
     """
-    diyabc_prepare.py --vcf ${vcf} --popmap ${popmap} ${histories} ${opt} \\
+    diyabc_prepare.py --vcf ${vcf} --popmap ${popmap} --ploidy ${params.ploidy} ${histories} ${opt} \\
         --max-snps ${params.diyabc_max_snps} --min-distance ${params.diyabc_min_distance} --min-maf ${params.diyabc_min_maf} \\
         --seed ${params.seed} --out .
 

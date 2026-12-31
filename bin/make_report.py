@@ -783,6 +783,8 @@ def lineage_dates(lin_dir, intro, a, samp_year):
                        if r.get("units_mode") != "absolute" else ""))
         else:
             when = "not fitted (" + (str(L.get("why_not")) if not L.get("fit") else "fit missing") + ")"
+        if not r and not check and not lin_dir:             # no fits in this run (--demography without gadma): nothing to say
+            continue
         txt = f"Introduction dating: {name} ({L.get('n_samples')} samples{src}): {when}"
         if check:
             txt += f"; {check}"
@@ -790,7 +792,7 @@ def lineage_dates(lin_dir, intro, a, samp_year):
             txt += f"; oldest specimen {oldest}"
         if r.get("fit_issues"):
             txt += f". WARNING: {r['fit_issues']}"
-        notes.append((txt + ".", "caveat" if check.startswith("CONFLICT") or r.get("fit_issues") else "answer"))
+        notes.append((txt + ".", "caveat" if check.startswith("CONFLICT") or r.get("fit_issues") else "answer" if r or check else "note"))
     if rows and any(r_.get("fitted") == "yes" for r_ in rows):
         notes.append(("Introduction dates are split times from the lineage's sampled source; if its true source was "
                       "an unsampled population, the introduction is younger than the split. They are not corrected "

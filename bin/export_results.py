@@ -305,7 +305,7 @@ def parse_versions_yml(path):
                 continue
             m = re.match(r"^\s+([^:]+):\s*(.*)$", line.rstrip())
             if m and proc:
-                out[proc][m.group(1).strip()] = m.group(2).strip().strip('"')
+                out[proc][m.group(1).strip()] = m.group(2).strip().strip("\"'")
     return out
 
 
@@ -492,8 +492,10 @@ def main():
         w.writerows(sw_rows)
     versions = {r["tool"].lower(): r["version"] for r in sw_rows}
 
-    def v(t):
-        return versions.get(t, "NA")
+    def v(t, step=None):
+        """A tool's version; step: the one that step used, where steps use different ones."""
+        own = [r["version"] for r in sw_rows if step and r["tool"].lower() == t and step in r["used_by"]]
+        return own[0] if own else versions.get(t, "NA")
     def has(t):
         return versions.get(t, "NA") not in ("NA", "not installed", "stub")
     parts = [f"Analyses were run with demorigin v{v('demorigin')} in Nextflow v{v('nextflow')}."]
@@ -536,9 +538,13 @@ def main():
                    f"expectation on the same sites and genotype classes, with pairs ≥ {rel_thr} flagged as relatives"
                    + (" and one sample of each related group kept"
                       if str((run.get("params") or {}).get("remove_relatives", "false")).lower() == "true" else ""))
-        parts.append(f"Variants were quality-filtered with bcftools v{v('bcftools')}, followed by sample-level QC "
+        _ran = [t for t, step in (("Site frequency spectra", "BUILD_SFS"), ("ψ", "PSI_ORIGIN"), ("diversity statistics", "DIVERSITY_CLINE"),
+                                  ("DIYABC", "DIYABC_PREPARE"), ("the haplotype checks", "HAPLOTYPE_CHECKS"))
+                if any(step in r["used_by"] for r in sw_rows)] or ["The analyses"]
+        _every = _ran[0][0].upper() + _ran[0][1:] + "".join(", " + t for t in _ran[1:-1]) + (" and " + _ran[-1] if len(_ran) > 1 else "")
+        parts.append(f"Variants were quality-filtered with bcftools v{v('bcftools', 'BCFTOOLS_FILTER')}, followed by sample-level QC "
                      f"(missingness, clone correction, PCA{rel_txt}) in Python. "
-                     + ("Site frequency spectra, ψ and diversity statistics used all SNPs passing these filters "
+                     + (_every + " used all SNPs passing these filters "
                         "(linkage accounted for by block bootstraps over fixed-length genomic blocks and CLAIC); an "
                         "LD-thinned subset (one SNP per window) was used for ADMIXTURE, PCA, TreeMix and the "
                         "clonality test." if str((run.get("params") or {}).get("thin_all", "false")).lower() != "true"

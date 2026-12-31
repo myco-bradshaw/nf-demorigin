@@ -71,8 +71,10 @@ def distance(bp):
     return f"{bp / 1e6:g} Mb" if bp >= 1e6 else f"{bp / 1000:g} kb"
 
 
-def read_genotypes(path, popmap):
-    """(samples, haploid flags, genotype matrix samples x sites: 0 missing, 1 hom ref, 2 het, 3 hom alt; positions; contigs)"""
+def read_genotypes(path, popmap, haploid=False):
+    """(samples, haploid flags, genotype matrix samples x sites: 0 missing, 1 hom ref, 2 het, 3 hom alt; positions; contigs)
+    haploid: the organism is, whatever the genotypes look like. A specimen without a single heterozygote is taken as haploid too:
+    called as diploid, its two copies are one, and its whole genome would count as one identical stretch."""
     rows, pos, ctg, seen = [], [], [], {}
     with open_any(path) as fh:
         for line in fh:
@@ -90,7 +92,7 @@ def read_genotypes(path, popmap):
                 g = c[i].split(":", 1)[0].replace("|", "/")
                 v = CODE.get(g, 0)
                 row[k] = v
-                if v and "/" in g:
+                if v == 2 and not haploid:
                     hap[k] = False
             rows.append(bytes(row))
             pos.append(int(c[1]))
@@ -273,7 +275,7 @@ def findings(res, spec, ratio, ld_rows, scale):
     """[(kind, sentence)] for the report: kind is answer, caveat or note (make_report.py's verdict sections)."""
     out, pops, crashed, ref = [], res["populations"], res["crashed"], res["reference"]
     if not pops:
-        return [("note", "Haplotype checks: no diploid specimens, so no identical stretches to read.")]
+        return [("note", "Haplotype checks: no diploid specimens (none has a heterozygous site), so there are no identical stretches to read.")]
     base = res["baseline"]
     if not crashed:
         out.append(("answer", f"No recent crash in any population: long identical stretches are about as rare everywhere as in {base}, "
@@ -417,6 +419,7 @@ def main():
     ap.add_argument("--vcf", required=True, help="filtered VCF with every SNP (not LD-thinned)")
     ap.add_argument("--popmap", required=True)
     ap.add_argument("--outgroup", default=None, help="outgroup population: a control that should share nothing")
+    ap.add_argument("--ploidy", default="auto", help="haploid (or 1): every specimen has one genome copy, also when called as diploid")
     ap.add_argument("--mutation-rate", type=float, default=None, help="per site per generation: gives the upper limit on ages")
     ap.add_argument("--recombination-rate", type=float, default=None, help="cM per Mb: gives ages in generations")
     ap.add_argument("--length", type=int, default=None, help="bp a long identical stretch has (default: read from the data, 20 kb or more)")
@@ -427,7 +430,7 @@ def main():
     a = ap.parse_args()
     rng = np.random.default_rng(a.seed)
     popmap = read_popmap(a.popmap)
-    names, hap, G, pos, ctg = read_genotypes(a.vcf, popmap)
+    names, hap, G, pos, ctg = read_genotypes(a.vcf, popmap, a.ploidy in ("haploid", "1"))
     pop = [popmap[s] for s in names]
     order = [p for p in dict.fromkeys(popmap.values()) if p in pop and p != a.outgroup]
     genome, notes = Genome(pos, ctg), []

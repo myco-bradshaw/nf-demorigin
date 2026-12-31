@@ -224,6 +224,7 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--vcf", required=True, help="filtered VCF with every SNP (not LD-thinned)")
     ap.add_argument("--popmap", required=True)
+    ap.add_argument("--ploidy", default="auto", help="haploid (or 1): one genome copy per specimen, also when called as diploid")
     ap.add_argument("--region-popmap", default=None, help="popmap used instead when --popmap (refined populations) lacks a named one")
     ap.add_argument("--source", default=None, help="population the regions were colonised from")
     ap.add_argument("--regions", default=None, help="the two or three colonised populations, comma-separated")
@@ -242,6 +243,7 @@ def main():
     ap.add_argument("--out", default=".")
     ap.add_argument("--version", action="version", version=VERSION)
     a = ap.parse_args()
+    haploid = a.ploidy in ("haploid", "1")
 
     if a.scenarios:
         plan = read_scenarios(a.scenarios)
@@ -315,6 +317,8 @@ def main():
             if all(r.at and r.at[0] == c[0] and pos - r.at[1] < a.min_distance for r in runs):
                 continue
             genos = {i: tuple(c[i].split(":", 1)[0].replace("|", "/").split("/")) for i in everyone}
+            if haploid:                                     # one genome copy, also when called as diploid; a heterozygote is an error
+                genos = {i: g[:1] if len(set(g)) == 1 else (".",) for i, g in genos.items()}
             genos = {i: (".",) if "." in g else g for i, g in genos.items()}
             if any(x not in "01." for g in genos.values() for x in g):
                 continue

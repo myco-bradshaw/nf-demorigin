@@ -69,3 +69,29 @@ def test_table_schemas_accept_number_like_names():
             assert "integer" in props[c]["type"] and "string" in props[c]["type"], (f, c)
     ploidy = json.load(open(os.path.join(ROOT, "assets", "schema_input.json")))["items"]["properties"]["ploidy"]["enum"]
     assert 1 in ploidy and "haploid" in ploidy and 4 not in ploidy
+
+
+def haploid_vcf(path, names, coding):
+    import numpy as np
+    rng = np.random.default_rng(4)
+    with open(path, "w") as fh:
+        fh.write("#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO\tFORMAT\t" + "\t".join(names) + "\n")
+        for i in range(3000):
+            a = (rng.random(len(names)) < rng.uniform(.1, .9)).astype(int)
+            fh.write(f"c1\t{1 + 5000 * i}\t.\tA\t{'C' if i % 3 else 'G'}\t.\t.\t.\tGT\t" + "\t".join(coding.format(x) for x in a) + "\n")
+
+
+@pytest.mark.parametrize("coding", ["{0}", "{0}/{0}"])
+def test_haploid_organisms_called_as_diploid(tmp_path, coding):
+    """One genome copy per specimen in both new steps, whether the caller wrote 1 or 1/1."""
+    names = [f"{p}{i}" for p in "ABC" for i in range(5)]
+    haploid_vcf(tmp_path / "in.vcf", names, coding)
+    (tmp_path / "pm.txt").write_text("".join(f"{n} {n[0]}\n" for n in names))
+    for ploidy in ("haploid", "auto"):
+        run_script("haplotype_checks.py", "--vcf", tmp_path / "in.vcf", "--popmap", tmp_path / "pm.txt", "--ploidy", ploidy, "--out", tmp_path / "h")
+        r = json.load(open(tmp_path / "h_checks.json"))
+        assert r["flagged"] == {} and r["populations"] == {} and "no diploid specimens" in r["findings"][0][1]
+    run_script("diyabc_prepare.py", "--vcf", tmp_path / "in.vcf", "--popmap", tmp_path / "pm.txt", "--ploidy", "haploid", "--source", "A",
+               "--regions", "B,C", "--out", tmp_path)
+    obs = (tmp_path / "runs" / "main" / "obs.snp").read_text().splitlines()
+    assert obs[1].split()[3] == "H" and len(obs) == 2 + len(names)          # one row per specimen, haploid loci
