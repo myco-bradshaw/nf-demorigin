@@ -26,8 +26,8 @@
     },
     "diyabc": {
         "environment": "containers/environment.diyabc.yml",
-        "md5": "",
-        "docker": "",
-        "singularity": ""
+        "md5": "1bbfc610ef6b879047680882e782dc52",
+        "docker": "community.wave.seqera.io/library/procps-ng_python_numpy_c-compiler_pruned:7cf9799abee625e1",
+        "singularity": "oras://community.wave.seqera.io/library/procps-ng_python_numpy_c-compiler_pruned:793cc4670829f29b"
     }
 }
