@@ -5,6 +5,8 @@
 */
 include { PREPARE_DATA     } from '../subworkflows/local/prepare_data'
 include { GADMA_INFERENCE; gadmaPlan } from '../subworkflows/local/gadma_inference'
+include { DIYABC_INFERENCE } from '../subworkflows/local/diyabc_inference'
+include { HAPLOTYPE_CHECKS } from '../modules/local/haplotype_checks/main'
 include { ORIGIN_INFERENCE } from '../subworkflows/local/origin_inference'
 include { STRUCTURE        } from '../subworkflows/local/structure'
 include { LINEAGE_DATING   } from '../subworkflows/local/lineage_dating'
@@ -21,7 +23,7 @@ include { MULTIQC                } from '../modules/nf-core/multiqc/main'
 include { paramsSummaryMap       } from 'plugin/nf-schema'
 include { paramsSummaryMultiqc   } from '../subworkflows/nf-core/utils_nfcore_pipeline'
 include { softwareVersionsToYAML } from '../subworkflows/nf-core/utils_nfcore_pipeline'
-include { methodsDescriptionText } from '../subworkflows/local/utils_nfcore_demorigin_pipeline'
+include { methodsDescriptionText; demographyMethods } from '../subworkflows/local/utils_nfcore_demorigin_pipeline'
 
 workflow DEMORIGIN {
 
@@ -130,7 +132,12 @@ workflow DEMORIGIN {
     if (refine) checkRefinement(refine, sample_pop, popsel, refinement.path)
     def refining = refinement.mode != 'off'
     // wrong --pop_sets names stop the run here, not after the QC (refined names: checkRefinement)
-    if (!params.skip_gadma && !refining) gadmaPlan(sample_pop.collect { it[1] }, true)
+    def methods    = demographyMethods()          // --demography: gadma, diyabc, both or none
+    def use_gadma  = 'gadma' in methods
+    def use_diyabc = 'diyabc' in methods && !params.pilot
+    if (use_gadma && !refining) gadmaPlan(sample_pop.collect { it[1] }, true)
+    if (use_diyabc && refinement.mode in ['off', 'table'])
+        checkDiyabcPopulations(modelPopNames(sample_pop, refine) + modelPopNames(sample_pop, [:]))
 
     //
     // 1. VCF QC (site + genotype filters, sample QC, clone correction) and final filtering
@@ -201,7 +208,7 @@ workflow DEMORIGIN {
         ch_structure = STRUCTURE.out.files.ifEmpty([])
         ch_versions  = ch_versions.mix(STRUCTURE.out.versions)
         // 3c. a region holding more than one lineage: date each lineage (introduction) against its source
-        if (!params.skip_gadma && !params.skip_introductions && params.lineage_dating) {
+        if (use_gadma && !params.skip_introductions && params.lineage_dating) {
             LINEAGE_DATING ( PREPARE_DATA.out.vcf, STRUCTURE.out.lineages, ch_callable )
             ch_lineage  = LINEAGE_DATING.out.files.collect().ifEmpty([])
             ch_versions = ch_versions.mix(LINEAGE_DATING.out.versions)
@@ -280,7 +287,7 @@ workflow DEMORIGIN {
     ch_ci = channel.empty()
     ch_full_fits = channel.value(0)
     ch_trees = channel.empty()
-    if (!params.skip_gadma) {
+    if (use_gadma) {
         GADMA_INFERENCE ( PREPARE_DATA.out.vcf, ch_popmap_model, ch_model_names, ch_callable, ch_years, has_years, ch_haploid )
         ch_summaries  = GADMA_INFERENCE.out.summaries
         ch_model_pngs = GADMA_INFERENCE.out.pngs
@@ -288,6 +295,29 @@ workflow DEMORIGIN {
         ch_full_fits  = GADMA_INFERENCE.out.full_fits
         ch_trees      = GADMA_INFERENCE.out.trees
         ch_versions   = ch_versions.mix(GADMA_INFERENCE.out.versions)
+    }
+
+    //
+    // 2b. Haplotype checks: recent crashes and founding events from long identical stretches. No model, so every region
+    //     that passed the QC is in, also those a refinement leaves out of the models
+    //
+    ch_haplotype = channel.value([])
+    ch_hap_json  = channel.value([])
+    if (!params.skip_haplotype_checks && !params.pilot) {
+        HAPLOTYPE_CHECKS ( PREPARE_DATA.out.vcf, ch_popmap_qc )
+        ch_hap_json  = HAPLOTYPE_CHECKS.out.json.first()
+        ch_haplotype = HAPLOTYPE_CHECKS.out.json.mix(HAPLOTYPE_CHECKS.out.tsv, HAPLOTYPE_CHECKS.out.png).flatten().collect()
+        ch_versions  = ch_versions.mix(HAPLOTYPE_CHECKS.out.versions)
+    }
+
+    //
+    // 2c. DIYABC Random Forest: in which order were the regions colonised? (--demography diyabc)
+    //
+    ch_diyabc = channel.value([])
+    if (use_diyabc) {
+        DIYABC_INFERENCE ( PREPARE_DATA.out.vcf, ch_popmap_model, refining ? ch_popmap_qc : channel.value([]), ch_years, ch_hap_json )
+        ch_diyabc   = DIYABC_INFERENCE.out.files.collect()
+        ch_versions = ch_versions.mix(DIYABC_INFERENCE.out.versions)
     }
 
     //
@@ -351,7 +381,9 @@ workflow DEMORIGIN {
         channel.value(file("${projectDir}/assets/natural_earth", checkIfExists: true)),
         ch_refine_table,
         ch_temporal,
-        ch_trees.collect().ifEmpty([])
+        ch_trees.collect().ifEmpty([]),
+        ch_haplotype,
+        ch_diyabc
     )
     ch_versions = ch_versions.mix(REPORT.out.versions)
     // every versions.yml in one layout before it is read: "PROCESS": at column 0, one tool per line under it,
@@ -650,6 +682,15 @@ def checkRefinement(Map refine, List sample_pop, popsel, label) {
                            "which works them out itself)."
     }
     return true
+}
+
+// DIYABC's population names must exist in the populations the models use (a scenarios file is checked when it is read)
+def checkDiyabcPopulations(List names) {
+    if (params.diyabc_scenarios) return
+    def asked = [ params.diyabc_source.toString() ] + params.diyabc_regions.toString().split(',').collect { it.trim() }.findAll { it }
+    def gone = asked.findAll { !(it in names) }
+    if (gone) error "--diyabc_source / --diyabc_regions name population(s) this run does not have: ${gone.join(', ')}. " +
+                    "It has ${names.unique(false).findAll { it != params.outgroup_pop }.join(', ')}."
 }
 
 // the populations of the models under a refinement ('' = left out)

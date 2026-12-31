@@ -172,6 +172,19 @@ def test_setup_writes_a_runnable_folder(tmp):
     assert p.returncode == 1 and "unknown population(s) P9" in p.stdout + p.stderr
 
 
+def test_setup_asks_for_the_demographic_method(tmp):
+    base = {"route": "vcf", "vcf": os.path.join(DATA, "raw.vcf.gz"), "make_tables": "n", "popmap": os.path.join(DATA, "popmap_raw.txt"),
+            "pop_coords": os.path.join(DATA, "coords.csv"), "outgroup_pop": "OUT", "profile": "docker", "executor": "slurm"}
+    for i, (extra, code, msg) in enumerate((({"demography": "diyabc", "diyabc_source": "P0", "diyabc_regions": "P1, P2,P3"}, 0, ""),
+                                            ({"demography": "diyabc", "diyabc_source": "P0", "diyabc_regions": "P1,P7"}, 1, "P7"),
+                                            ({"demography": "diyabc"}, 1, "diyabc_source"))):
+        (tmp / "a.json").write_text(json.dumps({**base, **extra}))
+        p = run("demorigin_setup.py", "--run-dir", tmp / f"run{i}", "--answers", tmp / "a.json", "-y", check=False)
+        assert p.returncode == code and msg in p.stdout + p.stderr, p.stdout + p.stderr
+    P = params_yaml(tmp / "run0" / "params.yaml")
+    assert P["demography"] == "diyabc" and P["diyabc_source"] == "P0" and P["diyabc_regions"] == "P1, P2,P3" and "pop_sets" not in P
+
+
 def test_setup_interactive_prompts(monkeypatch):
     import demorigin_setup as ds
     ask = ds.Asker({}, assume_yes=False)
@@ -246,7 +259,7 @@ def test_definition_files_mirror_the_dockerfiles():
     import re
     cdir = os.path.join(ROOT, "containers")
     for name, df in (("python", "Dockerfile"), ("gadma", "Dockerfile.gadma"), ("tools", "Dockerfile.tools"),
-                     ("calling", "Dockerfile.calling")):
+                     ("calling", "Dockerfile.calling"), ("diyabc", "Dockerfile.diyabc")):
         d = open(os.path.join(cdir, df)).read()
         s = open(os.path.join(cdir, f"demorigin-{name}.def")).read()
         base = re.search(r"^FROM (\S+)", d, re.M).group(1)

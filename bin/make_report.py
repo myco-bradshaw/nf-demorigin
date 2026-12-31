@@ -5,6 +5,7 @@ diversity-cline origin estimates into figures and a self-contained HTML report.
 
 Outputs (in --outdir):
   tree_check.tsv                 which tree each set's spectrum supports before any fit (tree_check.py)
+  haplotype_*.tsv, diyabc_*.tsv  tables of the haplotype checks and of DIYABC Random Forest, when they ran
   topology_ranking.tsv           every GADMA run, ranked within each population set
   origin_estimates.tsv           origin point from each line of evidence
   figures/*.png|pdf              static figures
@@ -18,6 +19,7 @@ import html
 import json
 import math
 import os
+import shutil
 import sys
 
 import numpy as np
@@ -146,6 +148,93 @@ def load_tree_checks(tree_dir):
     for f in sorted(glob.glob(os.path.join(tree_dir, "**", "*.tree_check.tsv"), recursive=True)):
         rows += read_tsv(f)
     return rows, sums
+
+
+def table(title, rows, cols, limit=25):
+    """An HTML table card of rows (dicts) with the given columns, numbers to four significant figures."""
+    if not rows:
+        return ""
+    def fmt(v):
+        if v is None:
+            return ""
+        try:
+            return f"{float(v):.4g}"
+        except (TypeError, ValueError):
+            return str(v)
+    body = "".join("<tr>" + "".join(f"<td>{html.escape(fmt(r.get(c, '')))}</td>" for c in cols) + "</tr>"
+                   for r in rows[:limit])
+    more = f"<p class=\"sub\">Showing {min(limit, len(rows))} of {len(rows)} rows; all rows are in the Excel workbook.</p>" if len(rows) > limit else ""
+    return (f"<h3>{html.escape(title)}</h3><div class=\"card scroll\"><table><thead><tr>"
+            + "".join(f"<th>{c}</th>" for c in cols) + f"</tr></thead><tbody>{body}</tbody></table></div>{more}")
+
+
+def load_findings(folder, name, outdir):
+    """A step that words its own findings (haplotype_checks.py, diyabc_summary.py): its JSON, its tables by name
+    (also copied to outdir, where the workbook reads them) and its figure. Empty without a folder."""
+    res = {"findings": [], "tables": {}, "figure": None}
+    if not folder:
+        return res
+    js = glob.glob(os.path.join(folder, "**", name), recursive=True)
+    res.update((load_json(js[0]) if js else None) or {})
+    for f in sorted(glob.glob(os.path.join(folder, "**", "*.tsv"), recursive=True)):
+        rows = read_tsv(f)
+        res["tables"][os.path.basename(f)[:-4]] = rows
+        write_tsv(os.path.join(outdir, os.path.basename(f)), rows)
+    png = glob.glob(os.path.join(folder, "**", name.replace(".json", ".png")), recursive=True)
+    if png:
+        os.makedirs(os.path.join(outdir, "figures"), exist_ok=True)
+        res["figure"] = shutil.copy(png[0], os.path.join(outdir, "figures", os.path.basename(png[0])))
+    return res
+
+
+def figure_html(path, caption):
+    return (f'<figure><img src="{b64(path)}" alt="{html.escape(caption)}"><figcaption>{html.escape(caption)}</figcaption></figure>'
+            if path else "")
+
+
+def diyabc_html(d):
+    if not d["tables"]:
+        return ""
+    n = d.get("simulations")
+    out = ("<h2>Order of colonisation (DIYABC Random Forest)</h2><p class=\"sub\">"
+           + (f"{n:,} data sets were simulated per run under {d.get('histories')} histories, equally many for each claim, and a random "
+              f"forest of {d.get('trees')} trees voted on which of them the data resemble. " if n else "")
+           + "<i>probability</i>: that the winner is right. <i>recognised_pct</i>: how often simulations of a claim are recognised as such. "
+             "<i>as_low_if_true_pct</i>: share of a claim's own simulations that got as few votes as the data gives it; near 0 rules the "
+             "claim out.</p>")
+    out += figure_html(d["figure"], "Top: votes per claim in each run. Bottom: the simulated data sets (one dot each) and the real data (star) on "
+                                    "the two main axes of the summary statistics; the star should lie among the dots.")
+    for name, title in (("diyabc_groups", "Votes per claim"), ("diyabc_histories", "Votes per history"),
+                        ("diyabc_runs", "The runs, and whether their simulations can reproduce the data")):
+        rows = d["tables"].get(name) or []
+        if rows:
+            out += table(title, rows, list(rows[0]), 60)
+    return out
+
+
+def haplotype_html(d):
+    if not d["tables"]:
+        return ""
+    out = ("<h2>Haplotype checks: crashes and founding events</h2><p class=\"sub\">Few founders leave descendants with long identical "
+           "stretches of genome, within a specimen and between specimens; recombination and mutation shorten them every generation. No "
+           "demographic model is used, so this checks the models. <i>age_vs</i> comparisons assume the same recombination and mutation rate "
+           "everywhere.</p>")
+    out += figure_html(d["figure"], "Left: share of each specimen's genome in long identical stretches. Middle: share of the genome that pairs of "
+                                    "specimens have in common in long stretches. Right: how fast linkage between SNPs fades with distance.")
+    pops = [{"population": p, "specimens": v.get("specimens"), "het_vs_baseline_pct": v.get("het_vs_baseline_pct"),
+             "pct_gt20kb": v.get("pct_gt20kb"), "pct_gt100kb": v.get("pct_gt100kb"), "crash": "yes" if v.get("crash") else "no",
+             "age_vs_" + str(d.get("reference")): v.get("age_vs_reference"), "generations": v.get("generations"),
+             "generations_max": v.get("generations_max")} for p, v in (d.get("populations") or {}).items()]
+    pops = [{k: (f"{x:.3g}" if isinstance(x, float) else x) for k, x in r.items()} for r in pops]
+    if pops:
+        out += table("Per population (medians of unflagged diploid specimens; generations need --recombination_rate)", pops,
+                     [k for k in pops[0] if any(r[k] not in (None, "") for r in pops)], 40)
+    for name, title in (("haplotype_population_pairs", "Sharing between populations (% of the genome in shared stretches; median of pairs)"),
+                        ("haplotype_specimens", "Per specimen")):
+        rows = d["tables"].get(name) or []
+        if rows:
+            out += table(title, rows, list(rows[0]), 90)
+    return out
 
 
 def tree_check_notes(checks, summaries, best, status):
@@ -1364,7 +1453,7 @@ def choose_dating_rate(a):
     kw = {"mu_range": parse_range(a.mutation_rate_range), "g": a.generation_time,
           "g_range": parse_range(a.generation_time_range), "rate_y": None, "cap_y": None}
     notes, rows = [], []
-    if a.mutation_rate and getattr(a, "mutation_rate_source", "given") == "default":
+    if a.mutation_rate and getattr(a, "mutation_rate_source", "given") == "default" and getattr(a, "summaries", True):
         rng_ = f" (range {a.mutation_rate_range})" if a.mutation_rate_range else ""
         src = (": the Schizophyllum commune parent-offspring estimate (Baranova et al. 2015), the only direct "
                "per-generation estimate for a mushroom-forming fungus" if abs(a.mutation_rate - 2e-8) < 1e-12
@@ -2147,6 +2236,13 @@ def build_html(ctx, outdir):
         "<tr>" + "".join(f"<td>{esc(str(v))}</td>" for v in r.values()) + "</tr>" for r in ctx["origin_rows"])
     verdict = verdict_html(ctx["verdict"])
     mapdata = json.dumps(ctx["mapdata"])
+    gadma_html = "" if not ctx["rank_rows"] else (
+        '<h2>GADMA fits ranked (topology × model)</h2><div class="card scroll"><table><thead><tr>'
+        + "".join(f"<th>{h}</th>" for h in ("set", "rank", "topology", "model", "first label (ancestral lineage)", "criterion", "Δ",
+                                            "logL (GADMA)", "converged", "repeats at best", "status"))
+        + f"</tr></thead><tbody>{rank_rows}</tbody></table></div>")
+    used = " + ".join((["GADMA topology comparison"] if ctx["rank_rows"] else [])
+                      + (["DIYABC Random Forest"] if ctx.get("diyabc_html") else []) + ["ψ/TDOA", "diversity cline"])
     page = f"""<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Demographic Origin Report</title>
@@ -2169,7 +2265,7 @@ figcaption{{color:var(--muted);font-size:.85rem}} code{{font-size:.85em}}
 .legend{{background:#fff;color:#1f2933;padding:6px 9px;border-radius:6px;font-size:12px;line-height:1.5}}
 </style></head><body><main>
 <h1>Demographic origin &amp; spread</h1>
-<div class="sub">demorigin v{VERSION} · GADMA topology comparison + ψ/TDOA + diversity cline{(' · ' + esc(ctx.get('run_label', ''))) if ctx.get('run_label') else ''}</div>
+<div class="sub">demorigin v{VERSION} · {used}{(' · ' + esc(ctx.get('run_label', ''))) if ctx.get('run_label') else ''}</div>
 <h2>Summary</h2>{verdict}
 {ctx.get("qc_html", "")}
 <h2>Interactive map</h2>
@@ -2178,9 +2274,10 @@ figcaption{{color:var(--muted);font-size:.85rem}} code{{font-size:.85em}}
 Arrows: splits of the best GADMA topology per population set (ancestral demes placed at the origin estimate or the centroid of their descendants — a visual aid, not an inferred location).</p>
 <h2>Origin estimates</h2><div class="card scroll"><table><thead><tr>{''.join(f'<th>{esc(k)}</th>' for k in (ctx['origin_rows'][0].keys() if ctx['origin_rows'] else []))}</tr></thead><tbody>{orig_rows}</tbody></table></div>
 {ctx.get("div_html", "")}
+{ctx.get("haplotype_html", "")}
+{ctx.get("diyabc_html", "")}
 {ctx.get("tree_html", "")}
-<h2>GADMA fits ranked (topology × model)</h2>
-<div class="card scroll"><table><thead><tr><th>set</th><th>rank</th><th>topology</th><th>model</th><th>first label (ancestral lineage)</th><th>criterion</th><th>Δ</th><th>logL (GADMA)</th><th>converged</th><th>repeats at best</th><th>status</th></tr></thead><tbody>{rank_rows}</tbody></table></div>
+{gadma_html}
 {ctx.get("ci_html", "")}
 {ctx.get("struct_html", "")}
 {ctx.get("sens_html", "")}
@@ -2188,6 +2285,7 @@ Arrows: splits of the best GADMA topology per population set (ancestral demes pl
 <h2>Caveats</h2><div class="card"><ul>
 <li>GADMA infers a population tree, sizes, times and migration rates; it does not place ancestors in space. Geographic origin comes from ψ/TDOA and the diversity cline, and the GADMA topology is used as an independent consistency check.</li>
 <li>SFS methods assume randomly mating populations. Strong clonality or selfing (common in fungi) inflates linkage and distorts the SFS — identical genotypes are collapsed by clone correction, and the r̄d test flags populations where the remaining genotypes still show clonal/inbred structure.</li>
+{'<li>DIYABC compares only the histories it was given and assumes no migration after each founding; an unsampled region, or migration that went on for long, can make the wrong order look best. Its times and sizes are relative.</li>' if ctx.get("diyabc_html") else ''}
 <li>ψ requires correctly polarised alleles; a reference genome from an ingroup isolate (<code>--ancestral ref</code>) biases ψ toward that isolate's population.</li>
 <li>TDOA assumes a single expansion from a point; admixture between expansions, long-distance dispersal or human-mediated movement violate this.</li>
 </ul></div>
@@ -2225,6 +2323,8 @@ def main():
     ap.add_argument("--ci-dir", default=None, help="GADMA_CI *.ci.json files")
     ap.add_argument("--lineage-dir", default=None, help="LINEAGE_DATING summaries (*.summary.json) and CIs (*.ci.json)")
     ap.add_argument("--tree-dir", default=None, help="TREE_CHECK outputs (*.tree_check.json, *.tree_check.tsv)")
+    ap.add_argument("--haplotype-dir", default=None, help="HAPLOTYPE_CHECKS outputs (haplotype_checks.json, haplotype_*.tsv)")
+    ap.add_argument("--diyabc-dir", default=None, help="DIYABC_SUMMARY outputs (diyabc_summary.json, diyabc_*.tsv)")
     ap.add_argument("--popmap", default=None, help="(QC-cleaned) popmap, for labelling ADMIXTURE plots")
     ap.add_argument("--run-label", default="", help="free text shown under the report title")
     ap.add_argument("--coords", required=True)
@@ -2291,6 +2391,8 @@ def main():
     best_ok = {sid: run for sid, run in best.items() if not status.get(sid)}
     tree_rows, tree_checks = load_tree_checks(a.tree_dir)
     write_tsv(os.path.join(a.outdir, "tree_check.tsv"), tree_rows)
+    haplotype = load_findings(a.haplotype_dir, "haplotype_checks.json", a.outdir)
+    diyabc = load_findings(a.diyabc_dir, "diyabc_summary.json", a.outdir)
     mtests = model_tests(rank_rows, summaries, status, cis)
     write_tsv(os.path.join(a.outdir, "model_tests.tsv"), mtests)
     psi_sum = load_json(a.psi_prefix + "_summary.json") if a.psi_prefix else None
@@ -2504,6 +2606,8 @@ def main():
         for r_ in div_rows:
             v = pb.get(r_["population"])
             r_["pi_per_callable_bp"] = f"{v:.4g}" if v is not None else ""
+    for k_, n_ in diyabc["findings"] + haplotype["findings"]:
+        verdict.append(n_, kind=k_)
     for n_, k_ in tree_check_notes(tree_checks, summaries, best, status):
         verdict.append(n_, kind=k_)
     for sid, run in best.items():
@@ -2841,21 +2945,6 @@ def main():
                        for r in div_rows)
         div_html = ("<h2>Diversity and bottleneck statistics</h2><div class=\"card scroll\"><table><thead><tr>"
                     + "".join(f"<th>{h}</th>" for _, h in dcols) + f"</tr></thead><tbody>{body}</tbody></table></div>")
-    def table(title, rows, cols, limit=25):
-        if not rows:
-            return ""
-        def fmt(v):
-            if v is None:
-                return ""
-            try:
-                return f"{float(v):.4g}"
-            except (TypeError, ValueError):
-                return str(v)
-        body = "".join("<tr>" + "".join(f"<td>{html.escape(fmt(r.get(c, '')))}</td>" for c in cols) + "</tr>"
-                       for r in rows[:limit])
-        more = f"<p class=\"sub\">Showing {min(limit, len(rows))} of {len(rows)} rows; all rows are in the Excel workbook.</p>" if len(rows) > limit else ""
-        return (f"<h3>{html.escape(title)}</h3><div class=\"card scroll\"><table><thead><tr>"
-                + "".join(f"<th>{c}</th>" for c in cols) + f"</tr></thead><tbody>{body}</tbody></table></div>{more}")
     struct_html = ""
     if f3a or f4 or tmx:
         struct_html = "<h2>Population structure and admixture</h2>"
@@ -2966,7 +3055,7 @@ def main():
         tree_html += table("Tree check per population set", tree_rows,
                            ["set_id", "pair", "splits_first_if_closest", "difference", "fst", "shared_derived",
                             "support_difference", "support_shared", "closest", "status"], 90)
-    build_html({"figs": figs, "rank_rows": rank_rows, "origin_rows": origin_rows, "verdict": verdict,
+    build_html({"diyabc_html": diyabc_html(diyabc), "haplotype_html": haplotype_html(haplotype), "figs": figs, "rank_rows": rank_rows, "origin_rows": origin_rows, "verdict": verdict,
                 "struct_html": struct_html, "ci_html": ci_html, "sens_html": sens_html, "tree_html": tree_html,
                 "run_label": a.run_label, "div_html": div_html,
                 "qc_html": pc_html + qc_html(qc),

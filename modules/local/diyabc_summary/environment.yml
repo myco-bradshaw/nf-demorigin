@@ -1,0 +1,20 @@
+# Shared environment for the python analysis/report modules (GADMA has its own: modules/local/gadma).
+# moments is pinned to the version inside the GADMA environment so recomputed likelihoods
+# and confidence intervals use the same engine as the fit.
+channels:
+  - conda-forge
+  - bioconda
+dependencies:
+  - conda-forge::procps-ng=4.0.4   # ps, for Nextflow task metrics inside the container
+  - python=3.11
+  - numpy=1.26.4
+  - scipy=1.11.4
+  - pandas=2.1.4
+  - matplotlib=3.8.4
+  - openpyxl=3.1.2
+  - cartopy=0.22.0
+  - pip
+  - pip:
+      - moments-popgen==1.3.1
+      - demes==0.2.3
+      - demesdraw==0.4.1

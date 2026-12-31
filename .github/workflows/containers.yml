@@ -54,7 +54,7 @@ jobs:
           set -euo pipefail
           wave="$RUNNER_TEMP/wave"
           names=$(python .github/scripts/containers_config.py stale)
-          [ "$REBUILD_ALL" = "true" ] && names="python gadma tools calling"
+          [ "$REBUILD_ALL" = "true" ] && names="python gadma tools calling diyabc"
           [ -n "$names" ] || { echo "all images are up to date"; exit 0; }
           failed=""
           for name in $names; do

@@ -16,6 +16,7 @@ How to prepare the inputs, run the pipeline and choose its options. What each ou
 - [Designs with long-distance (e.g. human-mediated) dispersal](#designs-with-long-distance-eg-human-mediated-dispersal)
 - [Running with containers](#running-with-containers)
 - [Pilot run (do this before the full runs)](#pilot-run-do-this-before-the-full-runs)
+- [Choosing the demographic method](#choosing-the-demographic-method)
 - [Choosing the tree (`--topologies`)](#choosing-the-tree---topologies)
 - [Speeding up GADMA and checking a running fit](#speeding-up-gadma-and-checking-a-running-fit)
 - [Long runs: checkpoints, retries and the cluster](#long-runs-checkpoints-retries-and-the-cluster)
@@ -180,6 +181,9 @@ PopA,42.36,-71.06
 | `--save_gvcf`, `--save_alignments` | true, false | Publish per-sample GVCFs / duplicate-marked BAMs |
 | `--reference`, `--outgroup_genomes` | – | Reference for `--input`; outgroup assemblies/reads/BAMs → INFO/AA (see above) |
 | `--n_bootstrap`, `--bootstrap_block_bp` | 100, 500 kb | Block bootstrap for CLAIC + CIs |
+| `--demography` | gadma | Demographic method(s): `gadma`, `diyabc`, `gadma,diyabc` or `none` (see [Choosing the demographic method](#choosing-the-demographic-method)) |
+| `--diyabc_source`, `--diyabc_regions` | – | For `diyabc`: the source population, and the two or three regions whose order of colonisation is asked |
+| `--recombination_rate` | – | cM per Mb: gives the crashes found by the haplotype checks an age in generations (`--skip_haplotype_checks` to omit them) |
 | `--admixture_kmax`, `--treemix_max_m` | 6, 3 | Structure analyses (`--skip_structure` to omit) |
 | `--introductions_bootstrap`, `--skip_introductions` | 100, false | Sample tree and per-sample sources: separate lineages (introductions) per region |
 | `--lineage_dating`, `--lineage_min_samples`, `--lineage_structure` | true, 3, `1,2` | Date each lineage of a region holding several: two-population GADMA fit against its source, plus the oldest-specimen bound |
@@ -436,10 +440,10 @@ The TDOA location search assumes gradual spread over land. When some populations
 
 Every step runs in a prebuilt, pinned image: `-profile singularity` (or `apptainer`, or `docker`) pulls each one the first time it is needed. There is nothing to build.
 
-- **The pipeline's own steps** use four images, one per conda environment in `containers/`: python (analysis and report), gadma (GADMA, moments, dadi, msprime; numpy < 2), tools (PLINK, ADMIXTURE, TreeMix, minimap2) and calling (GATK4, bwa-mem2, samtools; `--input` only). They are Seqera community containers, built from those files by Seqera's Wave service. `assets/containers.json` lists them, and `conf/containers_<engine>.config` hands them to the steps.
+- **The pipeline's own steps** use five images, one per conda environment in `containers/`: python (analysis and report), gadma (GADMA, moments, dadi, msprime; numpy < 2), diyabc (abcranger and compilers, only with `--demography diyabc`), tools (PLINK, ADMIXTURE, TreeMix, minimap2) and calling (GATK4, bwa-mem2, samtools; `--input` only). They are Seqera community containers, built from those files by Seqera's Wave service. `assets/containers.json` lists them, and `conf/containers_<engine>.config` hands them to the steps.
 - **Steps from nf-core/modules** (fastp, samtools stats, bcftools stats, ADMIXTURE, MultiQC) and the bcftools filters use their own BioContainers or Seqera images.
 - **Singularity / Apptainer** pull the images as `oras://` addresses. Point `NXF_SINGULARITY_CACHEDIR` (or `NXF_APPTAINER_CACHEDIR`) at one folder so every run shares the downloads; the setup script does. Compute nodes without internet: run once on a node that has it, or pull into the cache folder first.
-- **Your own image** for an environment: `--python_container`, `--gadma_container`, `--tools_container` or `--calling_container` (a `.sif` path or another registry). To build them yourself without Docker, `bash containers/build_singularity.sh <folder> [python gadma tools calling]` still works.
+- **Your own image** for an environment: `--python_container`, `--gadma_container`, `--tools_container`, `--calling_container` or `--diyabc_container` (a `.sif` path or another registry). To build them yourself without Docker, `bash containers/build_singularity.sh <folder> [python gadma tools calling]` still works.
 - **`-profile conda`** uses the per-module environments. The GADMA environment compiles dadi from source (PyPI has no Linux wheel); it brings its own compiler.
 - **When an environment changes**, the *containers* workflow (GitHub Actions) runs on the push, asks Wave for the new images and commits their addresses to the branch. Environments with pip packages (python, gadma) need a Seqera Platform access token, as the repository secret `TOWER_ACCESS_TOKEN`; the others build without one. CI reports environments whose image is out of date.
 - **CPU counts inside containers.** GADMA, its CIs, the CI refits and `MUSEUM_BIAS` read their CPU count from `DEMORIGIN_CPUS`, which is set outside the container. `nextflow.config` passes it into Docker, Singularity and Apptainer (`envWhitelist`). Check a refit log for `bootstrap refits: 20 spectra on N CPUs`.
@@ -460,6 +464,78 @@ nextflow run demorigin -profile docker -params-file params_A_asia_direction.yaml
 - a **stopping-rule suggestion**: the longest pause (in GA generations) after which any repeat still found a ≥ 1 logL improvement. Setting `--gadma_stuck_generations` to about 1.25× that pause stops stalled stages sooner without cutting off an improvement. If repeats still improved after pauses close to the rule the pilot ran with (default 200), or were still improving at the end, the report says to keep it or raise it.
 
 Look at `tables/demorigin_results.xlsx → Pilot_summary`.
+
+## Choosing the demographic method
+
+`--demography` says which method(s) model the history. The haplotype checks, ψ/TDOA, the diversity cline and the structure analyses run whatever you choose.
+
+| `--demography` | Question it answers | Time | What it can't do |
+|---|---|---|---|
+| `gadma` (default) | Tree, population sizes, split times and migration, fitted to the frequency spectrum | Days for three populations | Order recent, small foundings: several trees often fit almost equally well |
+| `diyabc` | In which order were these regions colonised? | An hour or two on 8 CPUs | Dates, and migration that goes on for long |
+| `gadma,diyabc` | Both, side by side in one report | The sum | |
+| `none` | Only the analyses that need no model | Minutes to hours | |
+
+### DIYABC Random Forest
+
+Name the population the others were colonised from, and the two or three regions whose order you want to know:
+
+```bash
+nextflow run myco-bradshaw/nf-demorigin ... --demography diyabc \
+    --diyabc_source Asia --diyabc_regions 'SouthAmerica,Mexico,Antilles' \
+    --diyabc_second_arrival Antilles        # optional: the Antilles may have been colonised twice
+```
+
+The pipeline then writes one history for every order of colonisation, simulates thousands of data sets under each, and lets a random forest decide which ones your data resemble. The same is repeated without old specimens, without the SNP types that DNA damage creates and without specimens flagged as mixed, wherever that applies (`--diyabc_sensitivity false` runs the full data only).
+
+**How to read it.** The report's *Order of colonisation* section starts from a claim ("SouthAmerica first") and calls it
+
+- **well supported:** it wins every run, every run's simulations can reproduce your data, and it has at least 80% of the votes and a probability of 0.95 in the main run (70% and 0.80 in the others);
+- **favoured:** it wins every run that fits, with at least 70% of the votes and a probability of 0.80 in the main run;
+- **not settled:** anything less.
+
+Separately, a claim is **ruled out** when fewer than 1% of the data sets simulated that way got as few votes as your data gives it. That is often the firmer result: the first region may stay open while one candidate is excluded.
+
+- **Judge the claim, not the exact route.** Which region came first is easier to tell than the full order, so the two are reported separately.
+- **"Does not fit" ends the matter for that run.** If no history can reproduce the data, the votes mean nothing: write histories that differ more.
+- **It only compares what you gave it.** A region nobody sampled, or steady migration between regions, can make the wrong order look best. When the haplotype checks, ψ and DIYABC disagree, suspect one of these first.
+- **No dates.** Sizes and times in the simulations are relative to each other.
+- **With `--refine_populations`,** DIYABC uses the refined populations. If one you name was left out of them, it uses the original regions and says so.
+
+**Your own histories.** Every run writes the histories it compared to `diyabc/scenarios.txt`. Edit a copy and give it back with `--diyabc_scenarios my_histories.txt` (instead of `--diyabc_source` and `--diyabc_regions`):
+
+```
+[populations]
+Asia Brazil Mexico
+[scenario Brazil first | Asia > Brazil > Mexico]
+N1 N2 N3
+0 sample 1
+0 sample 2
+0 sample 3
+t1-db varNe 3 NF3
+t1 merge 2 3
+t0-db varNe 2 NF2
+t0 merge 1 2
+[priors]
+N1 N LU[50000,200000,0,0]
+...
+[conditions]
+t1<t0
+```
+
+Lines go back in time in DIYABC's own language: `t1 merge 2 3` means population 3 came from population 2, and `varNe 3 NF3` gives it few founders just after. The word before `|` is the claim the votes are counted for; every claim gets the same number of simulations.
+
+**Software.** DIYABC's simulator has no conda package, so the pipeline compiles it once from its source at a fixed commit. Nextflow downloads the source on the machine it runs on; compute nodes need no internet. `--diyabc_simulator /path/to/general` uses a copy you compiled yourself.
+
+### Haplotype checks
+
+These run by default (`--skip_haplotype_checks` to omit) and take minutes. They look for long stretches of genome that are identical within a specimen or shared between two specimens, which few founders leave behind, and answer three questions without any model:
+
+- **Which populations went through a recent crash,** and was it older or younger than the others'?
+- **Did several regions go through one crash and then spread, or did each have its own?**
+- **Which specimens look wrong?** Far too many heterozygous sites points to two individuals mixed in one DNA extract; very long stretches to an inbred or cultivated strain.
+
+Ages are given relative to each other. `--recombination_rate` (cM per Mb) turns them into generations. Leave it out unless you have a measured rate for your species or a close relative: a tenth of the recombination makes the same stretches about ten times older.
 
 ## Choosing the tree (`--topologies`)
 

@@ -41,6 +41,9 @@
                 "GENOTYPE_QC": {
                     "genotype_qc": "stub"
                 },
+                "HAPLOTYPE_CHECKS": {
+                    "haplotype_checks": "stub"
+                },
                 "INTRODUCTIONS": {
                     "introductions": "stub"
                 },
@@ -128,6 +131,13 @@
                 "genotype_qc/genotype_qc_summary.json",
                 "genotype_qc/mixture_qc_samples.tsv",
                 "genotype_qc/mixture_qc_summary.json",
+                "haplotype_checks",
+                "haplotype_checks/haplotype_checks.json",
+                "haplotype_checks/haplotype_checks.png",
+                "haplotype_checks/haplotype_linkage.tsv",
+                "haplotype_checks/haplotype_population_pairs.tsv",
+                "haplotype_checks/haplotype_specimen_pairs.tsv",
+                "haplotype_checks/haplotype_specimens.tsv",
                 "multiqc",
                 "origin",
                 "origin/diversity_by_pop.tsv",
@@ -199,6 +209,6 @@
             "nf-test": "0.9.3",
             "nextflow": "25.10.4"
         },
-        "timestamp": "2026-12-29T20:00:48.898348859"
+        "timestamp": "2026-12-31T14:23:41.616151327"
     }
 }

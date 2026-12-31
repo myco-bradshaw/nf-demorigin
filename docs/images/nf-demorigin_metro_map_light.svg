@@ -1,7 +1,7 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1900 1676" width="1900" height="1676" font-family="Helvetica, Arial, 'Liberation Sans', sans-serif" role="img" aria-labelledby="t d"><title id="t">nf-demorigin metro map</title><desc id="d">Inputs, steps, programs and outputs of the nf-demorigin Nextflow pipeline: read mapping and variant calling, VCF quality control, four lines of analysis (structure, origin, demography, dated specimens) and reporting.</desc><rect width="1900" height="1676" fill="#ffffff"/><rect x="30" y="80" width="1550" height="470" rx="22" fill="#f1f3f5" stroke="#dde1e6" stroke-width="2"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1900 1816" width="1900" height="1816" font-family="Helvetica, Arial, 'Liberation Sans', sans-serif" role="img" aria-labelledby="t d"><title id="t">nf-demorigin metro map</title><desc id="d">Inputs, steps, programs and outputs of the nf-demorigin Nextflow pipeline: read mapping and variant calling, VCF quality control, several lines of analysis (structure, origin, haplotypes, demography, dated specimens) and reporting.</desc><rect width="1900" height="1816" fill="#ffffff"/><rect x="30" y="80" width="1550" height="470" rx="22" fill="#f1f3f5" stroke="#dde1e6" stroke-width="2"/>
 <rect x="30" y="606" width="1840" height="300" rx="22" fill="#f1f3f5" stroke="#dde1e6" stroke-width="2"/>
-<rect x="30" y="966" width="1370" height="680" rx="22" fill="#f1f3f5" stroke="#dde1e6" stroke-width="2"/>
-<rect x="1420" y="966" width="450" height="680" rx="22" fill="#f1f3f5" stroke="#dde1e6" stroke-width="2"/>
+<rect x="30" y="966" width="1370" height="820" rx="22" fill="#f1f3f5" stroke="#dde1e6" stroke-width="2"/>
+<rect x="1420" y="966" width="450" height="820" rx="22" fill="#f1f3f5" stroke="#dde1e6" stroke-width="2"/>
 <rect x="1600" y="80" width="270" height="470" rx="22" fill="#f1f3f5" stroke="#dde1e6" stroke-width="2"/>
 <path d="M90,170 L309.0,170.0 Q335,170 349.2,191.8 L400,270" fill="none" stroke="#8a929b" stroke-width="5" stroke-linecap="round"/>
 <path d="M90,270 L109.0,270.0 Q128,270 138.0,286.1 L176.3,347.9 Q190,370 216.0,370.0 L252.0,370.0 Q278,370 293.5,349.1 L329.5,300.9 Q345,280 371.0,280.0 L934.0,280.0 Q960,280 976.6,300.0 L1018.4,350.0 Q1035,370 1061.0,370.0 L1084.0,370.0 Q1110,370 1126.0,349.5 L1167.7,295.8 Q1180,280 1200.0,280.0 L1220,280" fill="none" stroke="#c77800" stroke-width="9" stroke-linecap="round"/>
@@ -21,6 +21,7 @@
 <path d="M1750,705 L1808.0,705.0 Q1838,705 1838.0,735.0 L1838.0,906.0 Q1838,936 1808.0,936.0 L102.0,936.0 Q72,936 72.0,966.0 L72.0,1224.0 Q72,1254 102.0,1254.0 L1360.0,1254.0 Q1390,1254 1408.7,1277.4 L1411.3,1280.6 Q1430,1304 1460.0,1304.0 L1500,1304" fill="none" stroke="#0c97a8" stroke-width="9" stroke-linecap="round"/>
 <path d="M1750,715 L1798.0,715.0 Q1828,715 1828.0,745.0 L1828.0,896.0 Q1828,926 1798.0,926.0 L92.0,926.0 Q62,926 62.0,956.0 L62.0,1234.0 Q62,1264 92.0,1264.0 L290.0,1264.0 Q320,1264 332.9,1291.1 L387.1,1404.9 Q400,1432 430.0,1432.0 L1320.0,1432.0 Q1350,1432 1366.8,1407.2 L1413.2,1338.8 Q1430,1314 1460.0,1314.0 L1500,1314" fill="none" stroke="#d6336c" stroke-width="9" stroke-linecap="round"/>
 <path d="M1750,725 L1788.0,725.0 Q1818,725 1818.0,755.0 L1818.0,886.0 Q1818,916 1788.0,916.0 L82.0,916.0 Q52,916 52.0,946.0 L52.0,1550.0 Q52,1580 82.0,1580.0 L1020.0,1580.0 Q1050,1580 1066.4,1554.9 L1123.6,1467.1 Q1140,1442 1170.0,1442.0 L1328.0,1442.0 Q1358,1442 1375.1,1417.4 L1422.9,1348.6 Q1440,1324 1470.0,1324.0 L1500,1324" fill="none" stroke="#9a6b3f" stroke-width="9" stroke-linecap="round"/>
+<path d="M62,1264 L62.0,1696.0 Q62,1726 92.0,1726.0 L1354.0,1726.0 Q1384,1726 1384.0,1696.0 L1384.0,1450.0 Q1384,1420 1402.6,1396.5 L1437.1,1352.8 Q1452,1334 1476.0,1334.0 L1500,1334" fill="none" stroke="#d6336c" stroke-width="9" stroke-linecap="butt" stroke-dasharray="14 8"/>
 <path d="M245,1090 V1068" stroke="#8a929b" stroke-width="2.5"/>
 <path d="M405,1090 V1068" stroke="#8a929b" stroke-width="2.5"/>
 <path d="M550,1090 V1068" stroke="#8a929b" stroke-width="2.5"/>
@@ -31,6 +32,7 @@
 <path d="M540,1310 L566.0,1310.0 Q592,1310 605.2,1287.6 L625,1254" fill="none" stroke="#8a929b" stroke-width="5" stroke-linecap="round"/>
 <path d="M750,1242 V1220" stroke="#8a929b" stroke-width="2.5"/>
 <path d="M990,1242 V1220" stroke="#8a929b" stroke-width="2.5"/>
+<path d="M1200,1242 V1220" stroke="#8a929b" stroke-width="2.5"/>
 <path d="M430,1420 V1398" stroke="#8a929b" stroke-width="2.5"/>
 <path d="M546,1420 V1398" stroke="#8a929b" stroke-width="2.5"/>
 <path d="M754,1420 V1398" stroke="#8a929b" stroke-width="2.5"/>
@@ -40,6 +42,8 @@
 <path d="M245,1480 L274.0,1480.0 Q300,1480 316.2,1500.3 L380,1580" fill="none" stroke="#8a929b" stroke-width="5" stroke-linecap="round"/>
 <path d="M585,1568 V1546" stroke="#8a929b" stroke-width="2.5"/>
 <path d="M895,1568 V1546" stroke="#8a929b" stroke-width="2.5"/>
+<path d="M330,1714 V1692" stroke="#8a929b" stroke-width="2.5"/>
+<path d="M1040,1714 V1692" stroke="#8a929b" stroke-width="2.5"/>
 <path d="M1500,1309 L1790,1309" fill="none" stroke="#3d4651" stroke-width="9" stroke-linecap="round"/>
 <path d="M1500,1384 L1500,1406" fill="none" stroke="#8a929b" stroke-width="4" stroke-linecap="round"/>
 <polygon points="1500.0,1421.0 1491.0,1406.0 1509.0,1406.0" fill="#8a929b"/>
@@ -134,6 +138,9 @@
 <rect x="977" y="1241" width="26" height="26" rx="13" fill="#ffffff" stroke="#1b1f24" stroke-width="4"/>
 <path d="M972.0,1180.4 q0,-4 4,-4 H997.2 L1008.0,1187.2 V1215.6000000000001 q0,4 -4,4 H976.0 q-4,0 -4,-4 Z" fill="#ffffff" stroke="#1b1f24" stroke-width="2.6"/><path d="M997.2,1176.4 V1187.2 H1008.0" fill="none" stroke="#1b1f24" stroke-width="2.6"/>
 <rect x="967.0" y="1192.3999999999999" width="46.0" height="19.84" rx="4" fill="#ffffff" stroke="#1b1f24" stroke-width="2.2"/>
+<rect x="1187" y="1241" width="26" height="26" rx="13" fill="#ffffff" stroke="#1b1f24" stroke-width="4"/>
+<path d="M1182.0,1180.4 q0,-4 4,-4 H1207.2 L1218.0,1187.2 V1215.6000000000001 q0,4 -4,4 H1186.0 q-4,0 -4,-4 Z" fill="#ffffff" stroke="#1b1f24" stroke-width="2.6"/><path d="M1207.2,1176.4 V1187.2 H1218.0" fill="none" stroke="#1b1f24" stroke-width="2.6"/>
+<rect x="1177.0" y="1192.3999999999999" width="46.0" height="19.84" rx="4" fill="#ffffff" stroke="#1b1f24" stroke-width="2.2"/>
 <rect x="417" y="1419" width="26" height="26" rx="13" fill="#ffffff" stroke="#1b1f24" stroke-width="4"/>
 <path d="M412.0,1358.4 q0,-4 4,-4 H437.2 L448.0,1365.2 V1393.6000000000001 q0,4 -4,4 H416.0 q-4,0 -4,-4 Z" fill="#ffffff" stroke="#1b1f24" stroke-width="2.6"/><path d="M437.2,1354.4 V1365.2 H448.0" fill="none" stroke="#1b1f24" stroke-width="2.6"/>
 <rect x="407.0" y="1370.3999999999999" width="46.0" height="19.84" rx="4" fill="#ffffff" stroke="#1b1f24" stroke-width="2.2"/>
@@ -161,13 +168,21 @@
 <rect x="882" y="1567" width="26" height="26" rx="13" fill="#ffffff" stroke="#1b1f24" stroke-width="4"/>
 <path d="M877.0,1506.4 q0,-4 4,-4 H902.2 L913.0,1513.2 V1541.6000000000001 q0,4 -4,4 H881.0 q-4,0 -4,-4 Z" fill="#ffffff" stroke="#1b1f24" stroke-width="2.6"/><path d="M902.2,1502.4 V1513.2 H913.0" fill="none" stroke="#1b1f24" stroke-width="2.6"/>
 <rect x="872.0" y="1518.3999999999999" width="46.0" height="19.84" rx="4" fill="#ffffff" stroke="#1b1f24" stroke-width="2.2"/>
+<rect x="317" y="1713" width="26" height="26" rx="13" fill="#ffffff" stroke="#1b1f24" stroke-width="4" stroke-dasharray="6 4"/>
+<path d="M312.0,1652.4 q0,-4 4,-4 H337.2 L348.0,1659.2 V1687.6000000000001 q0,4 -4,4 H316.0 q-4,0 -4,-4 Z" fill="#ffffff" stroke="#1b1f24" stroke-width="2.6"/><path d="M337.2,1648.4 V1659.2 H348.0" fill="none" stroke="#1b1f24" stroke-width="2.6"/>
+<rect x="307.0" y="1664.3999999999999" width="46.0" height="19.84" rx="4" fill="#ffffff" stroke="#1b1f24" stroke-width="2.2"/>
+<rect x="547" y="1713" width="26" height="26" rx="13" fill="#ffffff" stroke="#1b1f24" stroke-width="4" stroke-dasharray="6 4"/>
+<rect x="777" y="1713" width="26" height="26" rx="13" fill="#ffffff" stroke="#1b1f24" stroke-width="4" stroke-dasharray="6 4"/>
+<rect x="1027" y="1713" width="26" height="26" rx="13" fill="#ffffff" stroke="#1b1f24" stroke-width="4" stroke-dasharray="6 4"/>
+<path d="M1022.0,1652.4 q0,-4 4,-4 H1047.2 L1058.0,1659.2 V1687.6000000000001 q0,4 -4,4 H1026.0 q-4,0 -4,-4 Z" fill="#ffffff" stroke="#1b1f24" stroke-width="2.6"/><path d="M1047.2,1648.4 V1659.2 H1058.0" fill="none" stroke="#1b1f24" stroke-width="2.6"/>
+<rect x="1017.0" y="1664.3999999999999" width="46.0" height="19.84" rx="4" fill="#ffffff" stroke="#1b1f24" stroke-width="2.2"/>
 <path d="M1475.0,1433.0 q0,-4 4,-4 H1510.0 L1525.0,1444.0 V1485.0 q0,4 -4,4 H1479.0 q-4,0 -4,-4 Z" fill="#ffffff" stroke="#1b1f24" stroke-width="2.6"/><path d="M1510.0,1429.0 V1444.0 H1525.0" fill="none" stroke="#1b1f24" stroke-width="2.6"/>
 <rect x="1470.0" y="1454.0" width="60.0" height="22.0" rx="4" fill="#ffffff" stroke="#1b1f24" stroke-width="2.2"/>
 <path d="M1620.0,1433.0 q0,-4 4,-4 H1655.0 L1670.0,1444.0 V1485.0 q0,4 -4,4 H1624.0 q-4,0 -4,-4 Z" fill="#ffffff" stroke="#1b1f24" stroke-width="2.6"/><path d="M1655.0,1429.0 V1444.0 H1670.0" fill="none" stroke="#1b1f24" stroke-width="2.6"/>
 <rect x="1615.0" y="1454.0" width="60.0" height="22.0" rx="4" fill="#ffffff" stroke="#1b1f24" stroke-width="2.2"/>
 <path d="M1765.0,1433.0 q0,-4 4,-4 H1800.0 L1815.0,1444.0 V1485.0 q0,4 -4,4 H1769.0 q-4,0 -4,-4 Z" fill="#ffffff" stroke="#1b1f24" stroke-width="2.6"/><path d="M1800.0,1429.0 V1444.0 H1815.0" fill="none" stroke="#1b1f24" stroke-width="2.6"/>
 <rect x="1760.0" y="1454.0" width="60.0" height="22.0" rx="4" fill="#ffffff" stroke="#1b1f24" stroke-width="2.2"/>
-<rect x="1487" y="1281" width="26" height="56" rx="13" fill="#ffffff" stroke="#1b1f24" stroke-width="4"/>
+<rect x="1487" y="1281" width="26" height="66" rx="13" fill="#ffffff" stroke="#1b1f24" stroke-width="4"/>
 <rect x="1632" y="1296" width="26" height="26" rx="13" fill="#ffffff" stroke="#1b1f24" stroke-width="4"/>
 <rect x="1777" y="1296" width="26" height="26" rx="13" fill="#ffffff" stroke="#1b1f24" stroke-width="4"/>
 <circle cx="1644" cy="367" r="11" fill="#ffffff" stroke="#1b1f24" stroke-width="4"/>
@@ -178,7 +193,7 @@
 <path d="M1664.0,459.4 q0,-4 4,-4 H1689.2 L1700.0,466.2 V494.59999999999997 q0,4 -4,4 H1668.0 q-4,0 -4,-4 Z" fill="#ffffff" stroke="#1b1f24" stroke-width="2.6"/><path d="M1689.2,455.4 V466.2 H1700.0" fill="none" stroke="#1b1f24" stroke-width="2.6"/>
 <rect x="1659.0" y="471.4" width="46.0" height="19.84" rx="4" fill="#ffffff" stroke="#1b1f24" stroke-width="2.2"/>
 <text x="34" y="52" font-size="40" font-weight="700" text-anchor="start" fill="#1b1f24">nf-demorigin</text>
-<text x="296" y="52" font-size="21" font-weight="400" text-anchor="start" fill="#57606a">demographic modelling with GADMA2, and the geographic origin and spread of a species</text>
+<text x="296" y="52" font-size="21" font-weight="400" text-anchor="start" fill="#57606a">demographic modelling with GADMA2 or DIYABC, and the geographic origin and spread of a species</text>
 <text x="54" y="116" font-size="23" font-weight="700" text-anchor="start" fill="#1b1f24">1  Variant calling from reads  (--input)</text>
 <text x="90" y="181.4" font-size="15" font-weight="700" text-anchor="middle" fill="#ffffff">fasta</text>
 <text x="90" y="219.0" font-size="15" font-weight="700" text-anchor="middle" fill="#1b1f24" stroke="#f1f3f5" stroke-width="5" paint-order="stroke" stroke-linejoin="round">Reference</text>
@@ -253,7 +268,7 @@
 <text x="1625" y="750" font-size="17" font-weight="700" text-anchor="middle" fill="#1b1f24" stroke="#f1f3f5" stroke-width="5" paint-order="stroke" stroke-linejoin="round">Clonality</text>
 <text x="1625" y="769" font-size="15" font-weight="400" text-anchor="middle" fill="#57606a" stroke="#f1f3f5" stroke-width="5" paint-order="stroke" stroke-linejoin="round">clonality.py</text>
 <text x="1625" y="658.0" font-size="13" font-weight="700" text-anchor="middle" fill="#1b1f24">tsv</text>
-<text x="114" y="1002" font-size="23" font-weight="700" text-anchor="start" fill="#1b1f24">3  Population models  (four lines of evidence)</text>
+<text x="114" y="1002" font-size="23" font-weight="700" text-anchor="start" fill="#1b1f24">3  Population models  (several lines of evidence)</text>
 <text x="1444" y="1002" font-size="23" font-weight="700" text-anchor="start" fill="#1b1f24">4  Report</text>
 <text x="1444" y="1032" font-size="15" font-weight="400" text-anchor="start" fill="#57606a">QC tables from stages 1 and 2 also feed</text>
 <text x="1444" y="1051" font-size="15" font-weight="400" text-anchor="start" fill="#57606a">the report and the workbook.</text>
@@ -288,6 +303,9 @@
 <text x="990" y="1289" font-size="17" font-weight="700" text-anchor="middle" fill="#1b1f24" stroke="#f1f3f5" stroke-width="5" paint-order="stroke" stroke-linejoin="round">Diversity cline</text>
 <text x="990" y="1308" font-size="15" font-weight="400" text-anchor="middle" fill="#57606a" stroke="#f1f3f5" stroke-width="5" paint-order="stroke" stroke-linejoin="round">demorigin_tools.py</text>
 <text x="990" y="1207.0" font-size="13" font-weight="700" text-anchor="middle" fill="#1b1f24">tsv</text>
+<text x="1200" y="1289" font-size="17" font-weight="700" text-anchor="middle" fill="#1b1f24" stroke="#f1f3f5" stroke-width="5" paint-order="stroke" stroke-linejoin="round">Haplotype checks</text>
+<text x="1200" y="1308" font-size="15" font-weight="400" text-anchor="middle" fill="#57606a" stroke="#f1f3f5" stroke-width="5" paint-order="stroke" stroke-linejoin="round">haplotype_checks.py</text>
+<text x="1200" y="1207.0" font-size="13" font-weight="700" text-anchor="middle" fill="#1b1f24">tsv</text>
 <text x="430" y="1467" font-size="17" font-weight="700" text-anchor="middle" fill="#1b1f24" stroke="#f1f3f5" stroke-width="5" paint-order="stroke" stroke-linejoin="round">Build SFS</text>
 <text x="430" y="1486" font-size="15" font-weight="400" text-anchor="middle" fill="#57606a" stroke="#f1f3f5" stroke-width="5" paint-order="stroke" stroke-linejoin="round">demorigin_tools.py</text>
 <text x="430" y="1385.0" font-size="13" font-weight="700" text-anchor="middle" fill="#1b1f24">fs</text>
@@ -316,6 +334,17 @@
 <text x="895" y="1615" font-size="17" font-weight="700" text-anchor="middle" fill="#1b1f24" stroke="#f1f3f5" stroke-width="5" paint-order="stroke" stroke-linejoin="round">Temporal signal</text>
 <text x="895" y="1634" font-size="15" font-weight="400" text-anchor="middle" fill="#57606a" stroke="#f1f3f5" stroke-width="5" paint-order="stroke" stroke-linejoin="round">temporal_signal.py</text>
 <text x="895" y="1533.0" font-size="13" font-weight="700" text-anchor="middle" fill="#1b1f24">json</text>
+<text x="84" y="1704" font-size="15" font-weight="400" text-anchor="start" fill="#57606a">--demography diyabc</text>
+<text x="330" y="1761" font-size="17" font-weight="700" text-anchor="middle" fill="#1b1f24" stroke="#f1f3f5" stroke-width="5" paint-order="stroke" stroke-linejoin="round">Write histories</text>
+<text x="330" y="1780" font-size="15" font-weight="400" text-anchor="middle" fill="#57606a" stroke="#f1f3f5" stroke-width="5" paint-order="stroke" stroke-linejoin="round">diyabc_prepare.py</text>
+<text x="330" y="1679.0" font-size="13" font-weight="700" text-anchor="middle" fill="#1b1f24">txt</text>
+<text x="560" y="1761" font-size="17" font-weight="700" text-anchor="middle" fill="#1b1f24" stroke="#f1f3f5" stroke-width="5" paint-order="stroke" stroke-linejoin="round">Simulate each history</text>
+<text x="560" y="1780" font-size="15" font-weight="400" text-anchor="middle" fill="#57606a" stroke="#f1f3f5" stroke-width="5" paint-order="stroke" stroke-linejoin="round">DIYABC</text>
+<text x="790" y="1761" font-size="17" font-weight="700" text-anchor="middle" fill="#1b1f24" stroke="#f1f3f5" stroke-width="5" paint-order="stroke" stroke-linejoin="round">Vote on the order</text>
+<text x="790" y="1780" font-size="15" font-weight="400" text-anchor="middle" fill="#57606a" stroke="#f1f3f5" stroke-width="5" paint-order="stroke" stroke-linejoin="round">abcranger (random forest)</text>
+<text x="1040" y="1761" font-size="17" font-weight="700" text-anchor="middle" fill="#1b1f24" stroke="#f1f3f5" stroke-width="5" paint-order="stroke" stroke-linejoin="round">Fit check + verdict</text>
+<text x="1040" y="1780" font-size="15" font-weight="400" text-anchor="middle" fill="#57606a" stroke="#f1f3f5" stroke-width="5" paint-order="stroke" stroke-linejoin="round">diyabc_summary.py</text>
+<text x="1040" y="1679.0" font-size="13" font-weight="700" text-anchor="middle" fill="#1b1f24">tsv</text>
 <text x="1500" y="1470.4" font-size="15" font-weight="700" text-anchor="middle" fill="#1b1f24">html</text>
 <text x="1500" y="1508.0" font-size="15" font-weight="700" text-anchor="middle" fill="#1b1f24" stroke="#f1f3f5" stroke-width="5" paint-order="stroke" stroke-linejoin="round">Science report</text>
 <text x="1500" y="1525.0" font-size="15" font-weight="400" text-anchor="middle" fill="#57606a" stroke="#f1f3f5" stroke-width="5" paint-order="stroke" stroke-linejoin="round">maps, figures</text>
@@ -324,8 +353,8 @@
 <text x="1645" y="1525.0" font-size="15" font-weight="400" text-anchor="middle" fill="#57606a" stroke="#f1f3f5" stroke-width="5" paint-order="stroke" stroke-linejoin="round">all statistics</text>
 <text x="1790" y="1470.4" font-size="15" font-weight="700" text-anchor="middle" fill="#1b1f24">html</text>
 <text x="1790" y="1508.0" font-size="15" font-weight="700" text-anchor="middle" fill="#1b1f24" stroke="#f1f3f5" stroke-width="5" paint-order="stroke" stroke-linejoin="round">MultiQC report</text>
-<text x="1500" y="1359" font-size="17" font-weight="700" text-anchor="middle" fill="#1b1f24" stroke="#f1f3f5" stroke-width="5" paint-order="stroke" stroke-linejoin="round">Report</text>
-<text x="1500" y="1378" font-size="15" font-weight="400" text-anchor="middle" fill="#57606a" stroke="#f1f3f5" stroke-width="5" paint-order="stroke" stroke-linejoin="round">make_report.py</text>
+<text x="1500" y="1369" font-size="17" font-weight="700" text-anchor="middle" fill="#1b1f24" stroke="#f1f3f5" stroke-width="5" paint-order="stroke" stroke-linejoin="round">Report</text>
+<text x="1500" y="1388" font-size="15" font-weight="400" text-anchor="middle" fill="#57606a" stroke="#f1f3f5" stroke-width="5" paint-order="stroke" stroke-linejoin="round">make_report.py</text>
 <text x="1645" y="1359" font-size="17" font-weight="700" text-anchor="middle" fill="#1b1f24" stroke="#f1f3f5" stroke-width="5" paint-order="stroke" stroke-linejoin="round">Export tables</text>
 <text x="1645" y="1378" font-size="15" font-weight="400" text-anchor="middle" fill="#57606a" stroke="#f1f3f5" stroke-width="5" paint-order="stroke" stroke-linejoin="round">export_results.py</text>
 <text x="1790" y="1359" font-size="17" font-weight="700" text-anchor="middle" fill="#1b1f24" stroke="#f1f3f5" stroke-width="5" paint-order="stroke" stroke-linejoin="round">Read + VCF QC</text>
@@ -335,8 +364,8 @@
 <text x="1680" y="178" font-size="16" font-weight="400" text-anchor="start" fill="#1b1f24">Historical / damaged</text>
 <text x="1680" y="209" font-size="16" font-weight="400" text-anchor="start" fill="#1b1f24">Existing VCF</text>
 <text x="1680" y="240" font-size="16" font-weight="400" text-anchor="start" fill="#1b1f24">Population structure</text>
-<text x="1680" y="271" font-size="16" font-weight="400" text-anchor="start" fill="#1b1f24">Geographic origin</text>
-<text x="1680" y="302" font-size="16" font-weight="400" text-anchor="start" fill="#1b1f24">Demography (GADMA2)</text>
+<text x="1680" y="271" font-size="16" font-weight="400" text-anchor="start" fill="#1b1f24">Origin and founding</text>
+<text x="1680" y="302" font-size="16" font-weight="400" text-anchor="start" fill="#1b1f24">Demography</text>
 <text x="1680" y="333" font-size="16" font-weight="400" text-anchor="start" fill="#1b1f24">Dated specimens</text>
 <text x="1680" y="372" font-size="16" font-weight="400" text-anchor="start" fill="#1b1f24">Step</text>
 <text x="1680" y="406" font-size="16" font-weight="400" text-anchor="start" fill="#1b1f24">Step off by default</text>

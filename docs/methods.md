@@ -15,6 +15,8 @@ How each analysis works, what it assumes and how to read its result. How to run 
 - [Parameter uncertainty](#parameter-uncertainty)
 - [Separate introductions: how many lineages does each region hold?](#separate-introductions-how-many-lineages-does-each-region-hold)
 - [Population structure](#population-structure)
+- [Order of colonisation: DIYABC Random Forest](#order-of-colonisation-diyabc-random-forest)
+- [Haplotype checks: crashes and founding events](#haplotype-checks-crashes-and-founding-events)
 - [Caveats worth taking seriously](#caveats-worth-taking-seriously)
 - [Validation](#validation)
 
@@ -279,6 +281,46 @@ Outputs: `structure/introductions_tree.nwk` (with support), `_regions.tsv`, `_cl
 - **f-statistics** (`STRUCTURE_FSTATS`): admixture f3 (z < −3 = admixed), outgroup f3 (shared drift), and f4/D for every quartet, with outgroup-rooted readings ("X closer to Y"). SEs come from a block jackknife.
 - **ADMIXTURE** for K = 1..`--admixture_kmax`, with cross-validation, on the LD-thinned SNPs. The outgroup is excluded, along with SNPs that are then uncalled or invariant in every ingroup sample (ADMIXTURE stops on a SNP with no genotypes).
 - **TreeMix** for m = 0..`--treemix_max_m` migration edges, rooted on the outgroup, with jackknife SEs. The reported model is the smallest m explaining ≥ 99.8% of the variance.
+
+## Order of colonisation: DIYABC Random Forest
+
+With `--demography diyabc` the question is not "which model fits best" but "which history makes data like these". It suits foundings that are recent and small, where the trees GADMA compares fit almost equally well.
+
+1. **Histories (`DIYABC_PREPARE`).** One per order in which the regions can be colonised from the source: each region is founded by few individuals (100–20,000) from the one before, and its size recovers within 10–90 generations. `--diyabc_second_arrival X` adds one history per first region in which X receives a second, recent arrival making up 10–90% of its gene pool: from the first region, or from the last one if X itself was first. Histories are grouped by the claim they make (the first region), and every claim gets the same number of simulations.
+2. **Data.** SNPs called in at least 4 genome copies per population, minor-allele frequency ≥ `--diyabc_min_maf` (0.05; the simulations apply the same limit), at most one per `--diyabc_min_distance` (4 kb), at most `--diyabc_max_snps` (10,000). With haploid samples, every genome copy is entered as its own haploid.
+3. **Simulations (`DIYABC_SIMULATE`).** `--diyabc_simulations` (36,000) data sets per run with DIYABC's coalescent simulator, parameters drawn from wide priors.
+4. **Votes (`DIYABC_FOREST`).** abcranger grows a random forest on DIYABC's summary statistics (130 for four populations: diversity, distances, F<sub>ST</sub>, f3, f4, admixture) plus linear discriminant axes, once for the claims and once for the single histories. The probability that the winner is right comes from a second forest trained on the first one's errors (Pudlo et al. 2016).
+5. **Does it fit?** A run counts only if at most 10% of the data's statistics lie outside the central 99% of the simulated values, and at least 1% of the winning claim's simulations lie as far from the centre as the data on the first 12 principal axes.
+6. **Ruling out.** For each claim, the share of its own simulations that got as few votes as the data gives it. Below 1% in every run that fits, the claim is ruled out.
+
+**Verdicts.** A claim is well supported when it wins every run, every run fits, and it reaches 80% of the votes and a probability of 0.95 in the main run (70% and 0.80 in the others). It is favoured when it wins every run that fits and reaches 70% and 0.80 in the main run. Both numbers are needed because the probability is too optimistic when votes are split: winners with under 60% of the votes were right in 11 of 24 held-out cases, where their mean probability was 0.74.
+
+**Tested** on 204 held-out data sets simulated like a real one (26 specimens in four populations, three claims, 2,500 SNPs, 4,500 simulations), judged by the main run alone:
+
+| Verdict | Data sets | Winner right |
+|---|---|---|
+| well supported | 74 | 74 (100%) |
+| favoured | 79 | 74 (94%) |
+| not settled | 51 | 33 (65%) |
+
+A wrong claim was ruled out in 81% of cases, the true one in 2%. The thresholds were set on these data sets, so expect slightly more errors on others. On eight further data sets, made with another simulator (msprime), the four claims called well supported and the three called favoured were right, and the eighth was left open. The bundled test data, a chain of foundings with steady migration, gives the true first region as well supported. With heavy, steady gene flow between the regions, which the simulations leave out, the votes split or the runs disagreed in the cases tried.
+
+**Limits.** The method knows only the histories it is given. Its simulator cannot model migration that goes on for long. Times and sizes are relative: SNPs chosen to be variable carry no clock.
+
+## Haplotype checks: crashes and founding events
+
+`HAPLOTYPE_CHECKS` reads recent history from long stretches of genome, which allele frequencies ignore. If few founders carried a population, its members inherited the same long pieces; recombination and new mutations cut them up a little more every generation.
+
+- **Every region that passed the QC** is included, also those a refinement leaves out of the models.
+- **Within specimens:** stretches without a heterozygous site and with at least 20 genotyped SNPs (runs of homozygosity; McQuillan et al. 2008), as the share of the genome in stretches longer than 10, 20, 50 and 100 kb. Diploid samples only.
+- **Between specimens:** stretches in which two specimens never show opposite homozygotes, so they can share a copy. A mismatch with no other within 5 kb counts as a genotyping error.
+- **A crash** is reported where the median specimen has at least 5 points more of its genome in stretches over 20 kb than in the most diverse population, the baseline.
+- **Relative age.** If a share *f* of the genome traces back to one crash *t* generations ago, the share lying in stretches longer than *L* is f(1 + λL)e<sup>−λL</sup> with λ = 2*t*(recombination + mutation rate) (cf. Palamara et al. 2012). λ is fitted to the excess over the baseline in each specimen; ratios of the medians compare ages. In simulations, crashes of the same age gave ratios of 0.7–1.8 and one half as old 0.35–0.59, so only ratios below 0.55 or above 1.8 are called different.
+- **Generations** need `--recombination_rate`. Simulated crashes of 550–1,500 generations came out within a factor of 1.7. Without a rate the report gives only an upper limit: at zero recombination, new mutations alone would have broken older stretches.
+- **One crash or several.** Two crashed populations share old stretches as well, so what each shares with the baseline population is subtracted first. The rest, between them, is divided by the rest within them. At 0.8 or more they went through one crash and then spread; at 0.35 or less through separate ones; in between, a chain of foundings or later mixing is likely. In ten simulated histories, populations with one crash gave 0.92–1.13 and populations with separate ones 0–0.17; neighbours in a chain of foundings (the bundled test data) gave 0.17–0.80.
+- **Flags.** A specimen with at least 1.4 times the heterozygosity of its population, and 1.1 times that of the most diverse one, is flagged as mixed: two individuals in one extract, or a cross. One with at least 10% of its genome, and three times its population's median, in stretches over 100 kb is flagged as inbred. Both are left out of the medians.
+
+**Limits.** An age is that of the last time numbers were low: in the bundled test data, populations founded 1,900–4,000 generations ago that stayed small look at most 850–1,150 generations old. Several arrivals from the same small source population look like one. A region with few SNPs looks identical by chance; the outgroup comparison shows how much of that there is. Missing heterozygotes in low-coverage specimens lengthen stretches, so compare with the genotype QC.
 
 ## Caveats worth taking seriously
 

@@ -55,6 +55,10 @@ CITATIONS = {
     "hudson_fst": "Hudson R.R., Slatkin M. & Maddison W.P. (1992) Estimation of levels of gene flow from DNA sequence data. Genetics 132:583–589.",
     "tempest": "Rambaut A., Lam T.T., Max Carvalho L. & Pybus O.G. (2016) Exploring the temporal structure of heterochronous sequences using TempEst (formerly Path-O-Gen). Virus Evol 2:vew007.",
     "baranova": "Baranova M.A. et al. (2015) Extraordinary genetic diversity in a wood decay mushroom. Mol Biol Evol 32:2775–2783.",
+    "diyabc": "Collin F.-D. et al. (2021) Extending approximate Bayesian computation with supervised machine learning to infer demographic history from genetic polymorphisms using DIYABC Random Forest. Mol Ecol Resour 21:2598–2613.",
+    "abcrf": "Pudlo P. et al. (2016) Reliable ABC model choice via random forests. Bioinformatics 32:859–866.",
+    "roh": "McQuillan R. et al. (2008) Runs of homozygosity in European populations. Am J Hum Genet 83:359–372.",
+    "ibd_length": "Palamara P.F., Lencz T., Darvasi A. & Pe'er I. (2012) Length distributions of identity by descent reveal fine-scale demographic history. Am J Hum Genet 91:809–822.",
     "tajima": "Tajima F. (1989) Statistical method for testing the neutral mutation hypothesis by DNA polymorphism. Genetics 123:585–595.",
 }
 
@@ -142,6 +146,30 @@ SHEET_DOCS = {
                     "support_difference": "share of block-bootstrap spectra in which this pair differs least",
                     "support_shared": "share of block-bootstrap spectra in which this pair shares most",
                     "status": "clear: both statistics agree in at least --tree_min_support of the bootstraps"}),
+    "DIYABC_claims": ("DIYABC Random Forest: votes for each claim (by default, which region was colonised first) in every run.",
+                      {"votes_pct": "share of the forest's trees choosing the claim",
+                       "probability": "probability that the winning claim is right (a second forest trained on the first one's errors)",
+                       "recognised_pct": "how often simulations of this claim are recognised as such",
+                       "as_low_if_true_pct": "share of this claim's own simulations that got as few votes as the data gives it; "
+                                             "below 1 in every run rules the claim out"}),
+    "DIYABC_histories": ("DIYABC Random Forest: votes for every single history.", {}),
+    "DIYABC_runs": ("DIYABC Random Forest runs: which specimens and SNPs, and whether the simulations can reproduce the data.",
+                    {"statistics_outside_pct": "summary statistics of the data outside the central 99% of the simulated values (limit 10)",
+                     "simulations_as_unusual_pct": "simulations of the winning claim lying as far from the centre as the data (limit 1)"}),
+    "Haplotype_specimens": ("Long identical stretches within each diploid specimen (its two genome copies agree).",
+                            {"het_pct": "heterozygous share of the called SNPs",
+                             "pct_gt20kb": "share of the genome in identical stretches longer than 20 kb",
+                             "founder_share": "share of the genome descending from the crash (fitted)",
+                             "decay_per_kb": "how fast stretches become rarer with length: 2 x generations x (recombination + mutation rate) "
+                                             "per kb; larger = older crash",
+                             "flag": "mixed: far more heterozygous than its population; inbred: far longer stretches"}),
+    "Haplotype_pop_pairs": ("Share of the genome that specimens of two populations have in common in long stretches (median of pairs).",
+                            {"background": "what both share with the baseline (most diverse) population anyway; subtracted before the comparison",
+                             "between_vs_within": "crash stretches shared between the two populations / within them: near 1 = one crash, "
+                                                  "then spread; near 0 = separate crashes"}),
+    "Haplotype_specimen_pairs": ("The same for every pair of specimens, most similar first.", {}),
+    "Haplotype_linkage": ("Mean r² between SNPs by distance, per population with at least 4 diploid specimens.",
+                          {"half_distance_bp": "distance at which linkage above the unlinked level has halved"}),
     "Topology_ranking": ("Every GADMA fit (topology x model) ranked within its population set by CLAIC (or, when not every "
                          "fit converged, by AIC or log-likelihood: see criterion). "
                          "status: NOT INTERPRETED until the repeats agree (--min_repeats_agree) and the fit is at an "
@@ -560,6 +588,27 @@ def main():
     if has("gadma"):
         parts.append("Agreement among GADMA repeats was assessed both by log-likelihood and by the divergence times "
                      "and population sizes of the repeats reaching the best likelihood.")
+    if any(r["used_by"].find("DIYABC_FOREST") >= 0 for r in sw_rows):
+        _own = str(_pp.get("diyabc_scenarios") or "") not in ("", "null", "None")
+        _what = ("user-defined histories" if _own else
+                 f"every order in which {', '.join(x.strip() for x in str(_pp.get('diyabc_regions')).split(','))} can be colonised from "
+                 f"{_pp.get('diyabc_source')}, each region founded by few individuals from the one before")
+        parts.append(f"Colonisation histories were compared with DIYABC Random Forest (Collin et al. 2021; Pudlo et al. 2016; abcranger "
+                     f"v{v('pyabcranger')}, DIYABC simulator {v('diyabc')}): {_what}. Per run, {int(float(_pp.get('diyabc_simulations') or 0)):,} "
+                     f"data sets were simulated, equally many per claim, with the data's specimens and up to "
+                     f"{int(float(_pp.get('diyabc_max_snps') or 0)):,} SNPs (minor-allele frequency ≥ {_pp.get('diyabc_min_maf')}, "
+                     f"≥ {_pp.get('diyabc_min_distance')} bp apart); a random forest of {_pp.get('diyabc_trees')} trees on DIYABC's summary "
+                     "statistics voted on the claim and on the single history. A run was used only when at most 10% of the data's statistics lay "
+                     "outside the central 99% of the simulated values and at least 1% of the winning claim's simulations lay as far from the "
+                     "centre on the first 12 principal axes. Runs were repeated without old specimens, without transitions and without "
+                     "specimens flagged as mixed, where each applied. The prior sizes and times are relative: no dates are inferred.")
+    if any(r["used_by"].find("HAPLOTYPE_CHECKS") >= 0 for r in sw_rows):
+        parts.append("Recent crashes were read from stretches of genome without heterozygous sites within diploid specimens (cf. McQuillan "
+                     "et al. 2008) and without opposite homozygotes between pairs of specimens (≥ 20 genotyped SNPs; between specimens, "
+                     "mismatches with no other within 5 kb were taken as genotyping errors). The share of a specimen's genome in stretches "
+                     "longer than 10, 20, 50 and 100 kb, above that of the most diverse population, was fitted with f(1 + λL)e^(−λL), the "
+                     "expectation for a share f of the genome tracing back to a single crash (cf. Palamara et al. 2012), where λ is twice the "
+                     "crash's age in generations times the recombination and mutation rate per bp; ratios of λ give relative ages.")
     if any(r["used_by"].find("GENOTYPE_QC") >= 0 for r in sw_rows):
         parts.append("Samples were screened for mixtures of individuals by comparing the share of heterozygotes with a "
                      "minor-allele read fraction below 0.3 with its binomial expectation, and for reference bias by "
@@ -617,7 +666,7 @@ def main():
         for k in refs:
             fh.write(f"- {CITATIONS[k]}\n")
         for k in ("nextflow", "bcftools", "gadma", "moments", "dadi", "demes", "godambe", "build", "psi", "cline", "tajima", "rbard", "king", "nj", "fstats",
-                  "dxy", "hudson_fst", "tempest", "baranova", "numpy", "scipy", "matplotlib"):
+                  "dxy", "hudson_fst", "diyabc", "abcrf", "roh", "ibd_length", "tempest", "baranova", "numpy", "scipy", "matplotlib"):
             fh.write(f"- {CITATIONS[k]}\n")
 
     # ---------------- workbook ----------------
@@ -653,6 +702,10 @@ def main():
     sheets["Temporal_signal"] = read_tsv(find([a.report_dir], "temporal_signal.tsv"))
     sheets["Population_refinement"] = read_tsv(find([a.report_dir], "population_refinement.tsv"))
     sheets["Tree_check"] = read_tsv(find([a.report_dir], "tree_check.tsv"))
+    for name, tsv in (("DIYABC_claims", "diyabc_groups"), ("DIYABC_histories", "diyabc_histories"), ("DIYABC_runs", "diyabc_runs"),
+                      ("Haplotype_specimens", "haplotype_specimens"), ("Haplotype_pop_pairs", "haplotype_population_pairs"),
+                      ("Haplotype_specimen_pairs", "haplotype_specimen_pairs"), ("Haplotype_linkage", "haplotype_linkage")):
+        sheets[name] = read_tsv(find([a.report_dir], tsv + ".tsv"))
     sheets["Topology_ranking"] = read_tsv(find([a.report_dir], "topology_ranking.tsv"))
     sheets["Model_tests"] = read_tsv(find([a.report_dir], "model_tests.tsv"))
     d, e, s, m = gadma_tables(a.summaries)

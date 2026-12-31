@@ -597,9 +597,26 @@ def main():
     pops = selected_populations(P, allpops) & (allpops or selected_populations(P, allpops))
     print(f"\n--- models  (populations: {', '.join(sorted(pops)) or '?'})")
     ingroup = sorted(pops - {og})
-    default_sets = "auto" if len(ingroup) > 3 else ""
+    dem = ask.ask("demography", "demographic method", "gadma", choices=["gadma", "diyabc", "gadma,diyabc", "none"],
+                  help="gadma: tree, sizes, split times and migration (days). diyabc: in which order two or three regions were "
+                       "colonised (hours, no dates). Both can run side by side.")
+    if dem != "gadma":
+        P["demography"] = dem
+    if "diyabc" in dem:
+        def known(v, n=(1,)):
+            x = [y.strip() for y in str(v).split(",") if y.strip()]
+            bad = [y for y in x if y not in ingroup] if ingroup else []
+            return (f"unknown population(s): {', '.join(bad)}" if bad else None if len(set(x)) in n
+                    else f"name {' or '.join(map(str, n))}")
+        P["diyabc_source"] = ask.ask("diyabc_source", "population the others were colonised from", required=True, check=known)
+        P["diyabc_regions"] = ask.ask("diyabc_regions", "the two or three regions whose order of colonisation you want to know, "
+                                      "comma-separated", required=True, check=lambda v: known(v, (2, 3)))
+        P["diyabc_second_arrival"] = ask.ask("diyabc_second_arrival", "one of them that may have been colonised twice (blank: none)", "",
+                                             check=lambda v: None if not v or v in str(P["diyabc_regions"]).replace(" ", "").split(",")
+                                             else "not one of the regions")
+    default_sets = "auto" if len(ingroup) > 3 and "gadma" in dem else ""
     ps = ask.ask("pop_sets", "population sets for GADMA ('A,B,C;A,D,E'; 'auto' = trios covering every pair; "
-                             "blank = all, if <= 3)", default_sets)
+                             "blank = all, if <= 3)", default_sets) if "gadma" in dem else None
     if ps:
         P["pop_sets"] = ps
 
