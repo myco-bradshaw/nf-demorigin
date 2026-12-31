@@ -286,7 +286,7 @@
                 },
                 "projections": {
                     "type": "string",
-                    "description": "Comma-separated SFS projections in chromosomes (same order as the set). Default: auto per population."
+                    "description": "Chromosomes each population's spectrum is projected to, one number per population in the order of the set ('20,20,16'); every set then needs as many populations. Default: chosen per population (sample size x sites kept)."
                 },
                 "engine": {
                     "type": "string",

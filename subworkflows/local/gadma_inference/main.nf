@@ -100,6 +100,7 @@ def gadmaPlan(List pop_names, boolean quiet) {
     if (!sets || sets.any { !it }) error "No population sets for GADMA (populations: ${all_pops.join(', ') ?: 'none'})"
     sets.each { st ->
         if (st.size() > 3) error "Population set ${st} has >3 populations; GADMA structure models support at most 3"
+        projectionsOf(st)
         def unknown = st - all_pops
         if (unknown) error "Population(s) ${unknown} in --pop_sets not found among the model populations (${all_pops.join(', ')})" +
                            (quiet ? '' : ": misspelt, or none of its samples passed the QC") + (params.refine_populations && params.refine_populations.toString() != 'off'
@@ -112,6 +113,19 @@ def gadmaPlan(List pop_names, boolean quiet) {
         modelsFor(st.size(), structures, fin_struct, params.no_migrations as boolean, params.test_migration as boolean).size()
     }
     return [ sets: sets, n_full_fits: n_full_fits ]
+}
+
+/*
+ * --projections as population -> chromosomes, or null for auto. The values are given in the order of the set and stay with
+ * their populations in every topology (which reorders them): spectra of different sizes have incomparable likelihoods.
+ */
+def projectionsOf(List st) {
+    def given = params.projections?.toString()?.trim()
+    if (!given || given in ['auto', 'null', 'false']) return null
+    def n = given.split(',').collect { it.trim() }
+    if (n.size() != st.size() || n.any { !(it ==~ /[0-9]+/) })
+        error "--projections ${given}: give one number of chromosomes for each population of the set ${st.join(',')}, in that order, or leave it out (auto)."
+    return [ st, n ].transpose().collectEntries()
 }
 
 workflow GADMA_INFERENCE {
@@ -152,8 +166,10 @@ workflow GADMA_INFERENCE {
                      "${params.gadma_repeats} repeats; the full run would fit ${plan.n_full_fits} models"
         sets.collectMany { st ->
             def set_id = st.join('-')
+            def proj = projectionsOf(st)
             candidateOrders(st, topo_mode).collect { order ->
-                [ id: "${set_id}__${order.join('-')}", set_id: set_id, order_id: order.join('-'), pops: order ]
+                [ id: "${set_id}__${order.join('-')}", set_id: set_id, order_id: order.join('-'), pops: order ] +
+                    (proj ? [ projections: order.collect { p -> proj[p] }.join(',') ] : [:])
             }
         }
     }

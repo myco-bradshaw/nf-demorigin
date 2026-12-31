@@ -76,7 +76,7 @@ Which demographic method(s) to run, and the settings of DIYABC Random Forest (GA
 | `pop_sets` | Population sets (<= 3 populations each) separated by ';', e.g. 'A,B,C;A,D,E'; or 'auto' for trios that fit every pair of populations together at least once, overlapping for the cross-set checks. | `string` |  |  |  |
 | `topologies` | Which rooted trees GADMA fits for each set of three populations. all: the three possible trees, compared by likelihood. supported: only the tree the check before the fits supports (TREE_CHECK), a third of the jobs; all three when that check is not clear. fixed: the order given in --pop_sets, whose first population splits off first. (accepted: `all`\|`supported`\|`fixed`) | `string` | all |  |  |
 | `tree_min_support` | Share of the block-bootstrap spectra that must give the same closest pair, by both statistics of the tree check, for its tree to count as clear (and to be fitted alone with --topologies supported). | `number` | 0.95 |  |  |
-| `projections` | Comma-separated SFS projections in chromosomes (same order as the set). Default: auto per population. | `string` |  |  |  |
+| `projections` | Chromosomes each population's spectrum is projected to, one number per population in the order of the set ('20,20,16'); every set then needs as many populations. Default: chosen per population (sample size x sites kept). | `string` |  |  |  |
 | `engine` | SFS engine GADMA fits the models with: moments (default) or dadi. (accepted: `moments`\|`dadi`) | `string` | moments |  |  |
 | `initial_structure` | GADMA initial structure, e.g. '1,1,1'. | `string` |  |  |  |
 | `final_structure` | GADMA final structure, e.g. '2,1,1'. | `string` |  |  |  |
