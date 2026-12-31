@@ -782,7 +782,8 @@ def lineage_dates(lin_dir, intro, a, samp_year):
                                  "--callable_length or the --input route)"}.get(r.get("units_mode"), "")
                        if r.get("units_mode") != "absolute" else ""))
         else:
-            when = "not fitted (" + (str(L.get("why_not")) if not L.get("fit") else "fit missing") + ")"
+            when = ("not dated with a model in this run" if not lin_dir else
+                    "not fitted (" + (str(L.get("why_not")) if not L.get("fit") else "fit missing") + ")")
         if not r and not check and not lin_dir:             # no fits in this run (--demography without gadma): nothing to say
             continue
         txt = f"Introduction dating: {name} ({L.get('n_samples')} samples{src}): {when}"

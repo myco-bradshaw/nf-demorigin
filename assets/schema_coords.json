@@ -5,13 +5,9 @@
         "type": "object",
         "properties": {
             "population": {
-                "type": [
-                    "string",
-                    "integer",
-                    "number"
-                ],
-                "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]*$",
-                "errorMessage": "population: letters, digits, _ . - only, starting with a letter or digit"
+                "type": "string",
+                "pattern": "^[A-Za-z][A-Za-z0-9_]*$",
+                "errorMessage": "population: letters, digits and _ only, starting with a letter"
             },
             "latitude": {
                 "type": "number",

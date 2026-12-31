@@ -31,7 +31,7 @@ Nothing in the pipeline is tied to one organism or study: haploid, diploid or mi
 | You supply | How | Notes |
 |---|---|---|
 | Genotypes | `--vcf` (any caller) or `--input` reads/BAMs + `--reference` | haploid, diploid, or haploid samples among diploid ones (`--sample_ploidy`) |
-| Which sample is in which population | `--popmap` (VCF route) or the samplesheet's `population` column | names of letters, digits, `_`, `.` and `-` |
+| Which sample is in which population | `--popmap` (VCF route) or the samplesheet's `population` column | names of letters, digits and `_`, starting with a letter |
 | **Which populations to analyse** | `--populations 'A,B,C'`, a file of names, or a populations table | default: all; the outgroup is always kept |
 | Samples to leave out | `--exclude_samples 'S1,S2'` or a file | e.g. a failed library, without editing the popmap |
 | Where each population is (optional) | `--pop_coords` or the populations table | population centroids, decimal degrees. Only the search for the geographic origin needs them: without any, add `--skip_origin` |
@@ -165,7 +165,7 @@ sample_01  PopA
 sample_02  PopA
 og_01      OUTGROUP
 ```
-- Population names may hold letters, digits, `_`, `.` and `-`, and start with a letter or digit. Numbers (`1`, `2`) work, but names read better in the report. Anything else (spaces, accents, `+`) stops the run before it starts.
+- Population names hold letters, digits and `_`, and start with a letter: `PopA`, `North_Sea`, `pop1`. The files that store GADMA's models take no others. Any other name (`1`, `North-Sea`, `St.Kilda`) stops the run at the start, with a suggestion.
 - A sample listed with two populations, or an `--outgroup_pop` that no sample has, also stops it.
 
 **`--pop_coords`** — CSV with a header (or put the coordinates in a `--populations` table instead):

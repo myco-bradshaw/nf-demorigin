@@ -37,6 +37,7 @@ from collections import Counter, OrderedDict, defaultdict
 
 COLUMNS = ["sample", "population", "fastq_1", "fastq_2", "bam", "is_historical", "year", "library", "gvcf", "ploidy"]
 NAME_OK = re.compile(r"^[A-Za-z0-9_.-]+$")
+POP_OK = re.compile(r"^[A-Za-z][A-Za-z0-9_]*$")          # population names also go into model files, which take no others
 FASTQ = re.compile(r"\.f(ast)?q(\.gz)?$", re.I)
 BAM = re.compile(r"\.(bam|cram)$", re.I)
 GVCF = re.compile(r"\.g\.?vcf\.gz$", re.I)
@@ -155,6 +156,12 @@ def parse_coord(v, lo, hi):
     return x if lo <= x <= hi else "bad"
 
 
+def clean_pop(s):
+    """A population name the models can hold: letters, digits and _, starting with a letter."""
+    s = re.sub(r"[^A-Za-z0-9_]+", "_", s.strip()).strip("_")
+    return s if not s or s[0].isalpha() else "pop" + s
+
+
 def clean_name(s):
     return re.sub(r"[^A-Za-z0-9_.-]+", "_", s.strip()).strip("_")
 
@@ -210,7 +217,7 @@ def load_one_metadata(path, a, prob):
         if not pop_raw or pop_raw.lower() in NA:
             prob.warn(f"metadata row {i} ({raw}): no population, left out")
             continue
-        s, p = clean_name(raw), clean_name(pop_raw)
+        s, p = clean_name(raw), clean_pop(pop_raw)
         if s != raw:
             renamed[raw] = s
         if p != pop_raw:
@@ -254,10 +261,10 @@ def load_one_metadata(path, a, prob):
         meta[s] = rec
     if renamed:
         shown = "; ".join(f"'{k}' -> '{v}'" for k, v in list(renamed.items())[:8])
-        prob.warn(f"{len(renamed)} names had characters other than letters, digits, _ . - and were changed: {shown}"
+        prob.warn(f"{len(renamed)} names had characters the pipeline cannot use and were changed: {shown}"
                   + (" ..." if len(renamed) > 8 else ""))
     if a.exclude_pops:
-        drop = {clean_name(x) for x in a.exclude_pops.split(",")}
+        drop = {clean_pop(x) for x in a.exclude_pops.split(",")}
         meta = OrderedDict((k, v) for k, v in meta.items() if v["population"] not in drop)
     return meta
 
@@ -483,7 +490,7 @@ def cmd_reads(a):
             if not pm:
                 unmatched.append(u)
                 continue
-            meta[s] = {"population": clean_name(pm.group("pop") if "pop" in pop_rx.groupindex else pm.group(1)),
+            meta[s] = {"population": clean_pop(pm.group("pop") if "pop" in pop_rx.groupindex else pm.group(1)),
                        "raw_name": s}
         rows[s].append(u)
     if by_alias:
@@ -639,8 +646,8 @@ def check_rows(table, prob, base, min_per_pop=4, outgroup=None, check_files=True
         where = f"row {i} ({s or '?'})"
         if not s or not NAME_OK.match(s):
             prob.error(f"{where}: sample must be letters, digits, _ . - only")
-        if not p or not NAME_OK.match(p):
-            prob.error(f"{where}: population must be letters, digits, _ . - only")
+        if not p or not POP_OK.match(p):
+            prob.error(f"{where}: population must be letters, digits and _ only, starting with a letter")
         n_rows[s] += 1
         if s in pop_of and pop_of[s] != p:
             prob.error(f"{where}: rows give different populations for {s} ({pop_of[s]}, {p})")

@@ -28,7 +28,7 @@
                 },
                 "popmap": {
                     "type": "string",
-                    "description": "Tab/space separated: sample<TAB>population (GADMA popmap format), one line per sample. Population names: letters, digits, _ . and -. Optional with --input (built from the samplesheet).",
+                    "description": "Tab/space separated: sample<TAB>population (GADMA popmap format), one line per sample. Population names: letters, digits and _, starting with a letter. Optional with --input (built from the samplesheet).",
                     "format": "file-path",
                     "exists": true
                 },

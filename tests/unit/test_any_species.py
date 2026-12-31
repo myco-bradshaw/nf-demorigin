@@ -32,8 +32,8 @@ def test_nothing_of_one_study_in_code_or_docs():
 
 def test_popmap_may_have_a_header_line(tmp_path):
     from demorigin_io import read_popmap
-    (tmp_path / "pm.txt").write_text("sample\tpopulation\ns1\tA\ns2 1\n")
-    assert read_popmap(tmp_path / "pm.txt") == {"s1": "A", "s2": "1"}
+    (tmp_path / "pm.txt").write_text("sample\tpopulation\ns1\tA\ns2 B\n")
+    assert read_popmap(tmp_path / "pm.txt") == {"s1": "A", "s2": "B"}
 
 
 def test_report_without_coordinates_or_rate(tmp_path):
@@ -52,23 +52,35 @@ def test_report_without_coordinates_or_rate(tmp_path):
     assert "times are relative" in page
 
 
-def test_number_like_names_reach_gadma_as_text():
-    """YAML reads the labels: 1, No and 2020-01-01 must be quoted, ordinary names must not (their checkpoints stay valid)."""
+def test_words_reach_gadma_as_text():
+    """YAML reads the labels: No, on and null must be quoted, other names must not (their checkpoints stay valid)."""
     s = open(os.path.join(ROOT, "modules", "local", "gadma", "main.nf")).read()
     pat = re.search(r"def yaml_word = /(.*)/\n", s).group(1)
-    for w in ("1", "007", "1.5", "1e5", "No", "yes", "ON", "null", "true", "2020-01-01", "0x1F", "1_000"):
+    for w in ("No", "yes", "ON", "null", "true", "n"):
         assert re.fullmatch(pat, w), w
-    for w in ("PopA", "North-Sea", "NA", "9a", "St.Kilda", "Region_L1", "Norway", "n1"):
+    for w in ("PopA", "NA", "Region_L1", "Norway", "n1"):
         assert not re.fullmatch(pat, w), w
 
 
-def test_table_schemas_accept_number_like_names():
-    for f, cols in (("schema_coords.json", ["population"]), ("schema_input.json", ["sample", "population", "library"])):
-        props = json.load(open(os.path.join(ROOT, "assets", f)))["items"]["properties"]
-        for c in cols:
-            assert "integer" in props[c]["type"] and "string" in props[c]["type"], (f, c)
-    ploidy = json.load(open(os.path.join(ROOT, "assets", "schema_input.json")))["items"]["properties"]["ploidy"]["enum"]
-    assert 1 in ploidy and "haploid" in ploidy and 4 not in ploidy
+def test_population_names_the_models_can_hold():
+    """demes, the format of GADMA's models, takes Python identifiers only: every entrance applies the same rule."""
+    import sys
+    sys.path.insert(0, os.path.join(ROOT, "scripts"))
+    import make_samplesheet as ms
+    rules = [json.load(open(os.path.join(ROOT, "assets", f)))["items"]["properties"]["population"]["pattern"]
+             for f in ("schema_coords.json", "schema_input.json")] + [ms.POP_OK.pattern]
+    assert len(set(rules)) == 1 and "/[A-Za-z][A-Za-z0-9_]*/" in open(os.path.join(ROOT, "workflows", "demorigin.nf")).read()
+    for n in ("PopA", "NA", "No", "North_Sea", "Antilles_L2"):
+        assert re.match(rules[0], n) and n.isidentifier() and ms.clean_pop(n) == n
+    for n, want in (("1", "pop1"), ("North-Sea", "North_Sea"), ("St. Kilda", "St_Kilda"), ("9a", "pop9a")):
+        assert not re.match(rules[0], n) and ms.clean_pop(n) == want
+
+
+def test_samples_may_be_numbers():
+    props = json.load(open(os.path.join(ROOT, "assets", "schema_input.json")))["items"]["properties"]
+    for c in ("sample", "library"):
+        assert "integer" in props[c]["type"] and "string" in props[c]["type"], c
+    assert 1 in props["ploidy"]["enum"] and "haploid" in props["ploidy"]["enum"] and 4 not in props["ploidy"]["enum"]
 
 
 def haploid_vcf(path, names, coding):

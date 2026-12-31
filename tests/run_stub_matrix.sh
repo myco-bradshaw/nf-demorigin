@@ -163,13 +163,13 @@ run ok "" test_calling --populations 'P0,P1' --projections auto
 run fail "which no sample has" test --populations 'P0,P9'
 run fail "--origin_pops" test --populations "$root/pops.csv" --pop_coords false --pop_sets 'P0,P2,P3'
 
-# --- any species, any populations: names that look like numbers, words or trees; a header line; nothing optional given
-awk 'BEGIN{m["P0"]="North-Sea"; m["P1"]="NA"; m["P2"]="St.Kilda"; m["P3"]="No"; m["P4"]="1"; m["OUT"]="Out.1"; print "sample population"}
+# --- any species, any populations: names that look like other things, samples that are numbers; a header line; nothing optional given
+awk 'BEGIN{m["P0"]="North_Sea"; m["P1"]="NA"; m["P2"]="on"; m["P3"]="No"; m["P4"]="n1"; m["OUT"]="Out_1"; print "sample population"}
      !/^#/ && NF>=2 {print $1, m[$2]}' "$here/tests/data/popmap_raw.txt" > "$root/names.txt"
-awk -F, 'BEGIN{OFS=","; m["P0"]="North-Sea"; m["P1"]="NA"; m["P2"]="St.Kilda"; m["P3"]="No"; m["P4"]="1"} NR==1{print; next} {$1=m[$1]; print}' \
+awk -F, 'BEGIN{OFS=","; m["P0"]="North_Sea"; m["P1"]="NA"; m["P2"]="on"; m["P3"]="No"; m["P4"]="n1"} NR==1{print; next} {$1=m[$1]; print}' \
     "$here/tests/data/coords.csv" > "$root/names.csv"
-run ok "" test --popmap "$root/names.txt" --pop_coords "$root/names.csv" --outgroup_pop Out.1 --pop_sets 'North-Sea,NA,No;St.Kilda,1' --projections auto --origin_pops 'NA,No,North-Sea'
-mk | awk -F, 'BEGIN{OFS=","} NR==1{print $0",ploidy"; next} {sub(/^P/,"",$1); sub(/^P/,"",$2); print $0",2"}' > "$root/numbers.csv"
+run ok "" test --popmap "$root/names.txt" --pop_coords "$root/names.csv" --outgroup_pop Out_1 --pop_sets 'North_Sea,NA,No;on,n1' --projections auto --origin_pops 'NA,No,North_Sea'
+mk | awk -F, 'BEGIN{OFS=","} NR==1{print $0",ploidy"; next} {sub(/^P[0-9]*_/,"",$1); $1=$2"00"$1; sub(/^P/,"",$1); print $0",2"}' > "$root/numbers.csv"
 run ok "" test_calling --input "$root/numbers.csv" --pop_coords false --skip_origin
 awk '$2=="P0" || $2=="P3"' "$here/tests/data/popmap_raw.txt" > "$root/two.txt"
 run ok "" test --popmap "$root/two.txt" --outgroup_pop false --ancestral none --pop_coords false --skip_origin --pop_sets false --projections auto --ploidy haploid
@@ -181,7 +181,9 @@ run ok "" test --pop_sets 'P0,P2,P4' --projections '10,12,8'
 if grep -q '"P4","P0","P2"\], "projections": "8,10,12"' "$root/case$n/o/sfs/P0-P2-P4__P4-P0-P2.json"; then echo "PASS   projections follow the populations"
 else echo "FAIL   projections: $(cat "$root/case$n"/o/sfs/*.json)"; fails=$((fails + 1)); fi
 sed 's/P1$/Île/' "$here/tests/data/popmap_raw.txt" > "$root/accent.txt"
-run fail "use letters, digits, _ . and - only" test --popmap "$root/accent.txt"
+run fail "'Île' -> 'le'" test --popmap "$root/accent.txt"
+sed 's/P1$/1/' "$here/tests/data/popmap_raw.txt" > "$root/number.txt"
+run fail "'1' -> 'pop1'" test --popmap "$root/number.txt"
 { cat "$here/tests/data/popmap_raw.txt"; echo "P0_0 P3"; } > "$root/twice.txt"
 run fail "listed with more than one population: P0_0" test --popmap "$root/twice.txt"
 run fail "no sample has this population" test --outgroup_pop Outgroup

@@ -31,8 +31,8 @@ process GADMA {
     if (init.split(',').size() != k || [init.split(','), fin.split(',')].transpose().any { a, b -> (a as int) > (b as int) })
         init = (['1'] * k).join(',')
     def nomig    = meta.containsKey('no_migrations') ? meta.no_migrations : params.no_migrations
-    // a name that YAML reads as a number, a date or true/false (1, 2020-01-01, No) is quoted, or GADMA does not find it
-    def yaml_word = /(?i)y|n|yes|no|on|off|true|false|null|0x[0-9a-f]+|[0-9][0-9._]*(e[+-]?[0-9]+)?|[0-9]{4}-[0-9]{1,2}-[0-9]{1,2}/
+    // a name that YAML reads as true, false or nothing (No, on, null) is quoted, or GADMA does not find it
+    def yaml_word = /(?i)y|n|yes|no|on|off|true|false|null/
     def labels   = meta.pops.collect { it ==~ yaml_word ? '"' + it + '"' : it }
     def lines    = [
         "Output directory: ${meta.id}_gadma",

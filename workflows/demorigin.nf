@@ -598,14 +598,25 @@ def checkCoordinates(List sample_pop, sel) {
                     ? " (the coordinates also name ${have.findAll { !(it in pops) && it != params.outgroup_pop?.toString() }.take(10).join(', ')}, which no sample has: misspelt?)" : ".")
 }
 
+// The files that hold GADMA's models (demes) take only names like PopA or Pop_2, and a fit whose model cannot be written is
+// lost after days, so other names stop the run at the start
+def checkNames(List names, String where) {
+    def bad = names.findAll { it && !(it ==~ /[A-Za-z][A-Za-z0-9_]*/) }
+    if (bad)
+        error "Population name(s) in ${where} that cannot be used: ${bad.collect { "'" + it + "'" }.join(', ')}. Use letters, digits and _ only,\n" +
+              "starting with a letter (for example ${bad.take(3).collect { n -> "'${n}' -> '${usableName(n)}'" }.join(', ')}), and rename them in every table and option that has them."
+}
+
+def usableName(String n) {
+    def s = n.replaceAll(/[^A-Za-z0-9_]+/, '_').replaceAll(/^_+|_+$/, '')
+    return s ==~ /[A-Za-z].*/ ? s : 'pop' + s
+}
+
 // Population names end up in file names, model parameters and trees, so they are checked once, before anything runs;
 // so are a sample listed twice with different populations and an --outgroup_pop that no sample has
 def checkPopulationNames(List sample_pop) {
     def names = sample_pop.collect { it[1] }.unique()
-    def bad = names.findAll { !(it ==~ /[A-Za-z0-9][A-Za-z0-9_.-]*/) }
-    if (bad)
-        error "Population name(s) ${bad.collect { "'" + it + "'" }.join(', ')}: use letters, digits, _ . and - only, starting with a " +
-              "letter or digit (no spaces, accents or other signs). Rename them in the popmap and in every table that uses them."
+    checkNames(names, "the popmap or samplesheet")
     def twice = sample_pop.groupBy { it[0] }.findAll { _s, r -> r.collect { it[1] }.unique().size() > 1 }
     if (twice)
         error "Sample(s) listed with more than one population: " +
@@ -704,6 +715,7 @@ def checkRefinement(Map refine, List sample_pop, popsel, label) {
     if (missing_r)
         log.warn "The population refinement has no row for ${missing_r.size()} sample(s); they keep their population: ${missing_r.take(8).join(', ')}${missing_r.size() > 8 ? ', ...' : ''}"
     def model_pop_names = modelPopNames(sample_pop, refine)
+    checkNames(model_pop_names, "the population refinement")
     def n_moved = sample_pop.count { sp -> refine.containsKey(sp[0]) && refine[sp[0]] && refine[sp[0]] != sp[1] }
     def n_out = sample_pop.count { sp -> refine.containsKey(sp[0]) && !refine[sp[0]] }
     log.info "Population refinement${label ? " (${label})" : ''}: ${n_moved} sample(s) in new populations, " +
