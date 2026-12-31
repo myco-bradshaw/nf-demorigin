@@ -162,6 +162,12 @@ def checkRetiredParameters() {
             "(-params-file params.yaml, as scripts/demorigin_setup.py writes), where numbers and true/false keep their\n" +
             "type, or run with NXF_SYNTAX_PARSER=v1 (run scripts made by the setup before 1.26 set it)."
     }
+    def old_rates = ['mutation_rate_default', 'mutation_rate_default_range'].findAll { n -> params.containsKey(n) }
+    if (old_rates) {
+        error "${old_rates.collect { n -> '--' + n }.join(', ')}: no longer an option (since 1.26.0). The pipeline has no built-in mutation\n" +
+            "rate any more, because the old one was a mushroom's. Give your organism's rate with --mutation_rate and\n" +
+            "--mutation_rate_range. The old built-in values were 2.0e-8 and 3.6e-9,4.1e-8."
+    }
     def old_limits = ['max_cpus', 'max_memory', 'max_time'].findAll { n -> params.containsKey(n) }
     if (old_limits) {
         error "${old_limits.collect { n -> '--' + n }.join(', ')}: no longer an option (since 1.26.0, as in nf-core pipelines). Set the\n" +
@@ -220,7 +226,7 @@ def checkDiyabcParameters() {
     if (!params.diyabc_source || !regions)
         error "--demography diyabc needs to know what to compare: --diyabc_source (the population the others were colonised from) and\n" +
               "--diyabc_regions (the two or three populations whose order of colonisation is asked), for example\n" +
-              "    --diyabc_source Asia --diyabc_regions 'SouthAmerica,Mexico,Antilles'\n" +
+              "    --diyabc_source Mainland --diyabc_regions 'North,South,Islands'\n" +
               "or your own histories with --diyabc_scenarios (docs/usage.md, 'Choosing the demographic method')."
     if (!(regions.size() in [2, 3]) || regions.unique(false).size() != regions.size() || params.diyabc_source.toString() in regions)
         error "--diyabc_regions takes two or three different populations, without the source (got ${regions.join(', ')}). " +
@@ -249,6 +255,13 @@ def validateInputParameters() {
     if (params.vcf && params.input)   error "Give either --vcf or --input, not both."
     if (params.vcf && !params.popmap) error "--vcf needs --popmap (sample <tab> population)."
     if (params.input && !params.reference) error "--input needs --reference (the FASTA reads are mapped to)."
+
+    // the tiered SLURM settings need this cluster's partitions
+    def tiered = 'slurm_tiered' in workflow.profile.tokenize(',') || workflow.configFiles.any { it.name == 'slurm_tiered.config' }
+    if (tiered && !(params.slurm_queues && params.slurm_hours))
+        error "The tiered SLURM settings need your cluster's partitions: --slurm_queues 'short,long,unlimited' (names; see sinfo) and\n" +
+              "--slurm_hours 'h1,h2,h3', the hours each may run (just under its limit), for example '23,143,1440'.\n" +
+              "At Clark University use -profile clark, which sets both."
 
     // Never fall back silently to host software inside a container run: each environment needs its prebuilt
     // image (conf/containers_<engine>.config) or an override (--<name>_container)
@@ -289,12 +302,11 @@ def validateInputParameters() {
     if (params.mutation_rate && !params.callable_length && !params.sequence_length && !params.input)
         log.warn "--mutation_rate is set but neither --callable_length nor --sequence_length: GADMA times will be in " +
                  "relative units (comparable across sets) and the mutation rate is not used. Add --callable_length for generations."
-    if (params.callable_length && !params.mutation_rate && !params.mutation_rate_default)
-        log.warn "--callable_length has no effect without --mutation_rate (times stay in relative units)."
-    if (!params.mutation_rate && params.mutation_rate_default && (params.callable_length || params.input))
-        log.info "No --mutation_rate: GADMA uses the default ${params.mutation_rate_default} per site per generation " +
-                 "(Schizophyllum commune parent-offspring estimate). Dates use the temporal-signal rate if the dated " +
-                 "specimens give a clock, else the range ${params.mutation_rate_default_range}."
+    if ('gadma' in methods && !params.mutation_rate)
+        log.warn "No --mutation_rate: GADMA's split times will be relative (comparable between population sets, but not generations or\n" +
+                 "years). For dates give a rate for your organism, per site per generation, and its uncertainty (--mutation_rate_range);\n" +
+                 "docs/usage.md, 'Which mutation rate?', lists published rates." +
+                 (params.mutation_rate_range ? "\n--mutation_rate_range alone has no effect: it widens the dates that --mutation_rate gives." : "")
     if (!(params.dating_rate in ['auto', 'temporal', 'given']))
         error "--dating_rate must be auto, temporal or given (got '${params.dating_rate}')"
     if (params.callable_length && params.sequence_length)

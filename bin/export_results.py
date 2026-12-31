@@ -54,7 +54,6 @@ CITATIONS = {
     "dxy": "Nei M. & Li W.-H. (1979) Mathematical model for studying genetic variation in terms of restriction endonucleases. PNAS 76:5269–5273.",
     "hudson_fst": "Hudson R.R., Slatkin M. & Maddison W.P. (1992) Estimation of levels of gene flow from DNA sequence data. Genetics 132:583–589.",
     "tempest": "Rambaut A., Lam T.T., Max Carvalho L. & Pybus O.G. (2016) Exploring the temporal structure of heterochronous sequences using TempEst (formerly Path-O-Gen). Virus Evol 2:vew007.",
-    "baranova": "Baranova M.A. et al. (2015) Extraordinary genetic diversity in a wood decay mushroom. Mol Biol Evol 32:2775–2783.",
     "diyabc": "Collin F.-D. et al. (2021) Extending approximate Bayesian computation with supervised machine learning to infer demographic history from genetic polymorphisms using DIYABC Random Forest. Mol Ecol Resour 21:2598–2613.",
     "abcrf": "Pudlo P. et al. (2016) Reliable ABC model choice via random forests. Bioinformatics 32:859–866.",
     "roh": "McQuillan R. et al. (2008) Runs of homozygosity in European populations. Am J Hum Genet 83:359–372.",
@@ -105,7 +104,7 @@ SHEET_DOCS = {
                     "nearest_population": "population with the smallest mean genetic distance"}),
     "QC_clone_groups": ("Samples collapsed as clones; one representative kept per group.", {}),
     "QC_relatedness": ("Pairwise relatedness within populations (after clone correction).",
-                       {"relatedness": "0 unrelated, ~0.5 siblings / parent-offspring / sister spores, 1 clones; "
+                       {"relatedness": "0 unrelated, ~0.5 siblings / parent-offspring, 1 clones; "
                                        "from `method`",
                         "method": "KING-robust (two diploids) or allele sharing (a pair with a haploid sample)",
                         "relatedness_allele_sharing": "1 - mismatch / its expectation for unrelated samples on the "
@@ -158,7 +157,7 @@ SHEET_DOCS = {
                      "simulations_as_unusual_pct": "simulations of the winning claim lying as far from the centre as the data (limit 1)"}),
     "Haplotype_specimens": ("Long identical stretches within each diploid specimen (its two genome copies agree).",
                             {"het_pct": "heterozygous share of the called SNPs",
-                             "pct_gt20kb": "share of the genome in identical stretches longer than 20 kb",
+                             "longest_kb": "longest identical stretch; pct_gt...kb: share of the genome in identical stretches longer than that",
                              "founder_share": "share of the genome descending from the crash (fitted)",
                              "decay_per_kb": "how fast stretches become rarer with length: 2 x generations x (recombination + mutation rate) "
                                              "per kb; larger = older crash",
@@ -605,8 +604,9 @@ def main():
     if any(r["used_by"].find("HAPLOTYPE_CHECKS") >= 0 for r in sw_rows):
         parts.append("Recent crashes were read from stretches of genome without heterozygous sites within diploid specimens (cf. McQuillan "
                      "et al. 2008) and without opposite homozygotes between pairs of specimens (≥ 20 genotyped SNPs; between specimens, "
-                     "mismatches with no other within 5 kb were taken as genotyping errors). The share of a specimen's genome in stretches "
-                     "longer than 10, 20, 50 and 100 kb, above that of the most diverse population, was fitted with f(1 + λL)e^(−λL), the "
+                     "mismatches with no other within a quarter of the length that counts as long were taken as genotyping errors). What counts "
+                     "as long was read from the data: the shortest length, from 20 kb up, whose stretches fill at most 10% of the genome in the "
+                     "most diverse population. The share of a specimen's genome in stretches longer than 0.5, 1, 2.5 and 5 times it, above that of the most diverse population, was fitted with f(1 + λL)e^(−λL), the "
                      "expectation for a share f of the genome tracing back to a single crash (cf. Palamara et al. 2012), where λ is twice the "
                      "crash's age in generations times the recombination and mutation rate per bp; ratios of λ give relative ages.")
     if any(r["used_by"].find("GENOTYPE_QC") >= 0 for r in sw_rows):
@@ -644,10 +644,8 @@ def main():
                      "date-randomisation tests over all specimens and within populations; the slope, scaled by "
                      "polarised SNPs per callable site, gives the substitution rate per site per year.")
     _p = run.get("params") or {}
-    mu_def = str(_p.get("mutation_rate_default") or "")
-    if has("gadma") and str(_p.get("mutation_rate") or "") in ("", "null", "None") and mu_def not in ("", "null", "None"):
-        parts.append(f"No mutation rate was given; models were fitted with {mu_def} per site per generation, the "
-                     "parent-offspring estimate for Schizophyllum commune (Baranova et al. 2015).")
+    if has("gadma") and str(_p.get("mutation_rate") or "") in ("", "null", "None"):
+        parts.append("No mutation rate was given, so model times are relative (comparable between population sets, not generations).")
     if any(r["used_by"].find("PSI_ORIGIN") >= 0 for r in sw_rows):
         parts.append("Directionality of spread was estimated with the ψ statistic and a time-difference-of-arrival "
                      "origin search (Peter & Slatkin 2013).")
@@ -666,7 +664,7 @@ def main():
         for k in refs:
             fh.write(f"- {CITATIONS[k]}\n")
         for k in ("nextflow", "bcftools", "gadma", "moments", "dadi", "demes", "godambe", "build", "psi", "cline", "tajima", "rbard", "king", "nj", "fstats",
-                  "dxy", "hudson_fst", "diyabc", "abcrf", "roh", "ibd_length", "tempest", "baranova", "numpy", "scipy", "matplotlib"):
+                  "dxy", "hudson_fst", "diyabc", "abcrf", "roh", "ibd_length", "tempest", "numpy", "scipy", "matplotlib"):
             fh.write(f"- {CITATIONS[k]}\n")
 
     # ---------------- workbook ----------------

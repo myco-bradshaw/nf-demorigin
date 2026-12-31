@@ -23,6 +23,13 @@ process PREPARE_REFERENCE {
         *)    cp -L ${fasta} reference.fa ;;
     esac
     samtools faidx reference.fa
+    # .bai and .tbi indexes, which GATK needs, end at 2^29 bp: say so now, not after the mapping
+    long=\$(awk '\$2 > 536870912 {printf "%s%s (%.0f Mb)", s, \$1, \$2/1e6; s=", "}' reference.fa.fai)
+    if [ -n "\$long" ]; then
+        echo "ERROR: GATK cannot index sequences over 536 Mb: \$long." >&2
+        echo "  Split them in the reference (for example into arms, at a run of Ns), or call variants elsewhere and start from --vcf." >&2
+        exit 1
+    fi
     gatk CreateSequenceDictionary -R reference.fa -O reference.dict --VERBOSITY ERROR
     bwa-mem2 index reference.fa
 

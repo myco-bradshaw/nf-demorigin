@@ -13,7 +13,7 @@ process REPORT {
     path structure_files, stageAs: 'structure/*'
     path ci_files, stageAs: 'ci/*'
     path popmap, stageAs: 'popmap_qc.txt'
-    path coords
+    path coords      // population,latitude,longitude, or [] (no maps)
     val  full_fits   // number of GADMA fits the full (non-pilot) run would make
     path lineage_files, stageAs: 'lineage/*'   // LINEAGE_DATING summaries and CIs, or []
     path map_data, stageAs: 'natural_earth'   // Natural Earth shapefiles (assets/natural_earth)
@@ -46,13 +46,9 @@ process REPORT {
     // cluster every fit is its own job (0: the report gives per-job wall time)
     def run_cpus = task.executor == 'local' ? Runtime.runtime.availableProcessors() : 0
     def pilot = params.pilot ? "--pilot --pilot-full-fits ${full_fits} --max-cpus ${run_cpus} --stuck-generations ${params.gadma_stuck_generations ?: 100}" : ''
-    // the rate GADMA used: --mutation_rate, else the default (published Agaricomycete estimate), with its range
-    def mu_eff   = params.mutation_rate ?: params.mutation_rate_default
-    def mu_range = params.mutation_rate_range ?: (params.mutation_rate ? null : params.mutation_rate_default_range)
     def tsig = temporal ? '--temporal-signal temporal_signal_in.json' : ''
-    def dating = [mu_eff ? "--mutation-rate ${mu_eff}" : '',
-                  mu_eff ? "--mutation-rate-source ${params.mutation_rate ? 'given' : 'default'}" : '',
-                  mu_range ? "--mutation-rate-range '${mu_range}'" : '',
+    def dating = [params.mutation_rate ? "--mutation-rate ${params.mutation_rate}" : '',
+                  params.mutation_rate_range ? "--mutation-rate-range '${params.mutation_rate_range}'" : '',
                   "--dating-rate ${params.dating_rate}", tsig,
                   params.generation_time ? "--generation-time ${params.generation_time}" : '',
                   params.generation_time_range ? "--generation-time-range '${params.generation_time_range}'" : '',
@@ -62,7 +58,7 @@ process REPORT {
                 (params.origin_pops ? " | origin search over: ${params.origin_pops}" : '')
     """
     export MPLBACKEND=Agg
-    make_report.py ${summ} ${psi} ${div} ${qc} ${st} ${ci} ${lin} ${tree} ${hap} ${diy} --popmap popmap_qc.txt --run-label "${label}" --coords ${coords} --map-data natural_earth ${pilot} ${dating} ${refi} --min-repeats-agree ${params.min_repeats_agree} --outdir .
+    make_report.py ${summ} ${psi} ${div} ${qc} ${st} ${ci} ${lin} ${tree} ${hap} ${diy} --popmap popmap_qc.txt --run-label "${label}" ${coords ? "--coords ${coords}" : ''} --map-data natural_earth ${pilot} ${dating} ${refi} --min-repeats-agree ${params.min_repeats_agree} --outdir .
     mkdir -p figures
     touch summary_verdicts.txt
 

@@ -17,7 +17,7 @@ process HAPLOTYPECALLER {
     script:
     // pair-HMM and assembly also use memory outside the Java heap
     def xmx = task.memory ? "-Xmx${(task.memory.toMega() * 0.8) as long}m" : ''
-    // per-sample ploidy from the samplesheet (haploid cultures among dikaryotic fruiting bodies), else --ploidy
+    // per-sample ploidy from the samplesheet (haploid samples among diploid ones), else --ploidy
     def ploidy = meta.ploidy ?: (params.ploidy in ['haploid', '1'] ? 1 : 2)
     """
     set -euo pipefail

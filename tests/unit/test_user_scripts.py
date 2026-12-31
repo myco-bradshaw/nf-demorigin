@@ -200,22 +200,22 @@ def test_setup_interactive_prompts(monkeypatch):
 
 
 def test_alias_column_matches_catalog_numbers(tmp):
-    touch(tmp / "r", "Psilocybe_cubensis_NY-1593935_R1.fastq.gz", "Psilocybe_cubensis_NY-1593935_R2.fastq.gz",
-          "Psilocybe_cubensis_NY-761563_Holotype_R1.fastq.gz", "Psilocybe_cubensis_NY-761563_Holotype_R2.fastq.gz",
-          "Psilocybe_cubensis_C1-1_R1.fastq.gz", "Psilocybe_cubensis_C1-1_R2.fastq.gz",
-          "Psilocybe_cubensis_C1-4_R1.fastq.gz", "Psilocybe_cubensis_C1-4_R2.fastq.gz", "Other_sp_X1_R1.fastq.gz")
+    touch(tmp / "r", "Genus_species_NY-1593935_R1.fastq.gz", "Genus_species_NY-1593935_R2.fastq.gz",
+          "Genus_species_NY-761563_Holotype_R1.fastq.gz", "Genus_species_NY-761563_Holotype_R2.fastq.gz",
+          "Genus_species_C1-1_R1.fastq.gz", "Genus_species_C1-1_R2.fastq.gz",
+          "Genus_species_C1-4_R1.fastq.gz", "Genus_species_C1-4_R2.fastq.gz", "Other_sp_X1_R1.fastq.gz")
     (tmp / "m.tsv").write_text("Sample_name\tCatalog\tGlobalPop\tYear collected \n"
-                               "Psilocybe_cubensis_NY1593935\tNY-1593935\tAntilles\t1916\n"
-                               "Stropharia_cubenesis_NY-761563_Holotype\tNY-761563\tAntilles\t1904\n"
-                               "Psilocybe_cubensis_C1-1\tmcktag\tOceania\t2021\n"
-                               "Psilocybe_cubensis_C1-4\tmcktag\tOceania\t2021\n")
+                               "Genus_species_NY1593935\tNY-1593935\tAntilles\t1916\n"
+                               "Oldname_species_NY-761563_Holotype\tNY-761563\tAntilles\t1904\n"
+                               "Genus_species_C1-1\tmcktag\tOceania\t2021\n"
+                               "Genus_species_C1-4\tmcktag\tOceania\t2021\n")
     (tmp / "og.tsv").write_text("Sample_name\tGlobalPop\nOther_sp_X1\tOUTGROUP\n")
     p = run("make_samplesheet.py", "reads", "--reads", tmp / "r", "--metadata", tmp / "m.tsv", tmp / "og.tsv",
             "--pop-col", "GlobalPop", "--alias-col", "Catalog", "--out", tmp / "s.tsv", "--min-per-pop", 1)
     got = {r["sample"]: r for r in rows(tmp / "s.tsv")}
-    assert got["Psilocybe_cubensis_NY1593935"]["fastq_1"].endswith("NY-1593935_R1.fastq.gz")
-    assert got["Stropharia_cubenesis_NY-761563_Holotype"]["year"] == "1904"
-    assert got["Psilocybe_cubensis_C1-4"]["fastq_1"].endswith("C1-4_R1.fastq.gz")   # name match, not the shared alias
+    assert got["Genus_species_NY1593935"]["fastq_1"].endswith("NY-1593935_R1.fastq.gz")
+    assert got["Oldname_species_NY-761563_Holotype"]["year"] == "1904"
+    assert got["Genus_species_C1-4"]["fastq_1"].endswith("C1-4_R1.fastq.gz")   # name match, not the shared alias
     assert got["Other_sp_X1"]["fastq_2"] == ""                                     # single-end, from the 2nd table
     assert "mcktag" in p.stderr and "matched by an alternative ID" in p.stderr
 

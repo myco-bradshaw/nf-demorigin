@@ -163,8 +163,8 @@ def relatedness(names, G, pmax, pops, min_overlap=500, min_pop=4, ploidy=None):
     kinship phi_ij = 1 - (m_ij / E_ij) / c, with c the median ratio m/E over the population's pairs (a
     calibration that assumes most pairs are unrelated); relatedness r = phi_ij / sqrt(phi_i phi_j), with the
     nominal self-kinship of an outbred sample (0.5 diploid, 1 haploid; estimating it would suffer the same
-    dropout). r is ~0 for unrelated pairs, ~0.5 for diploid full sibs, parent-offspring and haploid sister
-    spores (two meiotic products of one fruiting body), and 1 for clones.
+    dropout). r is ~0 for unrelated pairs, ~0.5 for diploid full sibs, parent-offspring and haploid
+    siblings (two meiotic products of one parent), and 1 for clones.
 
     For two diploids, conditioning on genotype class also absorbs real signal (siblings share heterozygous
     sites), so the reported relatedness of a diploid pair is instead 2 x the KING-robust within-family
@@ -393,7 +393,7 @@ def main():
                         "otherwise each sample is counted as two chromosomes.")
     if a.ploidy == "1" and len(hets) and np.median(hets) > 0.05:
         warnings.append("--ploidy haploid but median heterozygosity is high before masking — check that "
-                        "samples are haploid (or dikaryotic material was sequenced).")
+                        "samples are haploid (tissue with two nuclei or genomes per cell is not).")
 
     yrs = read_years(a.sample_years) if a.sample_years else {}
     for s in names:
@@ -477,8 +477,8 @@ def main():
                 if k != rep:
                     rows[s]["status"], rows[s]["reason"] = "removed", f"clone of {cand[rep]} ({gid})"
 
-    # relatedness among the samples left after clone correction: siblings (e.g. sister spores of one
-    # fruiting body) pass the clone threshold but share half their genome, which inflates drift in the SFS
+    # relatedness among the samples left after clone correction: siblings (e.g. offspring of one
+    # mother) pass the clone threshold but share half their genome, which inflates drift in the SFS
     rel_pairs, rel_groups, rel_assessed = [], [], {}
     if a.relatedness_threshold and a.relatedness_threshold > 0:
         kept = [k for k, s_ in enumerate(cand) if rows[s_]["status"] == "keep"]
@@ -496,7 +496,7 @@ def main():
                     rows[s_]["status"], rows[s_]["reason"] = "removed", f"related to {rep_} (r up to {rmax:.2f})"
             warnings.append(
                 f"Related samples in {pm[g[0]]}: {', '.join(g)} (relatedness up to {rmax:.2f}; ~0.5 = siblings, "
-                "e.g. sister spores of one fruiting body, or parent and offspring). Relatives share alleles "
+                "or parent and offspring). Relatives share alleles "
                 "beyond what drift explains, which inflates drift in the SFS and can mimic a bottleneck. "
                 + (f"Kept {rep_} (least missing data)." if a.remove_relatives else
                    "Rerun with --remove_relatives to keep one of them, or check the result without them."))

@@ -3,6 +3,7 @@ import argparse
 import csv
 import json
 import os
+import re
 import subprocess
 import sys
 
@@ -97,10 +98,10 @@ def test_date_splits_cap_removes_fast_draws():
     assert any("removed" in n for n in notes)
 
 
-def _args(tmp, ts, mode="auto", source="given"):
+def _args(tmp, ts, mode="auto"):
     p = tmp / "ts.json"
     p.write_text(json.dumps(ts))
-    return argparse.Namespace(temporal_signal=str(p), dating_rate=mode, mutation_rate=2e-8, mutation_rate_source=source,
+    return argparse.Namespace(temporal_signal=str(p), dating_rate=mode, mutation_rate=2e-8,
                               mutation_rate_range="3.7e-9,4.1e-8", generation_time=1.0, generation_time_range="0.5,2")
 
 
@@ -122,21 +123,20 @@ def test_choose_dating_rate_modes(tmp_path):
     assert kw["g"] is None and kw["g_range"] is None
     kw, notes, _ = mr.choose_dating_rate(_args(tmp_path, CLOCK, mode="given"))
     assert kw["rate_y"] is None and kw["cap_y"] is None
-    _, notes, _ = mr.choose_dating_rate(_args(tmp_path, CLOCK, source="default"))
-    assert any("Baranova" in n for n, _k in notes)
 
 
-def test_default_rate_range_is_consistent():
-    """The default rate sits inside its range, and the schema and config agree."""
-    import re
+def test_no_rate_of_one_organism_is_built_in(tmp_path):
+    """Without --mutation_rate nothing is assumed: no default in the settings, and the report says times are relative."""
     cfg = open(os.path.join(ROOT, "nextflow.config")).read()
-    mu = float(re.search(r"mutation_rate_default\s*=\s*([0-9.eE+-]+)", cfg).group(1))
-    lo, hi = (float(x) for x in re.search(r"mutation_rate_default_range\s*=\s*'([^']+)'", cfg).group(1).split(","))
-    assert lo < mu < hi
     schema = json.load(open(os.path.join(ROOT, "nextflow_schema.json")))
     props = {k: v for d in schema["$defs"].values() for k, v in d["properties"].items()}
-    assert props["mutation_rate_default"]["default"] == mu
-    assert [float(x) for x in props["mutation_rate_default_range"]["default"].split(",")] == [lo, hi]
+    assert not [k for k in props if k.startswith("mutation_rate_default")] and "default" not in props["mutation_rate"]
+    assert re.search(r"^    mutation_rate +=\s*null", cfg, re.M)
+    import make_report as mr
+    a = _args(tmp_path, CLOCK)
+    a.mutation_rate = a.mutation_rate_range = None
+    _, notes, _ = mr.choose_dating_rate(a)
+    assert any("times are relative" in n and k == "caveat" for n, k in notes)
 
 
 def _mask_population(vcf, out, pop_cols, frac, seed=1):

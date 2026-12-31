@@ -18,7 +18,7 @@ number of simulations, so no claim starts with an advantage.
 Runs: main, plus one per check that applies: without old specimens, without damage-type SNPs (transitions), without the
 specimens the haplotype checks flag as mixed, without the samples in --drop.
 
-    diyabc_prepare.py --vcf filtered.vcf.gz --popmap popmap.txt --source Asia --regions SouthAM,Americas,Antilles --out .
+    diyabc_prepare.py --vcf filtered.vcf.gz --popmap popmap.txt --source Mainland --regions North,South,Islands --out .
 writes OUT/scenarios.txt, OUT/plan.json and OUT/runs/<run>/{obs.snp,headerRF.txt,run.json}.
 """
 import argparse
@@ -113,7 +113,7 @@ def read_scenarios(path):
                 if part == "scenario":
                     g, _, name = (x.strip() for x in m[2].partition("|"))
                     if not g:
-                        sys.exit(f"{path} line {n}: a scenario needs a name, e.g. [scenario Brazil first | Asia > Brazil > Mexico]")
+                        sys.exit(f"{path} line {n}: a scenario needs a name, e.g. [scenario North first | Mainland > North > South]")
                     p["scenarios"].append({"group": g, "name": name or g, "lines": []})
             elif part == "populations":
                 p["populations"] += re.split(r"[\s,]+", line)
@@ -268,7 +268,7 @@ def main():
             print("note: " + plan["note"], file=sys.stderr)
             popmap, missing = regions, []
     if missing:
-        sys.exit(f"No sample of {', '.join(missing)} in the popmap (it has {', '.join(sorted(set(popmap.values())))})")
+        sys.exit(f"No sample of {', '.join(missing)} is left after the quality control (populations left: {', '.join(sorted(set(popmap.values())))})")
     region = {s: p for s, p in popmap.items() if p in pops}
     out_of = [("main", "every specimen, every SNP type", set(), False)]
     if not a.main_only:

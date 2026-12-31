@@ -91,7 +91,7 @@ def test_converged_set_interpreted(tmp_path, clock):
               "rate_per_site_per_year": 1e-7, "rate_ci95": [5e-8, 2e-7], "rate_upper_bound": 2e-7,
               "rate_bootstrap_draws": list(np.linspace(5e-8, 2e-7, 100)), "usable": True, "verdict": "a clock"}
         (fix / "ts.json").write_text(json.dumps(ts))
-        extra = ["--temporal-signal", "ts.json", "--mutation-rate-source", "default"]
+        extra = ["--temporal-signal", "ts.json"]
     cwd = os.getcwd()
     os.chdir(fix)
     try:
@@ -112,7 +112,6 @@ def test_converged_set_interpreted(tmp_path, clock):
     tl = list(csv.DictReader(open(tmp_path / "out" / "split_timeline.tsv"), delimiter="\t"))
     if clock:
         assert any("Temporal signal (12 dated specimens" in r["finding"] for r in rows)
-        assert any("No --mutation_rate was given" in r["finding"] for r in rows)
         assert all("rate per year" not in r["finding"] or "per site per year" in r["finding"] for r in dated)
         assert {r["dating_rate"] for r in tl if r.get("dating_rate")} == {"temporal signal"}
         assert (tmp_path / "out" / "temporal_signal.tsv").exists()

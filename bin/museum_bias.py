@@ -6,7 +6,7 @@ population set's best GADMA model? A parametric bootstrap with the real sampling
 GADMA (moments / dadi) assumes every sample was taken at the same time. Specimens collected decades
 before the modern ones carry fewer of the mutations, drift and splits that happened since, so a fit that
 treats them as contemporary can place splits too recently (or too far back). With an introduction only a
-few hundred years old, and specimens spanning a century, that can move a date across 1492.
+few hundred years old, and specimens spanning a century, that can move a date across the year of a historical event.
 
 For the best model of the set (chosen as in the report):
   1. truth   = GADMA's fitted demes graph (absolute units: sizes in individuals, times in generations);

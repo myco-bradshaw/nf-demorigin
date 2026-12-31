@@ -166,4 +166,11 @@ Before opening a pull request into `dev`, run:
 - `nf-test test tests/default.nf.test` (stub pipeline tests)
 - `nf-core pipelines lint`
 
-Every new parameter goes in `nextflow.config`, `nextflow_schema.json` and `docs/usage.md`; every change in `CHANGELOG.md`.
+Every new parameter goes in `nextflow.config`, `nextflow_schema.json` and, if most users need it, `docs/usage.md`; every change in `CHANGELOG.md`.
+
+**Any species, any populations.** Nothing in the code may assume one organism or study:
+
+- no built-in rate, length or threshold that holds for one species only: read it from the data, or ask for it;
+- examples use neutral names (`PopA`, `Mainland`, `Islands`), not those of a real study (`tests/unit/test_any_species.py` checks);
+- population names come from the user: they can look like numbers or dates, or hold `-` and `.`;
+- coordinates, an outgroup, collection years and rates are all optional.

@@ -27,12 +27,12 @@ import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 PIPELINE = os.path.dirname(HERE)
-CLARK_PARTITIONS = ("day-long-cpu", "week-long-cpu", "bio")   # defaults of the tiered SLURM scheme
+CLARK_PARTITIONS = ("day-long-cpu", "week-long-cpu", "bio")   # Clark University's cluster has a profile (-profile clark)
 sys.path.insert(0, HERE)
 import make_samplesheet as ms  # noqa: E402
 
 MIN_JAVA = 17
-MIN_NEXTFLOW = (24, 4, 0)
+MIN_NEXTFLOW = (25, 10, 4)          # nextflow.config, manifest.nextflowVersion
 
 
 def pipeline_version():
@@ -560,8 +560,12 @@ def main():
             if sy:
                 P["sample_years"] = sy
     if not P.get("pop_coords"):
-        P["pop_coords"] = ask.ask("pop_coords", "population coordinates CSV (population,latitude,longitude)",
-                                  kind="path", required=True)
+        pc = ask.ask("pop_coords", "population coordinates CSV (population,latitude,longitude; blank: none, which skips the "
+                                   "search for the geographic origin)", kind="path")
+        if pc:
+            P["pop_coords"] = pc
+        else:
+            P["skip_origin"] = True
     if make and os.path.exists(os.path.join(run_dir, "sample_coords.csv")):
         if ask.yesno("use_sample_coords", "use the specimens' own coordinates for per-specimen ψ?", default=False):
             P["sample_coords"] = os.path.join(run_dir, "sample_coords.csv")
@@ -577,9 +581,9 @@ def main():
         print("  no outgroup: spectra will be folded and ψ needs INFO/AA in the VCF (or it is skipped)")
 
     P["ploidy"] = ask.ask("ploidy", "ploidy of the genotypes", "auto", choices=["auto", "haploid", "diploid"],
-                          help="auto decides from the calls. Dikaryotic fruiting-body tissue called as diploid is "
-                               "'diploid'; monokaryons or haploid calls are 'haploid'. For a few haploid samples "
-                               "among diploid ones (e.g. monokaryotic cultures), keep auto/diploid and mark them in "
+                          help="auto decides from the calls. Haploid organisms, also if they were called as diploid, are "
+                               "'haploid'; tissue with two genomes per cell (dikaryotic fungi) is 'diploid'. For a few "
+                               "haploid samples among diploid ones, keep auto/diploid and mark them in "
                                "a ploidy column of the metadata (or --sample_ploidy).")
 
     allpops = populations_of(P)
@@ -621,8 +625,10 @@ def main():
         P["pop_sets"] = ps
 
     print("\n--- dating (calendar dates need a generation time and, on the VCF route, the callable length)")
-    mu = ask.ask("mutation_rate", "mutation rate per site per generation (blank: the pipeline's default, a published "
-                                  "estimate for Schizophyllum commune, with its range)", kind="float", check=positive)
+    mu = ask.ask("mutation_rate", "mutation rate of your organism, per site per generation (blank: split times stay relative)",
+                 kind="float", check=positive,
+                 help="There is no default: rates differ a hundredfold between organisms. docs/usage.md, 'Which mutation rate?', "
+                      "lists published ones.")
     if mu:
         P["mutation_rate"] = mu
     if route == "vcf":
@@ -681,8 +687,8 @@ def main():
     if ex == "slurm":
         parts = env.get("partitions", [])
         tiers = all(t in parts for t in CLARK_PARTITIONS)
-        if ask.given.get("slurm_scheme") == "clark":     # answers files from before 1.22.0
-            ask.given["slurm_scheme"] = "tiered"
+        if ask.given.get("slurm_scheme") == "clark":     # Clark's cluster, also when setup runs elsewhere
+            ask.given["slurm_scheme"], tiers = "tiered", True
         scheme = ask.ask("slurm_scheme", "partitions: one for every job, or tiered (short / long / unlimited "
                          "partitions by job length, moving up a tier on retry)",
                          "tiered" if tiers else "single", choices=["single", "tiered"],
@@ -699,7 +705,7 @@ def main():
                     return "three whole numbers of hours"
                 return None
             P["slurm_queues"] = A["slurm_queues"] = ask.ask("slurm_queues", "partitions short,long,unlimited",
-                                        ",".join(CLARK_PARTITIONS), check=lambda v: three(v, "str"))
+                                        ",".join(CLARK_PARTITIONS) if tiers else None, required=True, check=lambda v: three(v, "str"))
             P["slurm_hours"] = A["slurm_hours"] = ask.ask("slurm_hours", "hours each may run, just under its limit (short,long,"
                                        "unlimited; 1440 = 60 days)", "23,143,1440",
                                        check=lambda v: three(v, "int"))

@@ -25,7 +25,7 @@ def rows(path):
 
 
 def fake_run(tmp_path):
-    """A finished run shaped like the P. cubensis one: Antilles with three lineages (two related samples in L1),
+    """A finished run: Antilles with three lineages (two related samples in L1),
     USA with four single-sample lineages, Asia one lineage."""
     res = tmp_path / "results"
     pm = {"A1": "Antilles", "A2": "Antilles", "A3": "Antilles", "A4": "Antilles", "A5": "Antilles", "A6": "Antilles",
@@ -157,3 +157,14 @@ def test_refine_finds_the_outgroup_itself(tmp_path):
     assert p.returncode == 0, p.stderr
     s = {r["sample"]: r for r in rows(f"{out}_samples.tsv")}
     assert s["O1"]["new_population"] == "OUT" and s["O2"]["action"] == "unchanged"
+
+
+def test_refine_without_coordinates(tmp_path):
+    """Data without coordinates (--skip_origin) can be refined too: the new populations just get none."""
+    res = fake_run(tmp_path)
+    out = tmp_path / "ref" / "refined"
+    p = subprocess.run([sys.executable, os.path.join(ROOT, "scripts", "refine_populations.py"), "--results", res,
+                        "--popmap", tmp_path / "popmap.txt", "--outgroup", "OUT", "--out", out], capture_output=True, text=True)
+    assert p.returncode == 0, p.stdout + p.stderr
+    assert (tmp_path / "ref" / "refined_pop_coords.csv").read_text().split() == ["population,latitude,longitude"]
+    assert "Antilles_L2" in (tmp_path / "ref" / "refined_popmap.txt").read_text()

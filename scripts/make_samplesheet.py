@@ -379,7 +379,7 @@ def alias_map(meta, prob=None):
 
 def match_alias(stem, amap):
     """A file whose name holds a sample's alternative ID as whole _-separated pieces (case and punctuation
-    ignored): Psilocybe_cubensis_NY-1593935_R1 holds catalog NY1593935."""
+    ignored): Genus_species_NY-1593935_R1 holds catalog NY1593935."""
     if not amap:
         return None
     toks = stem.split("_")

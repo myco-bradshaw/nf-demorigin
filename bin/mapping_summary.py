@@ -81,7 +81,7 @@ def main():
     if low_map:
         warnings.append(f"{len(low_map)} sample(s) map poorly to the reference (< {a.min_mapping_rate:.0%} of reads): "
                         + ", ".join(low_map[:8]) + ("…" if len(low_map) > 8 else "")
-                        + ". Herbarium material often carries bacterial/fungal contaminant DNA; a low rate also "
+                        + ". Museum material often carries DNA of bacteria and fungi; a low rate also "
                           "follows from a divergent reference.")
     if low_depth:
         md = f"; genotypes below --min_gt_depth {a.min_gt_depth:g} are set to missing" if a.min_gt_depth else ""

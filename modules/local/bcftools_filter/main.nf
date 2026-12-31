@@ -37,6 +37,14 @@ process BCFTOOLS_FILTER {
     def subset      = keep_samples ? "-S ${keep_samples} --force-samples" : ''
     def og          = params.outgroup_pop ?: ''
     """
+    # the statistics read one or two alleles per genotype
+    ploidy=\$(bcftools query -f '[%GT\\n]' ${vcf} 2> /dev/null | head -n 200000 | awk '{n=split(\$1, a, /[\\/|]/); if (n > m) m = n} END {print m+0}' || true)
+    if [ "\${ploidy:-0}" -gt 2 ]; then
+        echo "ERROR: genotypes with \$ploidy alleles in ${vcf}: only haploid and diploid samples are supported." >&2
+        echo "Call the polyploid samples as diploid, or take them out of the VCF (bcftools view -s ^NAME)." >&2
+        exit 1
+    fi
+
     # 1. subset to QC-passing samples (AC/AN recomputed), drop sites no longer polymorphic
     bcftools view --threads ${task.cpus} ${subset} -m2 -M2 -v snps ${args} ${vcf} -Ou \\
         | bcftools view --min-ac 1:minor -Ob -o step0.bcf
