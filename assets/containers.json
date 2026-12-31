@@ -23,5 +23,11 @@
         "md5": "d3fe05724c51a2c5ba859d4739fec846",
         "docker": "community.wave.seqera.io/library/procps-ng_gatk4_bwa-mem2_fastp_pruned:3b3e581cd7900c28",
         "singularity": "oras://community.wave.seqera.io/library/procps-ng_gatk4_bwa-mem2_fastp_pruned:5d1975470e8e3c9d"
+    },
+    "diyabc": {
+        "environment": "containers/environment.diyabc.yml",
+        "md5": "",
+        "docker": "",
+        "singularity": ""
     }
 }

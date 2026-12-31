@@ -107,6 +107,22 @@ run ok "" test --callable_length 40000000 --generation_time_range 0.5,2 --sample
 run ok "" test --callable_length 40000000 --dating_rate temporal --sample_years "$here/tests/data/sample_years.csv"
 run ok "" test --mutation_rate_default 0 --temporal_signal false --sample_years "$here/tests/data/sample_years.csv"
 run fail "dating_rate" test --dating_rate sometimes
+# --- demographic method: DIYABC Random Forest instead of, or beside, GADMA; the haplotype checks' switch
+run ok "" test --demography diyabc --diyabc_source P0 --diyabc_regions 'P1,P2,P3' --diyabc_second_arrival P3
+diy=$(count ":DIYABC_SIMULATE ("); fits=$(count ":GADMA_INFERENCE:")
+if [ "$diy" -ge 2 ] && [ "$fits" -eq 0 ]; then echo "PASS   $diy DIYABC runs, no GADMA"
+else echo "FAIL   $diy DIYABC runs, $fits GADMA steps"; fails=$((fails + 1)); fi
+run ok "" test --demography 'gadma,diyabc' --diyabc_source P0 --diyabc_regions 'P1,P2' --sample_years "$here/tests/data/sample_years.csv"
+run ok "" test --demography none --skip_haplotype_checks
+if grep -qE ":(GADMA|DIYABC|HAPLOTYPE)[A-Z_]*" "$root/case$n/run.log"; then echo "FAIL   --demography none ran a model"; fails=$((fails + 1)); fi
+printf '[populations]\nP0 P1\n[scenario a | a]\nN1 N1\n0 sample 1\n0 sample 2\nt0 merge 1 2\n' > "$root/histories.txt"
+run ok "" test --demography diyabc --diyabc_scenarios "$root/histories.txt" --skip_haplotype_checks
+run ok "" test --demography 'gadma,diyabc' --diyabc_source P0 --diyabc_regions 'P1,P2' --pilot
+run fail "choose gadma, diyabc" test --demography bpp
+run fail "needs to know what to compare" test --demography diyabc
+run fail "name population(s) this run does not have: PX" test --demography diyabc --diyabc_source P0 --diyabc_regions 'P1,PX'
+run fail "is not one of --diyabc_regions" test --demography diyabc --diyabc_source P0 --diyabc_regions 'P1,P2' --diyabc_second_arrival P4
+run fail "takes two or three different populations" test --demography diyabc --diyabc_source P0 --diyabc_regions 'P1,P2,P3,P4'
 # Nextflow's strict syntax (the default parser from 26.04): the calling route with lanes and libraries.
 # Nextflow 25.10's preview of it drops the params of configs a profile includes (fixed in 26.04), so these run
 # on 26.04 or later only.

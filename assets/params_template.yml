@@ -35,6 +35,13 @@ ploidy: auto                             # auto | haploid | diploid
 # sample_years: /path/to/years.csv       # sample,year: herbarium/museum specimens (old-sample analyses)
 # old_sample_year: 1950                  # specimens before this count as old
 
+# ------------------------------------------------------------------ demographic method
+# demography: gadma                      # gadma (tree, sizes, times), diyabc (order of colonisation), 'gadma,diyabc' or none
+# diyabc_source: PopA                    # diyabc: the population the others were colonised from
+# diyabc_regions: 'PopB,PopC,PopD'       # diyabc: the 2-3 regions whose order of colonisation is asked
+# diyabc_second_arrival: PopD            # diyabc: a region that may have been colonised twice
+# recombination_rate: 20                 # cM per Mb, only if measured: ages of crashes in generations
+
 # ------------------------------------------------------------------ demographic models (GADMA)
 pop_sets: auto                           # 'A,B,C;A,D' (2-3 populations per set) or auto (from structure)
 # topologies: all                        # all three trees of each set, supported (only the tree the data support), or fixed (order as given)
@@ -58,6 +65,7 @@ origin_pops: 'PopA,PopB,PopC'            # populations of the native/source rang
 # ------------------------------------------------------------------ switch parts off
 # skip_structure: true
 # skip_origin: true
-# skip_gadma: true
+# skip_gadma: true                       # the same as leaving gadma out of demography
+# skip_haplotype_checks: true
 # skip_museum_bias: true
 # pilot: true                            # one quick GADMA fit to time the real run first

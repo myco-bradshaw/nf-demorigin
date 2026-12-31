@@ -17,7 +17,7 @@ JSON_PATH = os.path.join(ROOT, "assets", "containers.json")
 CONFIG_PATHS = {"docker": os.path.join(ROOT, "conf", "containers_docker.config"),
                 "singularity": os.path.join(ROOT, "conf", "containers_singularity.config")}
 LABELS = {"python": "demorigin_python", "gadma": "demorigin_gadma", "tools": "demorigin_tools",
-          "calling": "demorigin_calling"}
+          "calling": "demorigin_calling", "diyabc": "demorigin_diyabc"}
 
 
 def load():

@@ -179,6 +179,86 @@
                 }
             }
         },
+        "demography_options": {
+            "title": "Demographic method and DIYABC Random Forest",
+            "type": "object",
+            "fa_icon": "fas fa-route",
+            "description": "Which demographic method(s) to run, and the settings of DIYABC Random Forest (GADMA has its own group below).",
+            "properties": {
+                "demography": {
+                    "type": "string",
+                    "default": "gadma",
+                    "description": "Demographic method(s): gadma, diyabc, 'gadma,diyabc' or none.",
+                    "help_text": "gadma fits trees, population sizes, split times and migration to the site frequency spectrum. diyabc (DIYABC Random Forest) simulates data under every order in which a few regions can be colonised and asks which order the data resemble: it needs --diyabc_source and --diyabc_regions, takes hours instead of days, gives no dates and cannot model migration that goes on for long. The haplotype checks, psi/TDOA and the diversity cline run whatever is chosen."
+                },
+                "diyabc_source": {
+                    "type": "string",
+                    "description": "Population the regions were colonised from (the oldest)."
+                },
+                "diyabc_regions": {
+                    "type": "string",
+                    "description": "The two or three populations whose order of colonisation is asked, e.g. 'A,B,C'.",
+                    "help_text": "Every order is compared, each region founded by few individuals from the one before. For more regions, or other histories, give --diyabc_scenarios."
+                },
+                "diyabc_second_arrival": {
+                    "type": "string",
+                    "description": "One of the regions that may have been colonised twice: adds one such history for every first region."
+                },
+                "diyabc_scenarios": {
+                    "type": "string",
+                    "format": "file-path",
+                    "description": "Your own histories, instead of --diyabc_source and --diyabc_regions.",
+                    "help_text": "A text file with the sections [populations], [scenario GROUP | NAME], [priors] and [conditions] in DIYABC's scenario language. Every run writes the file it used to diyabc/scenarios.txt: edit a copy."
+                },
+                "diyabc_simulations": {
+                    "type": "integer",
+                    "default": 36000,
+                    "minimum": 1000,
+                    "description": "Simulated data sets per run, shared equally between the claims compared."
+                },
+                "diyabc_max_snps": {
+                    "type": "integer",
+                    "default": 10000,
+                    "minimum": 1000,
+                    "description": "Largest number of SNPs simulated and compared (drawn at random when more pass)."
+                },
+                "diyabc_min_distance": {
+                    "type": "integer",
+                    "default": 4000,
+                    "minimum": 0,
+                    "description": "Smallest distance between two SNPs, in bp (the method assumes unlinked SNPs)."
+                },
+                "diyabc_min_maf": {
+                    "type": "number",
+                    "default": 0.05,
+                    "minimum": 0,
+                    "maximum": 0.4,
+                    "description": "Smallest minor-allele frequency. Rarer variants hold most of the calling and DNA-damage errors; the simulations apply the same limit."
+                },
+                "diyabc_trees": {
+                    "type": "integer",
+                    "default": 1000,
+                    "minimum": 100,
+                    "description": "Trees per random forest."
+                },
+                "diyabc_sensitivity": {
+                    "type": "boolean",
+                    "default": true,
+                    "description": "Repeat the analysis without old specimens, without damage-type SNPs and without specimens flagged as mixed, where each applies.",
+                    "help_text": "Old specimens: collected before --old_sample_year (needs collection years). Damage-type SNPs: C/T and G/A. Mixed: flagged by the haplotype checks. A claim counts as well supported only when every run agrees."
+                },
+                "diyabc_drop_samples": {
+                    "type": "string",
+                    "description": "Comma-separated samples to leave out of one extra run."
+                },
+                "diyabc_simulator": {
+                    "type": "string",
+                    "format": "file-path",
+                    "description": "An already compiled DIYABC simulator (the program 'general').",
+                    "help_text": "Without it the simulator is compiled once from its source on GitHub, which has no conda package. The source is downloaded by the machine Nextflow runs on, not by the compute nodes."
+                }
+            }
+        },
         "gadma_options": {
             "title": "GADMA options",
             "type": "object",
@@ -534,7 +614,7 @@
             "properties": {
                 "skip_gadma": {
                     "type": "boolean",
-                    "description": "Skip the GADMA demographic models (and the steps built on them: CIs, refits, museum bias, lineage dating).",
+                    "description": "Skip the GADMA demographic models (and the steps built on them: CIs, refits, museum bias, lineage dating). The same as leaving gadma out of --demography.",
                     "default": false
                 },
                 "skip_origin": {
@@ -589,6 +669,11 @@
                 "calling_container": {
                     "type": "string",
                     "description": "Image built from containers/Dockerfile.calling (GATK4, bwa-mem2, fastp, samtools, bamUtil, pysam)."
+                },
+                "diyabc_container": {
+                    "type": "string",
+                    "default": "",
+                    "description": "Image for DIYABC Random Forest (default: the prebuilt one)."
                 },
                 "help_full": {
                     "type": "boolean",
@@ -916,6 +1001,25 @@
                 }
             }
         },
+        "haplotype_options": {
+            "title": "Haplotype checks",
+            "type": "object",
+            "fa_icon": "fas fa-grip-lines",
+            "description": "Recent crashes and founding events, read from long identical stretches of genome within and between specimens. No demographic model is used, so they check whichever is fitted.",
+            "properties": {
+                "skip_haplotype_checks": {
+                    "type": "boolean",
+                    "default": false,
+                    "description": "Skip the haplotype checks."
+                },
+                "recombination_rate": {
+                    "type": "number",
+                    "exclusiveMinimum": 0,
+                    "description": "Recombination rate in cM per Mb: turns the ages of the crashes into generations.",
+                    "help_text": "Without it only relative ages are given (this population's crash against that one's) and an upper limit from the mutation rate: ten times less recombination makes the same stretches about ten times older. No rate has been measured for Psilocybe cubensis."
+                }
+            }
+        },
         "gadma_run_control": {
             "title": "GADMA run control",
             "type": "object",
@@ -1153,6 +1257,9 @@
             "$ref": "#/$defs/filtering_options"
         },
         {
+            "$ref": "#/$defs/demography_options"
+        },
+        {
             "$ref": "#/$defs/gadma_options"
         },
         {
@@ -1160,6 +1267,9 @@
         },
         {
             "$ref": "#/$defs/structure_options"
+        },
+        {
+            "$ref": "#/$defs/haplotype_options"
         },
         {
             "$ref": "#/$defs/skip_options"

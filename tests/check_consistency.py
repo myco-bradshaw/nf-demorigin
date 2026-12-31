@@ -87,7 +87,8 @@ elif r.stdout.strip():
 # module conda environments must match the container environment of their label (copies drift otherwise)
 ENV_OF_LABEL = {"demorigin_python": "containers/environment.yml",
                 "demorigin_gadma": "containers/environment.gadma.yml",
-                "demorigin_calling": "containers/environment.calling.yml"}
+                "demorigin_calling": "containers/environment.calling.yml",
+                "demorigin_diyabc": "containers/environment.diyabc.yml"}
 for d in sorted(glob.glob(os.path.join(ROOT, "modules/local/*"))):
     main_nf = os.path.join(d, "main.nf")
     if not os.path.exists(main_nf):
@@ -99,6 +100,11 @@ for d in sorted(glob.glob(os.path.join(ROOT, "modules/local/*"))):
             want = os.path.join(ROOT, env)
             if not os.path.exists(mine) or open(mine).read() != open(want).read():
                 problems.append(f"{os.path.relpath(mine, ROOT)} differs from {env} (label {label})")
+
+# scripts the modules call must be executable (Nextflow puts bin/ on PATH; a missing bit fails only at run time)
+for f in sorted(glob.glob(os.path.join(ROOT, "bin", "*"))):
+    if os.path.isfile(f) and open(f, "rb").read(2) == b"#!" and not os.access(f, os.X_OK):
+        problems.append(f"bin/{os.path.basename(f)} is not executable (chmod +x)")
 
 print("\n".join(problems) if problems else "all consistency checks passed")
 sys.exit(1 if problems else 0)

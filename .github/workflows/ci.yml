@@ -30,7 +30,7 @@ jobs:
         run: |
           sudo apt-get update && sudo apt-get install -y --no-install-recommends bcftools
           pip install numpy==1.26.4 scipy==1.11.4 pandas==2.1.4 matplotlib==3.8.4 openpyxl==3.1.2 pysam pyflakes pytest pyyaml \
-              msprime==1.3.3 tskit==0.5.8 demes==0.2.3 moments-popgen==1.3.1
+              msprime==1.3.3 tskit==0.5.8 demes==0.2.3 moments-popgen==1.3.1 pyabcranger==0.0.72
       - name: Lint
         run: python -m pyflakes bin/*.py scripts/*.py tests/*.py tests/unit/*.py power/*.py
       - name: Consistency (params, schema, versions, environments)
@@ -153,6 +153,17 @@ jobs:
           test -s results_img_vcf/report/demorigin_report.html
           echo "== refinement"; cat results_img_vcf/refinement/refined.md
           echo "== software versions"; cat results_img_vcf/pipeline_info/demorigin_software_mqc_versions.yml
+      - name: DIYABC with the prebuilt images (compiles the simulator; the simulated history colonised P1 first)
+        run: |
+          nextflow run . -profile test,docker --outdir results_img_diyabc -ansi-log false --skip_structure --skip_origin \
+              --demography diyabc --diyabc_source P0 --diyabc_regions P1,P2,P3 --diyabc_simulations 3000 --diyabc_max_snps 1500 \
+              --diyabc_sensitivity false
+          cat results_img_diyabc/diyabc/diyabc_groups.tsv
+          python3 - <<'PY'
+          import json
+          r = json.load(open("results_img_diyabc/diyabc/diyabc_summary.json"))
+          assert r["winner"] == "P1 first", r["findings"]
+          PY
       - name: GADMA tasks (processes, run time, CPU use)
         if: always()
         run: |

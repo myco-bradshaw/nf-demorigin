@@ -5,7 +5,7 @@ from pathlib import Path
 from xml.sax.saxutils import escape
 
 OUT = Path(sys.argv[1] if len(sys.argv) > 1 else "."); OUT.mkdir(parents=True, exist_ok=True)
-W, H = 1900, 1676
+W, H = 1900, 1816
 FONT = "Helvetica, Arial, 'Liberation Sans', sans-serif"
 THEMES = {
  "light": dict(bg="#ffffff", zone="#f1f3f5", zstroke="#dde1e6", text="#1b1f24", sub="#57606a", ring="#1b1f24",
@@ -67,13 +67,13 @@ class Map:
         s.file(x, y-56, ext, kind="out", k=.72)
     def svg(s):
         return (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {W} {H}" width="{W}" height="{H}" font-family="{FONT}" role="img" aria-labelledby="t d">'
-          '<title id="t">nf-demorigin metro map</title><desc id="d">Inputs, steps, programs and outputs of the nf-demorigin Nextflow pipeline: read mapping and variant calling, VCF quality control, four lines of analysis (structure, origin, demography, dated specimens) and reporting.</desc>'
+          '<title id="t">nf-demorigin metro map</title><desc id="d">Inputs, steps, programs and outputs of the nf-demorigin Nextflow pipeline: read mapping and variant calling, VCF quality control, several lines of analysis (structure, origin, haplotypes, demography, dated specimens) and reporting.</desc>'
           f'<rect width="{W}" height="{H}" fill="{s.c("bg")}"/>' + "\n".join(s.z+s.l+s.s+s.x) + '</svg>\n')
 
 def draw(theme):
     m = Map(theme)
     m.text(34, 52, "nf-demorigin", 40, "text", "start", 700)
-    m.text(296, 52, "demographic modelling with GADMA2, and the geographic origin and spread of a species", 21, "sub", "start")
+    m.text(296, 52, "demographic modelling with GADMA2 or DIYABC, and the geographic origin and spread of a species", 21, "sub", "start")
 
     # ---------------------------------------------------------------- 1. reads
     m.zone(30, 80, 1550, 470, "1  Variant calling from reads  (--input)")
@@ -118,8 +118,8 @@ def draw(theme):
     m.station(1625,V,["Clonality"],["clonality.py"],V+10); m.out(1625,V,"tsv")
 
     # ---------------------------------------------------------------- 3. analyses
-    m.zone(30, 966, 1370, 680, "3  Population models  (four lines of evidence)", 84)
-    m.zone(1420, 966, 450, 680, "4  Report")
+    m.zone(30, 966, 1370, 820, "3  Population models  (several lines of evidence)", 84)
+    m.zone(1420, 966, 450, 820, "4  Report")
     m.text(1444, 1032, "QC tables from stages 1 and 2 also feed", 15, "sub", "start"); m.text(1444, 1051, "the report and the workbook.", 15, "sub", "start")
     RX = 1500; ry = dict(struct=1294, origin=1304, demo=1314, dated=1324)
     for i, k in enumerate(["struct","origin","demo","dated"]):
@@ -130,6 +130,8 @@ def draw(theme):
         if k == "demo":   p = [(xl,1264),(320,1264),(400,1432),(1350,1432),(1430,ry[k]),(RX,ry[k])]
         if k == "dated":  p = [(xl,1580),(1050,1580),(1140,1442),(1358,1442),(1440,ry[k]),(RX,ry[k])]
         m.line(k, head+p, r=30)
+    # DIYABC: the demography line's optional branch
+    m.line("demo", [(62,1264),(62,1726),(1384,1726),(1384,1420),(1452,1334),(RX,1334)], r=30, dash="14 8")
     m.file(1740,V+4,"vcf",["Analysis VCF","all SNPs,","LD-thinned"],"out")
 
     S = 1102
@@ -147,6 +149,7 @@ def draw(theme):
     m.file(540,1306,"csv"); m.text(577,1338,"Coordinates",15,"text","start",700,True)
     m.station(750,O,["Expansion origin (\u03c8, TDOA)"],["demorigin_tools.py"]); m.out(750,O,"tsv")
     m.station(990,O,["Diversity cline"],["demorigin_tools.py"]); m.out(990,O,"tsv")
+    m.station(1200,O,["Haplotype checks"],["haplotype_checks.py"]); m.out(1200,O,"tsv")
 
     D = 1432
     m.station(430,D,["Build SFS"],["demorigin_tools.py"]); m.out(430,D,"fs")
@@ -162,11 +165,18 @@ def draw(theme):
     m.station(585,T,["Old-specimen sensitivity"],["old_sample_sensitivity.py"]); m.out(585,T,"tsv")
     m.station(895,T,["Temporal signal"],["temporal_signal.py"]); m.out(895,T,"json")
 
+    B = 1726
+    m.text(84, B-22, "--demography diyabc", 15, "sub", "start")
+    m.station(330,B,["Write histories"],["diyabc_prepare.py"],opt=True); m.out(330,B,"txt")
+    m.station(560,B,["Simulate each history"],["DIYABC"],opt=True)
+    m.station(790,B,["Vote on the order"],["abcranger (random forest)"],opt=True)
+    m.station(1040,B,["Fit check + verdict"],["diyabc_summary.py"],opt=True); m.out(1040,B,"tsv")
+
     # ---------------------------------------------------------------- 4. report
     m.line("rep", [(RX,1309),(1790,1309)])
     for x, ext, lab in ((1500,"html",["Science report","maps, figures"]),(1645,"xlsx",["Workbook","all statistics"]),(1790,"html",["MultiQC report"])):
         m.line("grey", [(x,1384),(x,1406)], w=4, arrow=True); m.file(x,1459,ext,lab,"out")
-    m.station(1500,1294,["Report"],["make_report.py"],1324)
+    m.station(1500,1294,["Report"],["make_report.py"],1334)
     m.station(1645,1309,["Export tables"],["export_results.py"],dy=15)
     m.station(1790,1309,["Read + VCF QC"],["MultiQC"],dy=15)
 
@@ -174,7 +184,7 @@ def draw(theme):
     m.zone(1600, 80, 270, 470, "Key")
     y = 142
     for k, l in (("reads","Reads"),("hist","Historical / damaged"),("vcf","Existing VCF"),("struct","Population structure"),
-                 ("origin","Geographic origin"),("demo","Demography (GADMA2)"),("dated","Dated specimens")):
+                 ("origin","Origin and founding"),("demo","Demography"),("dated","Dated specimens")):
         m.line(k, [(1624,y),(1664,y)]); m.text(1680,y+5,l,16,"text","start"); y += 31
     y += 8
     m.s.append(f'<circle cx="1644" cy="{y}" r="11" fill="{m.c("station")}" stroke="{m.c("ring")}" stroke-width="4"/>'); m.text(1680,y+5,"Step",16,"text","start"); y += 34

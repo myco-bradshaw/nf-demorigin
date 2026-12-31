@@ -47,6 +47,26 @@ Demographic modelling with GADMA2 and inference of geographic origin and spread 
 | `transversions_only` | Keep only transversion SNPs, removing C<->T and A<->G changes that carry postmortem deamination damage in museum/historical specimens. | `boolean` | False |  |  |
 | `min_pop_call_rate` | Keep a site only if every ingroup population has at least this fraction of its samples genotyped. Replaces the global missingness filter, so low-coverage specimens only cost sites in their own population. | `number` | 0.5 |  |  |
 
+## Demographic method and DIYABC Random Forest
+
+Which demographic method(s) to run, and the settings of DIYABC Random Forest (GADMA has its own group below).
+
+| Parameter | Description | Type | Default | Required | Hidden |
+|-----------|-----------|-----------|-----------|-----------|-----------|
+| `demography` | Demographic method(s): gadma, diyabc, 'gadma,diyabc' or none. <details><summary>Help</summary><small>gadma fits trees, population sizes, split times and migration to the site frequency spectrum. diyabc (DIYABC Random Forest) simulates data under every order in which a few regions can be colonised and asks which order the data resemble: it needs --diyabc_source and --diyabc_regions, takes hours instead of days, gives no dates and cannot model migration that goes on for long. The haplotype checks, psi/TDOA and the diversity cline run whatever is chosen.</small></details>| `string` | gadma |  |  |
+| `diyabc_source` | Population the regions were colonised from (the oldest). | `string` |  |  |  |
+| `diyabc_regions` | The two or three populations whose order of colonisation is asked, e.g. 'A,B,C'. <details><summary>Help</summary><small>Every order is compared, each region founded by few individuals from the one before. For more regions, or other histories, give --diyabc_scenarios.</small></details>| `string` |  |  |  |
+| `diyabc_second_arrival` | One of the regions that may have been colonised twice: adds one such history for every first region. | `string` |  |  |  |
+| `diyabc_scenarios` | Your own histories, instead of --diyabc_source and --diyabc_regions. <details><summary>Help</summary><small>A text file with the sections [populations], [scenario GROUP | NAME], [priors] and [conditions] in DIYABC's scenario language. Every run writes the file it used to diyabc/scenarios.txt: edit a copy.</small></details>| `string` |  |  |  |
+| `diyabc_simulations` | Simulated data sets per run, shared equally between the claims compared. | `integer` | 36000 |  |  |
+| `diyabc_max_snps` | Largest number of SNPs simulated and compared (drawn at random when more pass). | `integer` | 10000 |  |  |
+| `diyabc_min_distance` | Smallest distance between two SNPs, in bp (the method assumes unlinked SNPs). | `integer` | 4000 |  |  |
+| `diyabc_min_maf` | Smallest minor-allele frequency. Rarer variants hold most of the calling and DNA-damage errors; the simulations apply the same limit. | `number` | 0.05 |  |  |
+| `diyabc_trees` | Trees per random forest. | `integer` | 1000 |  |  |
+| `diyabc_sensitivity` | Repeat the analysis without old specimens, without damage-type SNPs and without specimens flagged as mixed, where each applies. <details><summary>Help</summary><small>Old specimens: collected before --old_sample_year (needs collection years). Damage-type SNPs: C/T and G/A. Mixed: flagged by the haplotype checks. A claim counts as well supported only when every run agrees.</small></details>| `boolean` | True |  |  |
+| `diyabc_drop_samples` | Comma-separated samples to leave out of one extra run. | `string` |  |  |  |
+| `diyabc_simulator` | An already compiled DIYABC simulator (the program 'general'). <details><summary>Help</summary><small>Without it the simulator is compiled once from its source on GitHub, which has no conda package. The source is downloaded by the machine Nextflow runs on, not by the compute nodes.</small></details>| `string` |  |  |  |
+
 ## GADMA options
 
 
@@ -127,7 +147,7 @@ Demographic modelling with GADMA2 and inference of geographic origin and spread 
 
 | Parameter | Description | Type | Default | Required | Hidden |
 |-----------|-----------|-----------|-----------|-----------|-----------|
-| `skip_gadma` | Skip the GADMA demographic models (and the steps built on them: CIs, refits, museum bias, lineage dating). | `boolean` | False |  |  |
+| `skip_gadma` | Skip the GADMA demographic models (and the steps built on them: CIs, refits, museum bias, lineage dating). The same as leaving gadma out of --demography. | `boolean` | False |  |  |
 | `skip_origin` | Skip the origin inference (psi/TDOA and the diversity cline). | `boolean` | False |  |  |
 
 ## Generic options
@@ -143,6 +163,7 @@ Demographic modelling with GADMA2 and inference of geographic origin and spread 
 | `tools_container` | Image for plink/ADMIXTURE/TreeMix/minimap2/samtools (build from containers/Dockerfile.tools). | `string` |  |  |  |
 | `wave_build` | Set by -profile wave. | `boolean` | False |  | True |
 | `calling_container` | Image built from containers/Dockerfile.calling (GATK4, bwa-mem2, fastp, samtools, bamUtil, pysam). | `string` |  |  |  |
+| `diyabc_container` | Image for DIYABC Random Forest (default: the prebuilt one). | `string` |  |  |  |
 | `help_full` | Display the full detailed help message. | `boolean` |  |  |  |
 | `show_hidden` | Display hidden parameters in the help message (only works when --help or --help_full are provided). | `boolean` |  |  |  |
 | `version` | Display version and exit. | `boolean` |  |  | True |
@@ -210,6 +231,15 @@ Applied to the raw VCF before any analysis
 | `lineage_dating` | When a region holds more than one lineage on the sample tree (moderate or strong evidence), date each lineage (introduction) with a two-population GADMA fit against its source population. | `boolean` | True |  |  |
 | `lineage_min_samples` | Smallest lineage (samples) given a GADMA fit to date it; smaller lineages get only their oldest collection year. | `integer` | 3 |  |  |
 | `lineage_structure` | GADMA final structure of the two-population lineage fits (periods before, after the split). 1,2 allows a founding size after the split, so a bottleneck is not read as time. | `string` | 1,2 |  |  |
+
+## Haplotype checks
+
+Recent crashes and founding events, read from long identical stretches of genome within and between specimens. No demographic model is used, so they check whichever is fitted.
+
+| Parameter | Description | Type | Default | Required | Hidden |
+|-----------|-----------|-----------|-----------|-----------|-----------|
+| `skip_haplotype_checks` | Skip the haplotype checks. | `boolean` | False |  |  |
+| `recombination_rate` | Recombination rate in cM per Mb: turns the ages of the crashes into generations. <details><summary>Help</summary><small>Without it only relative ages are given (this population's crash against that one's) and an upper limit from the mutation rate: ten times less recombination makes the same stretches about ten times older. No rate has been measured for Psilocybe cubensis.</small></details>| `number` |  |  |  |
 
 ## GADMA run control
 

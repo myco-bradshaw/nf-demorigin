@@ -24,6 +24,12 @@ results/
 ├── sfs/                     <set>__<order>.fs (dadi/moments format) + .json (projections, sites used, site_fraction)
 ├── tree_check/              <set>.tree_check.tsv/.json: which tree each set of three supports, before any fit (pairwise
 │                            difference, Fst, shared derived alleles, bootstrap support; status clear / unclear / conflict)
+├── haplotype_checks/        haplotype_checks.json (findings, crash ages) and .png; haplotype_specimens.tsv (identical
+│                            stretches per specimen, flags), _population_pairs.tsv and _specimen_pairs.tsv (sharing),
+│                            _linkage.tsv (r² by distance)
+├── diyabc/                  (--demography diyabc) diyabc_summary.json (findings) and .png; diyabc_groups.tsv (votes per claim),
+│                            diyabc_histories.tsv (per history), diyabc_runs.tsv (data of each run, does it fit);
+│                            scenarios.txt: the histories compared (edit a copy for --diyabc_scenarios)
 ├── gadma/<set>/             full GADMA output directory per topology run + params file
 ├── gadma_summary/<set>/     .summary.json (topology, splits, sizes, migrations, recomputed logL), demes YAML, demesdraw plot
 ├── ancestral/ (in prepare)  ancestral_alleles.summary.tsv/json: SNPs polarised per outgroup
@@ -62,7 +68,7 @@ results/
     └── execution report / timeline / trace / DAG
 ```
 
-**Excel workbook (`tables/demorigin_results.xlsx`).** A README sheet describes every sheet and its key columns. Sheets: Summary (report conclusions), Run_info (versions, command line, every parameter), Read_mapping, Callable_sites (with `--input`), Genotype_QC_samples, Genotype_QC_populations, QC_site_filters, QC_samples, QC_clone_groups, QC_relatedness, QC_PCA, Population_stats (He, π, θW, Tajima's D), Psi_pairs, Psi_specimen_pairs, Psi_specimen_points, Origin_estimates, Topology_ranking, Model_tests, GADMA_runs (units, effective length, runtime, resumes, reused), GADMA_repeats, Repeat_parameters, GADMA_CI_refit, Clonality_rbard, Goodness_of_fit, Trio_consistency, Trio_time_order, Split_timeline, Split_timeline_checks, Pilot_summary, Sensitivity_*, GADMA_parameter_CI, GADMA_demes, GADMA_epochs, GADMA_splits, GADMA_migration, Software_versions, References. Sheets appear only when the step ran. Numbers are stored as numbers, headers are frozen, and every sheet has filters.
+**Excel workbook (`tables/demorigin_results.xlsx`).** A README sheet describes every sheet and its key columns. Sheets: Summary (report conclusions), Run_info (versions, command line, every parameter), Read_mapping, Callable_sites (with `--input`), Genotype_QC_samples, Genotype_QC_populations, QC_site_filters, QC_samples, QC_clone_groups, QC_relatedness, QC_PCA, Population_stats (He, π, θW, Tajima's D), Psi_pairs, Psi_specimen_pairs, Psi_specimen_points, Origin_estimates, DIYABC_claims, DIYABC_histories, DIYABC_runs, Haplotype_specimens, Haplotype_pop_pairs, Haplotype_specimen_pairs, Haplotype_linkage, Topology_ranking, Model_tests, GADMA_runs (units, effective length, runtime, resumes, reused), GADMA_repeats, Repeat_parameters, GADMA_CI_refit, Clonality_rbard, Goodness_of_fit, Trio_consistency, Trio_time_order, Split_timeline, Split_timeline_checks, Pilot_summary, Sensitivity_*, GADMA_parameter_CI, GADMA_demes, GADMA_epochs, GADMA_splits, GADMA_migration, Software_versions, References. Sheets appear only when the step ran. Numbers are stored as numbers, headers are frozen, and every sheet has filters.
 
 **Software versions.** Every module records the versions of the tools and Python libraries it actually used, including GADMA, moments, dadi, demes, numpy, scipy and matplotlib, not just the scripts. These records are merged at the end of the run.
 
