@@ -96,6 +96,8 @@ def findings(plan, runs):
         out.append(("caveat", f"DIYABC's simulations do not reproduce the data in {listed([r['id'] for r in bad])}; those votes are not used."))
     out.append(("caveat", "DIYABC compares only the histories it was given: a region that was not sampled, or migration that went on for long, "
                           "can make the wrong order look best. Its times and sizes are relative, not dates."))
+    if plan.get("note"):
+        out.append(("note", plan["note"]))
     return out, level, (groups[win] if level != "unresolved" else None), [groups[i] for i in ruled]
 
 

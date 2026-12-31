@@ -9,6 +9,7 @@ process DIYABC_PREPARE {
     input:
     tuple val(meta), path(vcf)      // every filtered SNP (not LD-thinned)
     path popmap
+    path regions, stageAs: 'regions/*'     // the original regions' popmap (used if popmap lacks a named population), or []
     path years                      // collection years, or []
     path checks                     // haplotype_checks.json, or []
     path scenarios, stageAs: 'given_scenarios.txt'     // --diyabc_scenarios, or []
@@ -23,7 +24,8 @@ process DIYABC_PREPARE {
     def histories = scenarios ? "--scenarios given_scenarios.txt"
         : "--source ${params.diyabc_source} --regions ${params.diyabc_regions.toString().replaceAll(/\s/, '')}" +
           (params.diyabc_second_arrival ? " --second-arrival ${params.diyabc_second_arrival}" : '')
-    def opt = [ years ? "--sample-years ${years} --old-sample-year ${params.old_sample_year}" : '',
+    def opt = [ regions ? "--region-popmap ${regions}" : '',
+                years ? "--sample-years ${years} --old-sample-year ${params.old_sample_year}" : '',
                 checks ? "--haplotype-checks ${checks}" : '',
                 params.diyabc_drop_samples ? "--drop '${params.diyabc_drop_samples}'" : '',
                 params.transversions_only ? '--transversions-only' : '',

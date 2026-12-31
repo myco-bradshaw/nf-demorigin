@@ -311,6 +311,7 @@ A wrong claim was ruled out in 81% of cases, the true one in 2%. The thresholds 
 
 `HAPLOTYPE_CHECKS` reads recent history from long stretches of genome, which allele frequencies ignore. If few founders carried a population, its members inherited the same long pieces; recombination and new mutations cut them up a little more every generation.
 
+- **Every region that passed the QC** is included, also those a refinement leaves out of the models.
 - **Within specimens:** stretches without a heterozygous site and with at least 20 genotyped SNPs (runs of homozygosity; McQuillan et al. 2008), as the share of the genome in stretches longer than 10, 20, 50 and 100 kb. Diploid samples only.
 - **Between specimens:** stretches in which two specimens never show opposite homozygotes, so they can share a copy. A mismatch with no other within 5 kb counts as a genotyping error.
 - **A crash** is reported where the median specimen has at least 5 points more of its genome in stretches over 20 kb than in the most diverse population, the baseline.

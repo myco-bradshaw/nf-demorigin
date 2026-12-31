@@ -113,6 +113,8 @@ diy=$(count ":DIYABC_SIMULATE ("); fits=$(count ":GADMA_INFERENCE:")
 if [ "$diy" -ge 2 ] && [ "$fits" -eq 0 ]; then echo "PASS   $diy DIYABC runs, no GADMA"
 else echo "FAIL   $diy DIYABC runs, $fits GADMA steps"; fails=$((fails + 1)); fi
 run ok "" test --demography 'gadma,diyabc' --diyabc_source P0 --diyabc_regions 'P1,P2' --sample_years "$here/tests/data/sample_years.csv"
+# P3 is left out by the refinement table: DIYABC falls back to the original regions
+run ok "" test --demography diyabc --diyabc_source P0 --diyabc_regions 'P2,P3' --refine_populations "$root/refine_samples.tsv" --pop_coords "$root/refine_coords.csv"
 run ok "" test --demography none --skip_haplotype_checks
 if grep -qE ":(GADMA|DIYABC|HAPLOTYPE)[A-Z_]*" "$root/case$n/run.log"; then echo "FAIL   --demography none ran a model"; fails=$((fails + 1)); fi
 printf '[populations]\nP0 P1\n[scenario a | a]\nN1 N1\n0 sample 1\n0 sample 2\nt0 merge 1 2\n' > "$root/histories.txt"

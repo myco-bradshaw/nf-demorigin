@@ -224,6 +224,7 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--vcf", required=True, help="filtered VCF with every SNP (not LD-thinned)")
     ap.add_argument("--popmap", required=True)
+    ap.add_argument("--region-popmap", default=None, help="popmap used instead when --popmap (refined populations) lacks a named one")
     ap.add_argument("--source", default=None, help="population the regions were colonised from")
     ap.add_argument("--regions", default=None, help="the two or three colonised populations, comma-separated")
     ap.add_argument("--second-arrival", default=None, help="a region that may have been colonised twice")
@@ -259,6 +260,13 @@ def main():
 
     popmap, years = read_popmap(a.popmap), read_years(a.sample_years)
     missing = [p for p in pops if p not in popmap.values()]
+    plan["note"] = ""
+    if missing and a.region_popmap:
+        regions = read_popmap(a.region_popmap)
+        if all(p in regions.values() for p in pops):
+            plan["note"] = f"DIYABC used the original regions: the refined populations do not include {', '.join(missing)}."
+            print("note: " + plan["note"], file=sys.stderr)
+            popmap, missing = regions, []
     if missing:
         sys.exit(f"No sample of {', '.join(missing)} in the popmap (it has {', '.join(sorted(set(popmap.values())))})")
     region = {s: p for s, p in popmap.items() if p in pops}

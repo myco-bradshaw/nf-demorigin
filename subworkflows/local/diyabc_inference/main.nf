@@ -10,7 +10,8 @@ include { DIYABC_SUMMARY  } from '../../../modules/local/diyabc_summary/main'
 workflow DIYABC_INFERENCE {
     take:
     ch_vcf       // [ meta, vcf ]: every filtered SNP
-    ch_popmap    // the population models' popmap
+    ch_popmap    // the population models' popmap (refined, if a refinement is used)
+    ch_regions   // the original regions' popmap when a refinement is used, or []: taken if the refined one lacks a population
     ch_years     // collection years, or []
     ch_checks    // haplotype_checks.json, or []
 
@@ -33,7 +34,7 @@ workflow DIYABC_INFERENCE {
     }
 
     DIYABC_PREPARE (
-        ch_vcf, ch_popmap, ch_years, ch_checks,
+        ch_vcf, ch_popmap, ch_regions, ch_years, ch_checks,
         params.diyabc_scenarios ? channel.value(file(params.diyabc_scenarios, checkIfExists: true)) : channel.value([])
     )
     ch_runs = DIYABC_PREPARE.out.runs.flatten().map { run -> [ run.name ] + ['obs.snp', 'headerRF.txt', 'run.json'].collect { f -> run.resolve(f) } }

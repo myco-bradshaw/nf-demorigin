@@ -500,6 +500,7 @@ Separately, a claim is **ruled out** when fewer than 1% of the data sets simulat
 - **"Does not fit" ends the matter for that run.** If no history can reproduce the data, the votes mean nothing: write histories that differ more.
 - **It only compares what you gave it.** A region nobody sampled, or steady migration between regions, can make the wrong order look best. When the haplotype checks, ψ and DIYABC disagree, suspect one of these first.
 - **No dates.** Sizes and times in the simulations are relative to each other.
+- **With `--refine_populations`,** DIYABC uses the refined populations. If one you name was left out of them, it uses the original regions and says so.
 
 **Your own histories.** Every run writes the histories it compared to `diyabc/scenarios.txt`. Edit a copy and give it back with `--diyabc_scenarios my_histories.txt` (instead of `--diyabc_source` and `--diyabc_regions`):
 

@@ -137,7 +137,7 @@ workflow DEMORIGIN {
     def use_diyabc = 'diyabc' in methods && !params.pilot
     if (use_gadma && !refining) gadmaPlan(sample_pop.collect { it[1] }, true)
     if (use_diyabc && refinement.mode in ['off', 'table'])
-        checkDiyabcPopulations(modelPopNames(sample_pop, refine))
+        checkDiyabcPopulations(modelPopNames(sample_pop, refine) + modelPopNames(sample_pop, [:]))
 
     //
     // 1. VCF QC (site + genotype filters, sample QC, clone correction) and final filtering
@@ -298,12 +298,13 @@ workflow DEMORIGIN {
     }
 
     //
-    // 2b. Haplotype checks: recent crashes and founding events from long identical stretches (no model needed)
+    // 2b. Haplotype checks: recent crashes and founding events from long identical stretches. No model, so every region
+    //     that passed the QC is in, also those a refinement leaves out of the models
     //
     ch_haplotype = channel.value([])
     ch_hap_json  = channel.value([])
     if (!params.skip_haplotype_checks && !params.pilot) {
-        HAPLOTYPE_CHECKS ( PREPARE_DATA.out.vcf, ch_popmap_model )
+        HAPLOTYPE_CHECKS ( PREPARE_DATA.out.vcf, ch_popmap_qc )
         ch_hap_json  = HAPLOTYPE_CHECKS.out.json.first()
         ch_haplotype = HAPLOTYPE_CHECKS.out.json.mix(HAPLOTYPE_CHECKS.out.tsv, HAPLOTYPE_CHECKS.out.png).flatten().collect()
         ch_versions  = ch_versions.mix(HAPLOTYPE_CHECKS.out.versions)
@@ -314,7 +315,7 @@ workflow DEMORIGIN {
     //
     ch_diyabc = channel.value([])
     if (use_diyabc) {
-        DIYABC_INFERENCE ( PREPARE_DATA.out.vcf, ch_popmap_model, ch_years, ch_hap_json )
+        DIYABC_INFERENCE ( PREPARE_DATA.out.vcf, ch_popmap_model, refining ? ch_popmap_qc : channel.value([]), ch_years, ch_hap_json )
         ch_diyabc   = DIYABC_INFERENCE.out.files.collect()
         ch_versions = ch_versions.mix(DIYABC_INFERENCE.out.versions)
     }
@@ -689,7 +690,7 @@ def checkDiyabcPopulations(List names) {
     def asked = [ params.diyabc_source.toString() ] + params.diyabc_regions.toString().split(',').collect { it.trim() }.findAll { it }
     def gone = asked.findAll { !(it in names) }
     if (gone) error "--diyabc_source / --diyabc_regions name population(s) this run does not have: ${gone.join(', ')}. " +
-                    "It has ${names.findAll { it != params.outgroup_pop }.join(', ')}."
+                    "It has ${names.unique(false).findAll { it != params.outgroup_pop }.join(', ')}."
 }
 
 // the populations of the models under a refinement ('' = left out)

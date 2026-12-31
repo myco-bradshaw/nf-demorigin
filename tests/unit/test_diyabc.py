@@ -103,6 +103,16 @@ def test_damage_type_run_holds_only_transversions(prepared):
     assert 0.4 * a < b < 0.6 * a
 
 
+def test_original_regions_when_a_refinement_left_one_out(prepared):
+    refined = prepared / "refined.txt"
+    refined.write_text("".join(l for l in open(prepared / "pm.txt") if not l.startswith("B")))
+    args = ["diyabc_prepare.py", "--vcf", prepared / "in.vcf", "--popmap", refined, "--source", "Src", "--regions", "A,B", "--main-only",
+            "--min-distance", "2000", "--out", prepared / "reg"]
+    assert "No sample of B" in run_script(*args, check=False).stderr
+    run_script(*args, "--region-popmap", prepared / "pm.txt")
+    assert "do not include B" in json.load(open(prepared / "reg" / "plan.json"))["note"]
+
+
 def test_prepare_says_what_is_wrong(prepared):
     base = ["diyabc_prepare.py", "--vcf", prepared / "in.vcf", "--popmap", prepared / "pm.txt", "--out", prepared / "bad"]
     for extra, msg in ((["--source", "Nowhere", "--regions", "A,B"], "No sample of Nowhere"), (["--source", "Src", "--regions", "A"], "two or three"),
