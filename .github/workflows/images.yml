@@ -65,8 +65,8 @@ jobs:
           test -s results_sing/report/demorigin_report.html
       - name: Reads route without models, then again from its per-sample calls with DIYABC
         run: |
-          nextflow run . -profile test_calling,singularity --outdir results_reads -ansi-log false \
-              --demography none --skip_origin --skip_haplotype_checks
+          echo '{"outdir": "results_reads", "demography": "none", "skip_origin": true, "skip_haplotype_checks": true}' > reads.json
+          nextflow run . -profile test_calling,singularity -params-file reads.json -ansi-log false
           python3 scripts/make_samplesheet.py reads --reads results_reads/variant_calling/gvcf \
               --metadata tests/data/calling/samplesheet.csv --out from_gvcf.tsv --min-per-pop 2
           cat > params.json <<JSON
