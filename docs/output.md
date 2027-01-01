@@ -90,8 +90,8 @@ Numbers are stored as numbers, headers are frozen, and every sheet has filters.
 ## Reading the report
 
 The summary is grouped into three blocks:
-- **Answers:** origin estimates, best topologies, founder events, dated splits. An answer that carries its own warning is marked ⚠.
-- **Caveats that change interpretation:** non-convergence, poor fit, inconsistent sets, mixed samples, reference bias, removed old specimens.
+- **Answers:** the order of the populations by ψ, origin estimates that are locations, best topologies, founder events, dated splits. An answer that carries its own warning is marked ⚠.
+- **Caveats that change interpretation:** origin searches that did not find a location (`reading` in `origin_estimates.tsv`: `direction only` or `not supported`), non-convergence, poor fit, inconsistent sets, mixed samples, reference bias, removed old specimens.
 - **Data notes:** QC counts, units, descriptive statistics; collapsed by default.
 
 Each verdict's group is set where the report writes it. A few content-dependent ones (goodness of fit, repeat agreement, dating, clonality, old-specimen sensitivity) are sorted by their wording. A test builds a whole report from `tests/data/report_fixture` and fails if any warning lands among the collapsed notes.

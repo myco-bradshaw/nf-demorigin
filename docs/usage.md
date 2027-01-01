@@ -199,7 +199,7 @@ The options most runs set, by topic. Every option, with its type and default, is
 | `--min_pop_call_rate` | 0.5 | Share of its samples each population needs genotyped at a site |
 | `--clone_threshold` | 0.005 | Largest distance at which two samples count as one clone. Check it against `figures/pairwise_distance.png` |
 | `--relatedness_threshold`, `--remove_relatives` | 0.35, false | Flag related samples; keep one of each group |
-| `--exclude_mixed` | false | Leave out samples flagged as mixed or contaminated (default: report them) |
+| `--exclude_mixed` | false | Leave out samples flagged as mixed or contaminated, before relatives are looked for (default: report them) |
 | `--transversions_only` | false | Drop the SNP types that DNA damage creates |
 | `--damage_mask_bp` | unset | Reads route: bases masked at read ends. Unset: each sample's own measured damage tail |
 
@@ -377,6 +377,7 @@ This gives the genome-wide **callable length** for absolute units. With `--input
 **2. Sample QC** (`VCF_SAMPLE_QC`):
 - **Popmap check.** VCF samples missing from the popmap are dropped and reported; popmap samples missing from the VCF are listed.
 - **Missingness.** Samples above `--max_sample_missing 0.5` are removed. Old specimens (collected before `--old_sample_year`, from `--sample_years` or the samplesheet) can get a looser cap with `--max_sample_missing_old` (say 0.9), so the few that carry the temporal signal are not lost to missingness alone. Samples kept that way are listed in the QC warnings, and the old-specimen sensitivity analysis shows whether results depend on them. A sample with almost no calls (missing near 1) adds nothing at any cap.
+- **Mixed samples.** With `--exclude_mixed`, samples whose read counts show DNA of more than one individual are removed here, before clones and relatives are looked for ([how they are found](methods.md#genotype-qc-mixed-samples-reference-bias-diversity-per-bp)). Without it they stay, with a warning.
 - **Clone correction.** Pairwise distances are computed on 20,000 random SNPs. Samples within `--clone_threshold 0.005` are grouped into multilocus genotypes, and the one with the least missing data is kept.
   - Distances use **transversions only** when there are ≥ 2,000 of them, so C→T damage in a museum specimen does not separate it from its modern clone.
   - When a low-coverage pair shares fewer than 500 sites in the subsample, it is re-scored on all sites. Pairs still under 500 shared sites are listed as unresolved (`clone_pairs_unresolved`), not silently passed.
@@ -390,6 +391,7 @@ This gives the genome-wide **callable length** for absolute units. With `--input
   - **Simulated families** (unlinked sites, 20,000 SNPs): full sibs gave 0.50 (KING), haploid siblings 0.47–0.48, unrelated pairs ≤ 0.05. Two unrelated diploids with three haploid siblings flagged exactly the three. The bundled test data (no relatives) flagged nothing.
   - **Limits:**
     - Populations with fewer than 4 samples are not assessed.
+    - A sample flagged as mixed is not counted as related to anyone: false heterozygotes make unrelated samples look related.
     - The allele-sharing estimate assumes most pairs are unrelated.
     - In a strongly bottlenecked population, background relatedness rises (up to 0.28 in the test data's smallest population).
     - Simulated "haploids" made by masking a diploid's heterozygous calls are not corrected for: such calls are not haploid draws.

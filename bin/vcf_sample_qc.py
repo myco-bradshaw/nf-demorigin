@@ -337,6 +337,11 @@ def main():
                          "0.25 = half-sibs; 0 = off)")
     ap.add_argument("--remove-relatives", action="store_true",
                     help="keep one sample (least missing data) of each group of related samples")
+    ap.add_argument("--mixture", default=None,
+                    help="mixture_qc_summary.json (genotype_qc.py): samples flagged there as mixed or contaminated. Their "
+                         "relatedness to other samples does not count, and they never represent a group of clones")
+    ap.add_argument("--exclude-mixed", action="store_true",
+                    help="remove the samples --mixture flags, before clones and relatives are looked for")
     ap.add_argument("--min-overlap", type=int, default=500)
     ap.add_argument("--max-sites", type=int, default=20000)
     ap.add_argument("--min-samples-per-pop", type=int, default=4)
@@ -429,6 +434,19 @@ def main():
                         + ". They add few genotypes each; the old-specimen sensitivity analysis shows whether "
                           "the results depend on them.")
 
+    # mixed samples go before clones and relatives are looked for: with their false heterozygotes they look related to both
+    # individuals in them, and even to others, so a mixed sample could take good ones out of the data set and then go itself
+    mixed = set()
+    if a.mixture:
+        with open(a.mixture) as fh:
+            mixed = set(json.load(fh).get("mixed_samples", []))
+    if a.exclude_mixed:
+        for s in names:
+            if s in mixed and rows[s]["status"] == "keep":
+                rows[s]["status"], rows[s]["reason"] = "removed", "mixed or contaminated (read counts)"
+    # which sample of a clone group stays: one that is not mixed, then the one with the least missing data
+    worse = {s: miss[s] + (s in mixed) for s in names}
+
     idx = {s: i for i, s in enumerate(names)}
     cand = [s for s in names if rows[s]["status"] == "keep" and pm.get(s) != a.outgroup]
     ci = [idx[s] for s in cand]
@@ -463,7 +481,7 @@ def main():
     # clone correction
     clone_rows = []
     if a.clone_correct and len(cand) > 1:
-        for gnum, (rep, members) in enumerate(clone_groups(cand, Dcl, a.clone_threshold, miss), 1):
+        for gnum, (rep, members) in enumerate(clone_groups(cand, Dcl, a.clone_threshold, worse), 1):
             gid = f"MLG{gnum:03d}"
             pops = sorted({pm[cand[k]] for k in members})
             if len(pops) > 1:
@@ -486,7 +504,15 @@ def main():
         rel_pairs, rel_assessed = relatedness([cand[k] for k in kept], Gr[kept], pmax,
                                               {cand[k]: pm[cand[k]] for k in kept}, a.min_overlap,
                                               ploidy={cand[k]: SAMPLE_PLOIDY.get(cand[k], 2) for k in kept})
-        rel_groups = relative_groups(rel_pairs, a.relatedness_threshold)
+        # a mixed sample that stays (no --exclude-mixed) is no evidence that others are related to it
+        suspect = sorted({s_ for r in rel_pairs if r["relatedness"] >= a.relatedness_threshold
+                          for s_ in (r["sample_1"], r["sample_2"]) if s_ in mixed})
+        for r in rel_pairs:
+            r["related"] = r["relatedness"] >= a.relatedness_threshold and not mixed & {r["sample_1"], r["sample_2"]}
+        if suspect:
+            warnings.append(f"{', '.join(suspect)}: flagged as mixed or contaminated, so their likeness to other samples is not "
+                            "counted as relatedness (false heterozygotes make unrelated samples look related).")
+        rel_groups = relative_groups([r for r in rel_pairs if r["related"]], a.relatedness_threshold)
         for g in rel_groups:
             rmax = max(r["relatedness"] for r in rel_pairs if r["sample_1"] in g and r["sample_2"] in g)
             rep_ = min(g, key=lambda x: miss[x])
@@ -564,7 +590,6 @@ def main():
               "relatedness_allele_sharing", "relatedness_king", "mismatch", "expected_mismatch", "calibration"]
         fh.write("\t".join(rc) + "\n")
         for r in sorted(rel_pairs, key=lambda r: (r["population"], -r["relatedness"])):
-            r = dict(r, related=r["relatedness"] >= a.relatedness_threshold)
             fh.write("\t".join("" if r[c] is None else (f"{r[c]:.4g}" if isinstance(r[c], float) else str(r[c]))
                                for c in rc) + "\n")
     with open(os.path.join(a.outdir, "clone_groups.tsv"), "w") as fh:
@@ -633,6 +658,7 @@ def main():
         "removed_not_in_popmap": len(not_in_popmap),
         "removed_missingness": sum(1 for s in names if rows[s]["reason"].startswith("missing")),
         "removed_clones": sum(1 for s in names if rows[s]["reason"].startswith("clone")),
+        "removed_mixed": sum(1 for s in names if rows[s]["reason"].startswith("mixed")),
         "removed_collection_year": sum(1 for s in names if rows[s]["reason"].startswith("collected")),
         "old_specimens": len(old), "old_year": a.old_year,
         "old_removed": [{"sample": s, "year": yrs[s], "reason": rows[s]["reason"]} for s in old_removed],
