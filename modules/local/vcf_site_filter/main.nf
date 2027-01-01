@@ -107,7 +107,7 @@ process VCF_SITE_FILTER {
         # haploid samples among diploid ones (e.g. haploid cultures, male bees): their heterozygous calls -> missing,
         # then one allele per genotype (0/0 -> 0), so each counts as one chromosome downstream
         bcftools query -l s4.bcf | sort > vcf_samples.txt
-        sort -u ${haploid} | join - vcf_samples.txt > hap_in_vcf.txt || true
+        awk 'NR == FNR {v[\$1]; next} \$1 in v' vcf_samples.txt ${haploid} | sort -u > hap_in_vcf.txt
         if [ -s hap_in_vcf.txt ]; then
             awk '{print \$1" H"}' hap_in_vcf.txt > hap_sex.txt
             printf '* * * H 1\\n' > hap_ploidy.txt

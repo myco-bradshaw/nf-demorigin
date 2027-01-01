@@ -148,7 +148,7 @@ process GADMA {
         gadma_checkpointed.sh batch\$nb.params ${meta.id}_gadma_b\$nb "\$ckb" ${(params.gadma_checkpoint_minutes as int) * 60} ${params.gadma_keep_finished ? 'true' : 'false'} ${fs}
         gadma_batches.py merge ${meta.id}_gadma ${meta.id}_gadma_b\$nb
     done
-    nrep=\$(find ${meta.id}_gadma -maxdepth 1 -mindepth 1 -type d -regex '.*/[0-9]+' | wc -l)
+    nrep=\$(ls ${meta.id}_gadma | awk '/^[0-9]+\$/ {n++} END {print n+0}')       # one numbered folder per repeat
 
     read rt n_res reused < ${meta.id}_gadma/runtime.tsv
     printf '%s\\t%s\\t%s\\t%s\\t%s\\t%s\\t%s\\t%s\\t%s\\t%s\\t%s\\t%s\\t%s\\t%s\\n' "${units_mode}" "\$frac" "\$L" "\$rt" "\${DEMORIGIN_CPUS:-1}" "\$nrep" "\$n_res" "\${reused:-0}" "\$sub" "\$lgen" "${auto_L ? 'gvcf' : 'parameter'}" "\$qs" "\$qs_applied" "\$nb" > ${meta.id}_gadma/units_runtime.tsv

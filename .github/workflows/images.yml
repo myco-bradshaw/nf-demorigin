@@ -1,7 +1,8 @@
-# The prebuilt Singularity images, which most clusters use. They are built separately from the Docker ones and can differ
-# (one had no tar), so: every image must hold the tools its steps call, and DIYABC, which compiles its simulator inside its
-# image, must run through. Runs when the images or the scripts that depend on them change, weekly, and from the Actions tab.
-name: singularity images
+# The prebuilt images. Every image must hold the command-line tools its steps call: some lacked join, find, gzip or tar, and
+# a step can lose a filter that way without stopping. The Singularity images, which most clusters use, are built separately
+# from the Docker ones, so they also get a run of their own (ci.yml runs the Docker ones).
+# Runs when the images or the scripts that depend on them change, weekly, and from the Actions tab.
+name: container images
 on:
   push:
     paths:
@@ -12,24 +13,31 @@ on:
       - "bin/*.sh"
       - "tests/image_tools.py"
       - "tests/container_tmp.nf"
-      - ".github/workflows/singularity.yml"
+      - ".github/workflows/images.yml"
   schedule:
     - cron: "40 4 * * 1"
   workflow_dispatch:
 
 concurrency:
-  group: singularity-${{ github.ref }}
+  group: images-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
   tools:
+    name: tools (${{ matrix.engine }})
     runs-on: ubuntu-24.04      # the Apptainer package needs its libfuse3
+    strategy:
+      fail-fast: false
+      matrix:
+        engine: [singularity, docker]
     steps:
       - uses: actions/checkout@v4
       - uses: eWaterCycle/setup-apptainer@v2
+        if: matrix.engine == 'singularity'
       - name: Tools in every image
-        run: python3 tests/image_tools.py check singularity
+        run: python3 tests/image_tools.py check ${{ matrix.engine }}
   run:
+    name: run with Singularity images
     runs-on: ubuntu-24.04      # the Apptainer package needs its libfuse3
     steps:
       - uses: actions/checkout@v4
@@ -45,9 +53,13 @@ jobs:
         run: nextflow run tests/container_tmp.nf -c nextflow.config -profile test,singularity -ansi-log false
       - name: VCF route with DIYABC and structure
         run: |
-          nextflow run . -profile test,singularity --outdir results_sing -ansi-log false \
-              --demography diyabc --diyabc_source P0 --diyabc_regions P1,P2,P3 --diyabc_simulations 3000 --diyabc_max_snps 1500 \
-              --diyabc_sensitivity false
+          cat > params.json <<'JSON'
+          {"outdir": "results_sing", "demography": "diyabc", "diyabc_source": "P0", "diyabc_regions": "P1,P2,P3",
+           "diyabc_simulations": 3000, "diyabc_max_snps": 1500, "diyabc_sensitivity": false}
+          JSON
+          nextflow run . -profile test,singularity -params-file params.json -ansi-log false
+          echo "== call rate filter"; cat results_sing/filtered_vcf/*filter_log.tsv
+          grep -qE "^expression.INFO/NS_" results_sing/filtered_vcf/*filter_log.tsv
           test -s results_sing/diyabc/diyabc_summary.json
           test -s results_sing/structure/admixture/cv_errors.tsv
           test -s results_sing/report/demorigin_report.html
