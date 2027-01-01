@@ -11,6 +11,7 @@ on:
       - "modules/**"
       - "bin/*.sh"
       - "tests/image_tools.py"
+      - "tests/container_tmp.nf"
       - ".github/workflows/singularity.yml"
   schedule:
     - cron: "40 4 * * 1"
@@ -22,14 +23,14 @@ concurrency:
 
 jobs:
   tools:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04      # the Apptainer package needs its libfuse3
     steps:
       - uses: actions/checkout@v4
       - uses: eWaterCycle/setup-apptainer@v2
       - name: Tools in every image
         run: python3 tests/image_tools.py check singularity
   run:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04      # the Apptainer package needs its libfuse3
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -40,6 +41,8 @@ jobs:
         with:
           version: "26.04.0"
       - uses: eWaterCycle/setup-apptainer@v2
+      - name: A task's temporary folder is there inside the container
+        run: nextflow run tests/container_tmp.nf -c nextflow.config -profile test,singularity -ansi-log false
       - name: VCF route with DIYABC and structure
         run: |
           nextflow run . -profile test,singularity --outdir results_sing -ansi-log false \
