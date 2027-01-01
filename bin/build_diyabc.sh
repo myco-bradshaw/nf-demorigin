@@ -8,10 +8,24 @@ src=$1 dcmt=$2 out=$(realpath -m "$3") cpus=${4:-2}
 here="$PWD/diyabc_build"      # a fixed name: the program keeps this path, and should not differ between builds
 rm -rf "$here"
 trap 'rm -rf "$here"' EXIT
+# unpacked with Python: the prebuilt Singularity image has no tar
+unpack() {
+    python3 - "$1" "$2" <<'PY'
+import sys, tarfile
+archive, folder = sys.argv[1:]
+with tarfile.open(archive) as tar:
+    members = []
+    for m in tar.getmembers():
+        m.name = m.name.partition("/")[2]                     # without the archive's top folder
+        if m.name and (m.isfile() or m.isdir()):
+            members.append(m)
+    tar.extractall(folder, members=members)
+PY
+}
 mkdir -p "$here/src"
-tar xzf "$src" -C "$here/src" --strip-components=1
+unpack "$src" "$here/src"
 mkdir -p "$here/src/dcmt"
-tar xzf "$dcmt" -C "$here/src/dcmt" --strip-components=1      # a git submodule, which GitHub's archives leave empty
+unpack "$dcmt" "$here/src/dcmt"      # a git submodule, which GitHub's archives leave empty
 
 # conda's compilers set themselves up in activation scripts, which a container started without a login shell skips
 prefix=$(dirname "$(dirname "$(command -v cmake)")")

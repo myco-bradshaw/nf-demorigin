@@ -1,0 +1,57 @@
+# The prebuilt Singularity images, which most clusters use. They are built separately from the Docker ones and can differ
+# (one had no tar), so: every image must hold the tools its steps call, and DIYABC, which compiles its simulator inside its
+# image, must run through. Runs when the images or the scripts that depend on them change, weekly, and from the Actions tab.
+name: singularity images
+on:
+  push:
+    paths:
+      - "assets/containers.json"
+      - "conf/containers_singularity.config"
+      - "nextflow.config"
+      - "modules/**"
+      - "bin/*.sh"
+      - "tests/image_tools.py"
+      - ".github/workflows/singularity.yml"
+  schedule:
+    - cron: "40 4 * * 1"
+  workflow_dispatch:
+
+concurrency:
+  group: singularity-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  tools:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: eWaterCycle/setup-apptainer@v2
+      - name: Tools in every image
+        run: python3 tests/image_tools.py check singularity
+  run:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: nf-core/setup-nextflow@v2
+        with:
+          version: "26.04.0"
+      - uses: eWaterCycle/setup-apptainer@v2
+      - name: VCF route with DIYABC and structure
+        run: |
+          nextflow run . -profile test,singularity --outdir results_sing -ansi-log false \
+              --demography diyabc --diyabc_source P0 --diyabc_regions P1,P2,P3 --diyabc_simulations 3000 --diyabc_max_snps 1500 \
+              --diyabc_sensitivity false
+          test -s results_sing/diyabc/diyabc_summary.json
+          test -s results_sing/structure/admixture/cv_errors.tsv
+          test -s results_sing/report/demorigin_report.html
+      - name: Steps' own error messages
+        if: failure()
+        run: |
+          for d in work/*/*; do
+            [ -f "$d/.exitcode" ] && [ "$(cat "$d/.exitcode")" != 0 ] || continue
+            echo "== $d"; tail -n 40 "$d/.command.log"
+          done
