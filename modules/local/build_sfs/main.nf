@@ -16,8 +16,7 @@ process BUILD_SFS {
 
     script:
     def outgroup = params.outgroup_pop ? "--outgroup ${params.outgroup_pop}" : ''
-    def proj     = meta.projections ? "--projections ${meta.projections}" :
-                   params.projections ? "--projections ${params.projections}" : '--projections auto'
+    def proj     = "--projections ${meta.projections ?: 'auto'}"      // in the order of meta.pops
     """
     demorigin_tools.py sfs \\
         --vcf ${vcf} --popmap ${popmap} \\
@@ -39,7 +38,7 @@ END_VERSIONS
     """
     touch ${meta.id}.fs
     mkdir -p ${meta.id}_bootstrap
-    echo '{"pops": ${groovy.json.JsonOutput.toJson(meta.pops)}}' > ${meta.id}.json
+    echo '{"pops": ${groovy.json.JsonOutput.toJson(meta.pops)}, "projections": "${meta.projections ?: 'auto'}"}' > ${meta.id}.json
     echo '"${task.process}": {demorigin_tools: stub}' > versions.yml
     """
 }

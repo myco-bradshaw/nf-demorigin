@@ -43,9 +43,12 @@ workflow DEMORIGIN {
     def excluded   = readSampleList(params.exclude_samples)
     def selecting  = popsel != null || excluded
     checkPopulationTable(popsel)
-    ch_coords   = params.pop_coords
-        ? channel.fromPath(params.pop_coords, checkIfExists: true).first()
-        : channel.of(coordsFromTable(popsel)).collectFile(name: 'pop_coords_from_table.csv').first()
+    // coordinates: needed by the origin step only (without them the report has no maps)
+    def coords_text = params.pop_coords ? null : coordsFromTable(popsel)
+    def has_coords  = params.pop_coords || coords_text
+    ch_coords   = params.pop_coords ? channel.fromPath(params.pop_coords, checkIfExists: true).first()
+        : coords_text ? channel.of(coords_text).collectFile(name: 'pop_coords_from_table.csv').first()
+        : channel.value([])
     ch_call_qc  = channel.empty()
     ch_mapping  = channel.value([])
     def has_years = params.sample_years as boolean
@@ -109,6 +112,8 @@ workflow DEMORIGIN {
         sample_pop = sample_pop.findAll { e -> (popsel == null || e[1] in popsel.names || e[1] == params.outgroup_pop) && !(e[0] in excluded) }
         known      = sample_pop.collect { it[0] }
     }
+    checkPopulationNames(sample_pop)
+    if (has_coords && !params.skip_origin && !params.pilot) checkCoordinates(sample_pop, popsel)
 
     // haploid entries for samples this run does not have are probably misspelt: say so (they would be ignored)
     def unknown = ploidy_of.findAll { k, v -> v == 1 && known && !(k in known) }.keySet().sort()
@@ -271,7 +276,7 @@ workflow DEMORIGIN {
             }
             .collectFile(name: 'pop_region.tsv')
             .first()
-        if (refinement.mode != 'table') {
+        if (refinement.mode != 'table' && has_coords) {
             ch_coords_model = ch_coords.combine(REFINE_POPULATIONS.out.pop_coords)
                 .map { given, refined -> mergedCoordsText(given, refined) }
                 .collectFile(name: 'pop_coords_model.csv')
@@ -554,20 +559,72 @@ def checkPopulationTable(sel) {
               "${given ? given.join(',') : 'not set'}. Add --origin_pops '${orig.join(',')}'."
 }
 
-// population coordinates from the table (when --pop_coords is not given)
+// population coordinates from the table (when --pop_coords is not given); null when there are none and the origin
+// step, the only one that needs them, is off
 def coordsFromTable(sel) {
-    if (sel == null || sel.table == null)
-        error "Give --pop_coords (population,latitude,longitude), or a --populations table with latitude and longitude columns."
+    def needed = !params.skip_origin && !params.pilot
+    if (sel == null || sel.table == null || !sel.table.any { it.latitude != null || it.longitude != null }) {
+        if (needed)
+            error "The origin step needs a location for every population: give --pop_coords (population,latitude,longitude), or a --populations\n" +
+                  "table with latitude and longitude columns. For data without coordinates, turn that step off with --skip_origin."
+        return null
+    }
     def ing = sel.table.findAll { it.include && it.role == 'ingroup' }
     def missing = ing.findAll { it.latitude == null || it.longitude == null }.collect { it.population }
     if (missing) error "The populations table has no latitude/longitude for: ${missing.join(', ')} (or give --pop_coords)."
     return (['population,latitude,longitude'] + ing.collect { "${it.population},${it.latitude},${it.longitude}" }).join('\n') + '\n'
 }
 
-// [sample, population] pairs of a popmap file
+// [sample, population] pairs of a popmap file (a header line 'sample population' is skipped)
 def popmapEntries(path) {
     return file(path, checkIfExists: true).readLines().findAll { it.trim() && !it.trim().startsWith('#') }
         .collect { it.trim().split(/\s+/) }.findAll { it.size() >= 2 }.collect { [it[0], it[1]] }
+        .findAll { !(it[1].toLowerCase() == 'population' && it[0].toLowerCase() in ['sample', 'sample_id', 'sample_name', 'id', 'individual']) }
+}
+
+// ingroup populations without coordinates are left out of the origin search: say so, since a misspelt name in the
+// coordinates looks the same
+def checkCoordinates(List sample_pop, sel) {
+    def pops = sample_pop.collect { it[1] }.unique().findAll { it != params.outgroup_pop?.toString() }
+    def have = params.pop_coords
+        ? file(params.pop_coords, checkIfExists: true).readLines().drop(1).findAll { it.trim() }.collect { it.split(',')[0].replace('"', '').trim() }
+        : sel.table.findAll { it.latitude != null }.collect { it.population }
+    def without = pops.findAll { !(it in have) }
+    if (without.size() == pops.size())
+        error "None of the populations (${pops.join(', ')}) has coordinates; --pop_coords names ${have.take(10).join(', ') ?: 'none'}."
+    if (without)
+        log.warn "No coordinates for ${without.join(', ')}: left out of the search for the geographic origin" +
+                 (have.any { !(it in pops) && it != params.outgroup_pop?.toString() }
+                    ? " (the coordinates also name ${have.findAll { !(it in pops) && it != params.outgroup_pop?.toString() }.take(10).join(', ')}, which no sample has: misspelt?)" : ".")
+}
+
+// The files that hold GADMA's models (demes) take only names like PopA or Pop_2, and a fit whose model cannot be written is
+// lost after days, so other names stop the run at the start
+def checkNames(List names, String where) {
+    def bad = names.findAll { it && !(it ==~ /[A-Za-z][A-Za-z0-9_]*/) }
+    if (bad)
+        error "Population name(s) in ${where} that cannot be used: ${bad.collect { "'" + it + "'" }.join(', ')}. Use letters, digits and _ only,\n" +
+              "starting with a letter (for example ${bad.take(3).collect { n -> "'${n}' -> '${usableName(n)}'" }.join(', ')}), and rename them in every table and option that has them."
+}
+
+def usableName(String n) {
+    def s = n.replaceAll(/[^A-Za-z0-9_]+/, '_').replaceAll(/^_+|_+$/, '')
+    return s ==~ /[A-Za-z].*/ ? s : 'pop' + s
+}
+
+// Population names end up in file names, model parameters and trees, so they are checked once, before anything runs;
+// so are a sample listed twice with different populations and an --outgroup_pop that no sample has
+def checkPopulationNames(List sample_pop) {
+    def names = sample_pop.collect { it[1] }.unique()
+    checkNames(names, "the popmap or samplesheet")
+    def twice = sample_pop.groupBy { it[0] }.findAll { _s, r -> r.collect { it[1] }.unique().size() > 1 }
+    if (twice)
+        error "Sample(s) listed with more than one population: " +
+              twice.collect { s, r -> "${s} (${r.collect { it[1] }.unique().join(', ')})" }.take(10).join('; ')
+    if (params.outgroup_pop && names && !(params.outgroup_pop.toString() in names))
+        error "--outgroup_pop ${params.outgroup_pop}: no sample has this population. Populations: ${names.sort(false).join(', ')}"
+    if (names.findAll { it != params.outgroup_pop?.toString() }.size() < 2)
+        error "At least 2 ingroup populations are needed; found ${names.findAll { it != params.outgroup_pop?.toString() }.join(', ') ?: 'none'}."
 }
 
 // keep entries ([sample, population, ...]) of selected populations (plus the outgroup), minus excluded samples;
@@ -658,6 +715,7 @@ def checkRefinement(Map refine, List sample_pop, popsel, label) {
     if (missing_r)
         log.warn "The population refinement has no row for ${missing_r.size()} sample(s); they keep their population: ${missing_r.take(8).join(', ')}${missing_r.size() > 8 ? ', ...' : ''}"
     def model_pop_names = modelPopNames(sample_pop, refine)
+    checkNames(model_pop_names, "the population refinement")
     def n_moved = sample_pop.count { sp -> refine.containsKey(sp[0]) && refine[sp[0]] && refine[sp[0]] != sp[1] }
     def n_out = sample_pop.count { sp -> refine.containsKey(sp[0]) && !refine[sp[0]] }
     log.info "Population refinement${label ? " (${label})" : ''}: ${n_moved} sample(s) in new populations, " +

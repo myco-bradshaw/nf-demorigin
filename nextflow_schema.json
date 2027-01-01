@@ -28,13 +28,13 @@
                 },
                 "popmap": {
                     "type": "string",
-                    "description": "Tab/space separated: sample<TAB>population (GADMA popmap format). Optional with --input (built from the samplesheet).",
+                    "description": "Tab/space separated: sample<TAB>population (GADMA popmap format), one line per sample. Population names: letters, digits and _, starting with a letter. Optional with --input (built from the samplesheet).",
                     "format": "file-path",
                     "exists": true
                 },
                 "pop_coords": {
                     "type": "string",
-                    "description": "CSV with header population,latitude,longitude (decimal degrees). Not needed when the --populations table has latitude and longitude columns.",
+                    "description": "CSV with header population,latitude,longitude (decimal degrees). Needed by the search for the geographic origin; not when the --populations table has latitude and longitude columns, or with --skip_origin.",
                     "format": "file-path",
                     "exists": true,
                     "schema": "assets/schema_coords.json"
@@ -157,7 +157,7 @@
                 },
                 "thin_all": {
                     "type": "boolean",
-                    "description": "Also use the LD-thinned SNP set for the SFS, GADMA, psi and diversity (behaviour before 1.14). By default those use every SNP, since their block bootstraps and CLAIC account for linkage; thinning then applies to ADMIXTURE, PCA, TreeMix and the clonality test only.",
+                    "description": "Also use the LD-thinned SNP set for the SFS, GADMA, psi and diversity. By default those use every SNP, since their block bootstraps and CLAIC account for linkage; thinning then applies to ADMIXTURE, PCA, TreeMix and the clonality test only.",
                     "default": false
                 },
                 "thin_window": {
@@ -286,7 +286,7 @@
                 },
                 "projections": {
                     "type": "string",
-                    "description": "Comma-separated SFS projections in chromosomes (same order as the set). Default: auto per population."
+                    "description": "Chromosomes each population's spectrum is projected to, one number per population in the order of the set ('20,20,16'); every set then needs as many populations. Default: chosen per population (sample size x sites kept)."
                 },
                 "engine": {
                     "type": "string",
@@ -337,7 +337,8 @@
                 },
                 "mutation_rate": {
                     "type": "number",
-                    "description": "Mutation rate per site per generation (for absolute units)."
+                    "description": "Mutation rate of your organism, per site per generation. There is no default: without it GADMA's split times are relative (comparable between population sets, but not generations or years).",
+                    "help_text": "Published rates differ a hundredfold between organisms; docs/usage.md, 'Which mutation rate?', lists some. Give its uncertainty with --mutation_rate_range."
                 },
                 "sequence_length": {
                     "type": "integer",
@@ -466,18 +467,6 @@
                     "type": "string",
                     "pattern": "^[0-9.eE+-]+,[0-9.eE+-]+$",
                     "description": "Plausible range of the mutation rate, 'lo,hi' (per site per generation). Dated split intervals are widened to cover it (times scale with 1/rate). Write small numbers in full or as 1.0e-8 in a params file."
-                },
-                "mutation_rate_default": {
-                    "type": "number",
-                    "default": 2e-08,
-                    "description": "Mutation rate per site per generation used when --mutation_rate is not given (Baranova et al. 2015, Schizophyllum commune parent-offspring sequencing). GADMA fits in generations with it; the report re-dates with the temporal-signal rate or the default range. Set to 0 for relative units.",
-                    "minimum": 0
-                },
-                "mutation_rate_default_range": {
-                    "type": "string",
-                    "default": "3.6e-9,4.1e-8",
-                    "pattern": "^[0-9.eE+-]+,[0-9.eE+-]+$",
-                    "description": "Range used with the default rate, 'lo,hi' per site per generation. Upper end: the 95% upper bound of Baranova et al. 2015. Lower end: the Marasmius oreades rate per year (7.25e-9 per site per year; Hiltunen et al. 2019) over a 0.5-year generation."
                 },
                 "dating_rate": {
                     "type": "string",
@@ -780,7 +769,7 @@
                     "type": "string",
                     "format": "file-path",
                     "exists": true,
-                    "description": "Table of sample,ploidy (haploid/diploid, or 1/2; comma, tab or space separated) marking haploid samples among diploid ones, e.g. monokaryotic cultures among dikaryotic fruiting bodies. Their heterozygous calls become missing and each counts as one chromosome. With --input, the samplesheet's ploidy column does the same (and the samples are also called as haploid)."
+                    "description": "Table of sample,ploidy (haploid/diploid, or 1/2; comma, tab or space separated) marking haploid samples among diploid ones, e.g. haploid cultures or male bees. Their heterozygous calls become missing and each counts as one chromosome. With --input, the samplesheet's ploidy column does the same (and the samples are also called as haploid)."
                 },
                 "snp_gap": {
                     "type": "integer",
@@ -838,7 +827,7 @@
                     "default": 0.35,
                     "minimum": 0,
                     "maximum": 1,
-                    "description": "Flag sample pairs within a population whose relatedness reaches this value (0.5 = full siblings, parent and offspring, or haploid sister spores of one fruiting body; 0.25 = half-sibs; 1 = clones). Works for haploid, diploid and mixed samples; populations with fewer than 4 samples are not assessed. 0 = off."
+                    "description": "Flag sample pairs within a population whose relatedness reaches this value (0.5 = full siblings, or parent and offspring; 0.25 = half-sibs; 1 = clones). Works for haploid, diploid and mixed samples; populations with fewer than 4 samples are not assessed. 0 = off."
                 },
                 "remove_relatives": {
                     "type": "boolean",
@@ -1016,7 +1005,13 @@
                     "type": "number",
                     "exclusiveMinimum": 0,
                     "description": "Recombination rate in cM per Mb: turns the ages of the crashes into generations.",
-                    "help_text": "Without it only relative ages are given (this population's crash against that one's) and an upper limit from the mutation rate: ten times less recombination makes the same stretches about ten times older. No rate has been measured for Psilocybe cubensis."
+                    "help_text": "Without it only relative ages are given (this population's crash against that one's) and an upper limit from the mutation rate: ten times less recombination makes the same stretches about ten times older."
+                },
+                "haplotype_length": {
+                    "type": "integer",
+                    "minimum": 1000,
+                    "description": "Length in bp from which an identical stretch counts as long (default: read from the data, 20 kb or more).",
+                    "help_text": "By default the shortest length on a fixed ladder (20 kb to 10 Mb) at which such stretches fill at most a tenth of the genome in the most diverse population. Set it to compare runs that chose different lengths."
                 }
             }
         },
@@ -1077,12 +1072,13 @@
                 },
                 "slurm_queues": {
                     "type": "string",
-                    "description": "Tiered SLURM config only (conf/slurm_tiered.config): the short, long and unlimited partitions, comma-separated.",
-                    "help_text": "Most jobs go to the first, GADMA fits to the second, and anything killed for time or memory moves up a tier. Clark University's partitions are the defaults set in that file."
+                    "description": "Tiered SLURM settings only (-profile slurm_tiered): your short, long and unlimited partitions, comma-separated.",
+                    "help_text": "Most jobs go to the first, GADMA fits to the second, and anything killed for time or memory moves up a tier. -profile clark sets Clark University's.",
+                    "pattern": "^[^,]+,[^,]+,[^,]+$"
                 },
                 "slurm_hours": {
                     "type": "string",
-                    "description": "Tiered SLURM config only: the hours each tier may run, comma-separated (e.g. '23,143,1440'), just under each partition's limit.",
+                    "description": "Tiered SLURM settings only: the hours each tier may run, comma-separated (e.g. '23,143,1440'), just under each partition's limit.",
                     "pattern": "^\\s*\\d+\\s*,\\s*\\d+\\s*,\\s*\\d+\\s*$"
                 }
             }

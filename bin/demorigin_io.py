@@ -14,7 +14,7 @@ def open_any(path):
 
 
 def read_popmap(path):
-    """GADMA popmap: 'sample <whitespace> population' per line; blank lines and # comments ignored.
+    """GADMA popmap: 'sample <whitespace> population' per line; blank lines, # comments and a header line ignored.
     A non-empty line without two fields is an error (it would otherwise drop a sample silently)."""
     pm = {}
     with open(path) as fh:
@@ -25,6 +25,8 @@ def read_popmap(path):
             parts = line.split()
             if len(parts) < 2:
                 sys.exit(f"popmap {path} line {n} malformed (need: sample population): {line!r}")
+            if parts[1].lower() == "population" and parts[0].lower() in ("sample", "sample_id", "sample_name", "id", "individual"):
+                continue
             pm[parts[0]] = parts[1]
     return pm
 

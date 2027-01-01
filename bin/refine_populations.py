@@ -113,7 +113,8 @@ def main():
                     "introductions_lineages.tsv, introductions_regions.tsv and sample_qc.tsv)")
     ap.add_argument("--popmap", default=None, help="the run's popmap (sample<TAB>population); default: the "
                     "populations in the run's sample_qc.tsv (use this with the --input route)")
-    ap.add_argument("--pop-coords", required=True, help="the run's --pop_coords (population,latitude,longitude)")
+    ap.add_argument("--pop-coords", default=None, help="the run's --pop_coords (population,latitude,longitude); without "
+                    "it the refined populations get no coordinates")
     ap.add_argument("--sample-coords", default=None, help="sample,latitude,longitude: new lineages are placed at "
                     "the centre of their specimens (otherwise at their region's coordinates)")
     ap.add_argument("--outgroup", default=None, help="popmap population of the outgroup samples (never changed)")
@@ -145,7 +146,7 @@ def main():
         popmap = OrderedDict((r["sample"], r["population"]) for r in qc_rows if r.get("sample"))
     else:
         sys.exit("give --popmap (no sample_qc.tsv found in the results to take the populations from)")
-    coords = read_coords(a.pop_coords)
+    coords = read_coords(a.pop_coords) if a.pop_coords else OrderedDict()
     scoords = read_sample_coords(a.sample_coords) if a.sample_coords else {}
     drop = {x.strip() for x in a.drop_regions.split(",") if x.strip()}
     keep = {x.strip() for x in a.keep_regions.split(",") if x.strip()}
@@ -297,12 +298,16 @@ def main():
             pts = [scoords[s] for s in ss if s in scoords]
             if pts and len(pts) == len(ss):
                 (lat, lon), how = centroid(pts), "centre of its specimens (--sample-coords)"
+            elif not a.pop_coords:
+                lat = lon = ""
+                how = "none (the run has no coordinates)"
             elif reg in coords:
                 lat, lon = coords[reg]
                 how = f"coordinates of region {reg} (give --sample-coords to place lineages apart)"
             else:
                 sys.exit(f"no coordinates for {p} or its region {reg} in --pop-coords")
-            out_coords[p] = (lat, lon)
+            if lat != "":
+                out_coords[p] = (lat, lon)
         L = lin_info.get(p, {})
         warn = ""
         n_u = unrelated_count(ss)
@@ -310,7 +315,7 @@ def main():
             warn = f"{n_u} unrelated samples: the spectrum is small; expect wide intervals"
         pop_rows.append({"population": p, "region": reg, "n_samples": len(ss), "n_after_relatives": n_u,
                          "lineage_source": L.get("source", ""), "oldest_year": L.get("oldest_year", ""),
-                         "latitude": round(lat, 4), "longitude": round(lon, 4), "coordinates": how,
+                         "latitude": "" if lat == "" else round(lat, 4), "longitude": "" if lon == "" else round(lon, 4), "coordinates": how,
                          "samples": " ".join(ss), "warning": warn})
     shared = Counter((r["latitude"], r["longitude"]) for r in pop_rows if r["latitude"] != "")
     for r in pop_rows:

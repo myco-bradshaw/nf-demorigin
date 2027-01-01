@@ -23,7 +23,7 @@ process TEMPORAL_SIGNAL {
     def anc      = params.ancestral == 'aa' ? 'aa' : 'outgroup'
     def hap      = haploid ? "--haploid ${haploid}" : ''
     // the rate range under test, per site per year: fast end = fastest mutation rate / shortest generation
-    def mur = params.mutation_rate_range ?: (params.mutation_rate ? null : params.mutation_rate_default_range)
+    def mur = params.mutation_rate_range
     def gr  = params.generation_time_range ?: (params.generation_time ? "${params.generation_time},${params.generation_time}" : null)
     def rr  = ''
     if (mur && gr) {

@@ -111,7 +111,8 @@ jobs:
 
   # The prebuilt images (assets/containers.json), with real tools: the calling route (calling, python, gadma
   # images, checked against the simulated truth) and the VCF route with structure, introductions and
-  # --refine_populations auto (tools, python, gadma images). Manual / weekly, like `full`.
+  # --refine_populations auto (tools, python images), and DIYABC (diyabc image). The steps do not wait for each other's success.
+  # Manual / weekly, like `full`.
   images:
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
@@ -138,22 +139,8 @@ jobs:
           echo "== conda (containers/environment.gadma.yml)"
           conda env create -q -n gadma_bench -f containers/environment.gadma.yml
           conda run -n gadma_bench python tests/bench_gadma_env.py
-      - name: Calling route with the prebuilt images
-        run: nextflow run . -profile test_calling,docker --outdir results_img_calling -ansi-log false
-      - name: Check against the simulated truth
-        run: python3 tests/check_truth.py results_img_calling
-      - name: VCF route with the prebuilt images, structure and --refine_populations auto (no GADMA)
-        run: |
-          # GADMA already ran in the calling route above: here the tools image, structure and the refinement,
-          # with the model steps that build on GADMA left out (a dozen fits do not fit a 4-CPU runner's hours)
-          nextflow run . -profile test,docker --outdir results_img_vcf -ansi-log false \
-              --refine_populations auto --pop_sets auto --skip_gadma
-          test -s results_img_vcf/refinement/refined_samples.tsv
-          test -s results_img_vcf/structure/admixture/cv_errors.tsv
-          test -s results_img_vcf/report/demorigin_report.html
-          echo "== refinement"; cat results_img_vcf/refinement/refined.md
-          echo "== software versions"; cat results_img_vcf/pipeline_info/demorigin_software_mqc_versions.yml
       - name: DIYABC with the prebuilt images (compiles the simulator; the simulated history colonised P1 first)
+        if: ${{ !cancelled() }}
         run: |
           nextflow run . -profile test,docker --outdir results_img_diyabc -ansi-log false --skip_structure --skip_origin \
               --demography diyabc --diyabc_source P0 --diyabc_regions P1,P2,P3 --diyabc_simulations 3000 --diyabc_max_snps 1500 \
@@ -164,6 +151,25 @@ jobs:
           r = json.load(open("results_img_diyabc/diyabc/diyabc_summary.json"))
           assert r["winner"] == "P1 first", r["findings"]
           PY
+      - name: VCF route with the prebuilt images, structure and --refine_populations auto (no GADMA)
+        if: ${{ !cancelled() }}
+        run: |
+          # GADMA runs in the calling route below: here the tools image, structure and the refinement,
+          # with the model steps that build on GADMA left out (a dozen fits do not fit a 4-CPU runner's hours)
+          nextflow run . -profile test,docker --outdir results_img_vcf -ansi-log false \
+              --refine_populations auto --pop_sets auto --skip_gadma
+          test -s results_img_vcf/refinement/refined_samples.tsv
+          test -s results_img_vcf/structure/admixture/cv_errors.tsv
+          test -s results_img_vcf/report/demorigin_report.html
+          echo "== refinement"; cat results_img_vcf/refinement/refined.md
+          echo "== software versions"; cat results_img_vcf/pipeline_info/demorigin_software_mqc_versions.yml
+      - name: Calling route with the prebuilt images
+        if: ${{ !cancelled() }}
+        # the bootstrap refits are left to the full job: how long they take depends on the model GADMA happens to find, and
+        # they once ran into the 2 h limit here
+        run: nextflow run . -profile test_calling,docker --outdir results_img_calling -ansi-log false --ci_refit false
+      - name: Check against the simulated truth
+        run: python3 tests/check_truth.py results_img_calling
       - name: GADMA tasks (processes, run time, CPU use)
         if: always()
         run: |

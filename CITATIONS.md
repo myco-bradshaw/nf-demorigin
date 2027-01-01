@@ -2,7 +2,7 @@
 
 ## The pipeline
 
-> Bradshaw A. J. demorigin: demographic modelling with GADMA2 and inference of geographic origin and spread. https://github.com/myco-bradshaw/nf-demorigin
+> Bradshaw A. J. demorigin: demographic modelling (GADMA2, DIYABC Random Forest) and inference of geographic origin and spread. https://github.com/myco-bradshaw/nf-demorigin
 
 ## [nf-core](https://pubmed.ncbi.nlm.nih.gov/32055031/)
 
@@ -37,8 +37,6 @@
 - Aho, Sagiv, Szymanski & Ullman 1981. Inferring a tree from lowest common ancestors with an application to the optimization of relational expressions. *SIAM J. Comput.* 10: 405–421 (BUILD, used for the cross-trio check).
 - Manichaikul et al. 2010. Robust relationship inference in genome-wide association studies. *Bioinformatics* 26: 2867–2873 (KING-robust kinship).
 - Agapow & Burt 2001. Indices of multilocus linkage disequilibrium. *Mol. Ecol. Notes* 1: 101–102 (r̄d).
-- Baranova et al. 2015. Extraordinary genetic diversity in a wood decay mushroom. *Mol. Biol. Evol.* 32: 2775–2783, doi:10.1093/molbev/msv153 (default mutation rate).
-- Hiltunen et al. 2019. Maintenance of high genome integrity over vegetative growth in the fairy-ring mushroom *Marasmius oreades*. *Curr. Biol.* 29: 2758–2765, doi:10.1016/j.cub.2019.07.025 (lower end of the default range: rate per year).
 - Rambaut, Lam, Max Carvalho & Pybus 2016. Exploring the temporal structure of heterochronous sequences using TempEst (formerly Path-O-Gen). *Virus Evol.* 2: vew007, doi:10.1093/ve/vew007 (temporal signal).
 - Coffman, Hsieh, Gravel & Gutenkunst 2016. Computationally efficient composite likelihood statistics for demographic inference. *Mol. Biol. Evol.* 33: 591–593 (Godambe CIs, CLAIC).
 

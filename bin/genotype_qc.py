@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Genotype-level QC from allele depths: mixtures/contamination, reference bias, diversity per bp.
 
-1. Allele balance (mixture / contamination). In a clean diploid (dikaryotic) sample, reads at a true
-   heterozygote split ~Binomial(n, 0.5). DNA from a second individual (several fruiting bodies in one
-   packet, cross-contamination) adds calls whose minor allele carries a small share of reads. For each
+1. Allele balance (mixture / contamination). In a clean diploid sample, reads at a true
+   heterozygote split ~Binomial(n, 0.5). DNA from a second individual (several specimens in one
+   packet or tube, cross-contamination) adds calls whose minor allele carries a small share of reads. For each
    sample, the hets with depth >= --ab-min-depth whose minor allele is < --skew-fraction of the reads are
    counted and their binomial expectation at the same depths subtracted. The excess is expressed per
    callable bp (per called SNP without callable sites): genotyping errors give a roughly constant rate per
@@ -332,7 +332,7 @@ def main():
                 f"(minor allele < {a.skew_fraction:.0%} of reads in "
                 + ", ".join(f"{r['sample']} {r['skewed_het_share']:.0%} vs {r['skewed_het_expected']:.0%} expected" for r in mixed[:6])
                 + ("…" if len(mixed) > 6 else "")
-                + "; robust outliers of the cohort in excess lopsided hets per bp): consistent with DNA from two individuals (several fruiting bodies in one specimen, or "
+                + "; robust outliers of the cohort in excess lopsided hets per bp): consistent with DNA from two individuals (several organisms in one specimen, or "
                   "contamination). They add false heterozygotes and shared alleles; rerun with --exclude_mixed "
                   "(or leave them out of --popmap) unless the mixture is understood.")
     # ---- 2. reference bias

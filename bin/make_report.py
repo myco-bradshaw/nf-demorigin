@@ -221,8 +221,9 @@ def haplotype_html(d):
            "everywhere.</p>")
     out += figure_html(d["figure"], "Left: share of each specimen's genome in long identical stretches. Middle: share of the genome that pairs of "
                                     "specimens have in common in long stretches. Right: how fast linkage between SNPs fades with distance.")
+    lengths = d.get("length_columns") or ["pct_gt10kb", "pct_gt20kb", "pct_gt50kb", "pct_gt100kb"]
     pops = [{"population": p, "specimens": v.get("specimens"), "het_vs_baseline_pct": v.get("het_vs_baseline_pct"),
-             "pct_gt20kb": v.get("pct_gt20kb"), "pct_gt100kb": v.get("pct_gt100kb"), "crash": "yes" if v.get("crash") else "no",
+             lengths[1]: v.get(lengths[1]), lengths[3]: v.get(lengths[3]), "crash": "yes" if v.get("crash") else "no",
              "age_vs_" + str(d.get("reference")): v.get("age_vs_reference"), "generations": v.get("generations"),
              "generations_max": v.get("generations_max")} for p, v in (d.get("populations") or {}).items()]
     pops = [{k: (f"{x:.3g}" if isinstance(x, float) else x) for k, x in r.items()} for r in pops]
@@ -781,7 +782,10 @@ def lineage_dates(lin_dir, intro, a, samp_year):
                                  "--callable_length or the --input route)"}.get(r.get("units_mode"), "")
                        if r.get("units_mode") != "absolute" else ""))
         else:
-            when = "not fitted (" + (str(L.get("why_not")) if not L.get("fit") else "fit missing") + ")"
+            when = ("not dated with a model in this run" if not lin_dir else
+                    "not fitted (" + (str(L.get("why_not")) if not L.get("fit") else "fit missing") + ")")
+        if not r and not check and not lin_dir:             # no fits in this run (--demography without gadma): nothing to say
+            continue
         txt = f"Introduction dating: {name} ({L.get('n_samples')} samples{src}): {when}"
         if check:
             txt += f"; {check}"
@@ -789,7 +793,7 @@ def lineage_dates(lin_dir, intro, a, samp_year):
             txt += f"; oldest specimen {oldest}"
         if r.get("fit_issues"):
             txt += f". WARNING: {r['fit_issues']}"
-        notes.append((txt + ".", "caveat" if check.startswith("CONFLICT") or r.get("fit_issues") else "answer"))
+        notes.append((txt + ".", "caveat" if check.startswith("CONFLICT") or r.get("fit_issues") else "answer" if r or check else "note"))
     if rows and any(r_.get("fitted") == "yes" for r_ in rows):
         notes.append(("Introduction dates are split times from the lineage's sampled source; if its true source was "
                       "an unsampled population, the introduction is younger than the split. They are not corrected "
@@ -1443,7 +1447,7 @@ TEMPORAL_FIELDS = ["n_specimens", "oldest_year", "newest_year", "year_span", "sn
 
 
 def choose_dating_rate(a):
-    """Which rate dates the splits, from --dating-rate, the temporal signal and the given/default rate.
+    """Which rate dates the splits, from --dating-rate, the temporal signal and the given rate.
 
     Returns (date_splits keyword arguments, [(verdict text, kind)], temporal-signal table rows). The keywords
     replace mu_range / g / g_range where needed; a.mutation_rate stays the rate GADMA used (needed to undo it)."""
@@ -1453,14 +1457,11 @@ def choose_dating_rate(a):
     kw = {"mu_range": parse_range(a.mutation_rate_range), "g": a.generation_time,
           "g_range": parse_range(a.generation_time_range), "rate_y": None, "cap_y": None}
     notes, rows = [], []
-    if a.mutation_rate and getattr(a, "mutation_rate_source", "given") == "default" and getattr(a, "summaries", True):
-        rng_ = f" (range {a.mutation_rate_range})" if a.mutation_rate_range else ""
-        src = (": the Schizophyllum commune parent-offspring estimate (Baranova et al. 2015), the only direct "
-               "per-generation estimate for a mushroom-forming fungus" if abs(a.mutation_rate - 2e-8) < 1e-12
-               else " (--mutation_rate_default)")
-        notes.append((f"No --mutation_rate was given, so GADMA fitted with the default {a.mutation_rate:.3g} per site per "
-                      f"generation{rng_}{src}. It sets only the time scale of the fits; the dates below say which rate "
-                      "dated them.", "note"))
+    if not a.mutation_rate and getattr(a, "summaries", True):
+        notes.append(("No --mutation_rate was given, so GADMA's times are relative: comparable between population sets, but not "
+                      "generations or years. Give your organism's rate per site per generation to date the splits"
+                      + (" (the specimens' collection years then set the time scale, see the temporal signal below)"
+                         if ts and ts.get("usable") else "") + ".", "caveat"))
     if ts:
         for k in TEMPORAL_FIELDS:
             v = ts.get(k)
@@ -1991,7 +1992,7 @@ def relatedness_notes(qs, mtests):
     for grp in groups:
         g, p = grp["samples"], grp.get("population")
         msg = (f"Related samples in {p}: {', '.join(g)} (relatedness up to {grp.get('max_relatedness', 0):.2f}; "
-               "about 0.5 for siblings or sister spores of one fruiting body, 1 for clones). "
+               "about 0.5 for siblings or parent and offspring, 1 for clones). "
                + ("One of them was kept (--remove_relatives)." if removed else
                   "All were kept: relatives share alleles beyond what drift explains, which inflates drift in "
                   "their population's SFS, as a smaller population would."))
@@ -2242,7 +2243,16 @@ def build_html(ctx, outdir):
                                             "logL (GADMA)", "converged", "repeats at best", "status"))
         + f"</tr></thead><tbody>{rank_rows}</tbody></table></div>")
     used = " + ".join((["GADMA topology comparison"] if ctx["rank_rows"] else [])
-                      + (["DIYABC Random Forest"] if ctx.get("diyabc_html") else []) + ["ψ/TDOA", "diversity cline"])
+                      + (["DIYABC Random Forest"] if ctx.get("diyabc_html") else [])
+                      + (["ψ/TDOA"] if ctx["mapdata"]["psi_origin"] else [])
+                      + (["diversity cline"] if ctx["mapdata"]["div_origin"] else []))
+    map_html = "" if not ctx["mapdata"]["pops"] else """<h2>Interactive map</h2>
+<div id="map"></div>
+<p class="sub">Shaded cells: ψ/TDOA fit (darker = better). ★ ψ origin, ◆ diversity-cline origin, small dots: bootstrap origins.
+Arrows: splits of the best GADMA topology per population set (ancestral demes placed at the origin estimate or the centroid of their descendants — a visual aid, not an inferred location).</p>"""
+    origin_html = "" if not ctx["origin_rows"] else (
+        '<h2>Origin estimates</h2><div class="card scroll"><table><thead><tr>'
+        + "".join(f"<th>{esc(k)}</th>" for k in ctx["origin_rows"][0]) + f"</tr></thead><tbody>{orig_rows}</tbody></table></div>")
     page = f"""<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Demographic Origin Report</title>
@@ -2268,11 +2278,8 @@ figcaption{{color:var(--muted);font-size:.85rem}} code{{font-size:.85em}}
 <div class="sub">demorigin v{VERSION} · {used}{(' · ' + esc(ctx.get('run_label', ''))) if ctx.get('run_label') else ''}</div>
 <h2>Summary</h2>{verdict}
 {ctx.get("qc_html", "")}
-<h2>Interactive map</h2>
-<div id="map"></div>
-<p class="sub">Shaded cells: ψ/TDOA fit (darker = better). ★ ψ origin, ◆ diversity-cline origin, small dots: bootstrap origins.
-Arrows: splits of the best GADMA topology per population set (ancestral demes placed at the origin estimate or the centroid of their descendants — a visual aid, not an inferred location).</p>
-<h2>Origin estimates</h2><div class="card scroll"><table><thead><tr>{''.join(f'<th>{esc(k)}</th>' for k in (ctx['origin_rows'][0].keys() if ctx['origin_rows'] else []))}</tr></thead><tbody>{orig_rows}</tbody></table></div>
+{map_html}
+{origin_html}
 {ctx.get("div_html", "")}
 {ctx.get("haplotype_html", "")}
 {ctx.get("diyabc_html", "")}
@@ -2284,7 +2291,7 @@ Arrows: splits of the best GADMA topology per population set (ancestral demes pl
 <h2>Figures</h2>{fig_html}
 <h2>Caveats</h2><div class="card"><ul>
 <li>GADMA infers a population tree, sizes, times and migration rates; it does not place ancestors in space. Geographic origin comes from ψ/TDOA and the diversity cline, and the GADMA topology is used as an independent consistency check.</li>
-<li>SFS methods assume randomly mating populations. Strong clonality or selfing (common in fungi) inflates linkage and distorts the SFS — identical genotypes are collapsed by clone correction, and the r̄d test flags populations where the remaining genotypes still show clonal/inbred structure.</li>
+<li>SFS methods assume randomly mating populations. Strong clonality or selfing inflates linkage and distorts the SFS — identical genotypes are collapsed by clone correction, and the r̄d test flags populations where the remaining genotypes still show clonal/inbred structure.</li>
 {'<li>DIYABC compares only the histories it was given and assumes no migration after each founding; an unsampled region, or migration that went on for long, can make the wrong order look best. Its times and sizes are relative.</li>' if ctx.get("diyabc_html") else ''}
 <li>ψ requires correctly polarised alleles; a reference genome from an ingroup isolate (<code>--ancestral ref</code>) biases ψ toward that isolate's population.</li>
 <li>TDOA assumes a single expansion from a point; admixture between expansions, long-distance dispersal or human-mediated movement violate this.</li>
@@ -2292,7 +2299,7 @@ Arrows: splits of the best GADMA topology per population set (ancestral demes pl
 </main>
 <script>
 const D={mapdata};
-try{{
+if(D.pops.length)try{{
 const map=L.map('map');
 L.tileLayer('{TILE_URL}',{{attribution:'© OpenStreetMap, © CARTO',maxZoom:12}}).addTo(map);
 const b=[];
@@ -2327,15 +2334,13 @@ def main():
     ap.add_argument("--diyabc-dir", default=None, help="DIYABC_SUMMARY outputs (diyabc_summary.json, diyabc_*.tsv)")
     ap.add_argument("--popmap", default=None, help="(QC-cleaned) popmap, for labelling ADMIXTURE plots")
     ap.add_argument("--run-label", default="", help="free text shown under the report title")
-    ap.add_argument("--coords", required=True)
+    ap.add_argument("--coords", default=None, help="population,latitude,longitude; without it no maps are drawn")
     ap.add_argument("--pilot", action="store_true", help="add the pilot-run summary")
     ap.add_argument("--pilot-full-fits", type=int, default=0, help="GADMA fits in the full run")
     ap.add_argument("--max-cpus", type=int, default=0,
                     help="CPUs of the machine running the full run (local executor); 0 = a cluster, one job per fit")
     ap.add_argument("--mutation-rate", type=float, default=None)
     ap.add_argument("--mutation-rate-range", default=None, help="lo,hi per site per generation")
-    ap.add_argument("--mutation-rate-source", choices=["given", "default"], default="given",
-                    help="whether --mutation-rate was given by the user or is the pipeline default")
     ap.add_argument("--temporal-signal", default=None, help="TEMPORAL_SIGNAL json (temporal_signal.py)")
     ap.add_argument("--dating-rate", choices=["auto", "temporal", "given"], default="auto",
                     help="auto: the temporal rate if it is a clock, else the rate range trimmed to what the "
@@ -2361,8 +2366,9 @@ def main():
     MAP_DATA = a.map_data
     MIN_REPEATS_AGREE = max(1, a.min_repeats_agree)
     os.makedirs(a.outdir, exist_ok=True)
-    coords = read_coords(a.coords)
-    set_plot_frame([c[1] for c in coords.values()])
+    coords = read_coords(a.coords) if a.coords else {}      # none: a run without coordinates (--skip_origin)
+    if coords:
+        set_plot_frame([c[1] for c in coords.values()])
 
     summaries = [s for s in (load_json(p) for p in a.summaries) if s]
 
@@ -2446,7 +2452,7 @@ def main():
     if intro and intro.get("fig"):
         figs.append(("Sample tree for counting introductions (neighbour joining on allele-sharing distance, rooted "
                      "on the outgroup; node labels: % of block-bootstrap trees)", intro["fig"]))
-    for sid, p in fig_spread(best, coords, origin, a.outdir, div_rows, set(coords_o)).items():
+    for sid, p in (fig_spread(best, coords, origin, a.outdir, div_rows, set(coords_o)) if coords else {}).items():
         figs.append((f"Inferred spread — {sid}", p))
     for sid, run in best.items():
         for suffix, title in ((".marginal_fit.png", "observed vs model SFS per population"),

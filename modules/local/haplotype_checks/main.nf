@@ -17,12 +17,12 @@ process HAPLOTYPE_CHECKS {
     path "versions.yml"         , emit: versions
 
     script:
-    def mu  = params.mutation_rate ?: params.mutation_rate_default
     def opt = [ params.outgroup_pop ? "--outgroup ${params.outgroup_pop}" : '',
-                mu ? "--mutation-rate ${mu}" : '',
-                params.recombination_rate ? "--recombination-rate ${params.recombination_rate}" : '' ].findAll { it }.join(' ')
+                params.mutation_rate ? "--mutation-rate ${params.mutation_rate}" : '',
+                params.recombination_rate ? "--recombination-rate ${params.recombination_rate}" : '',
+                params.haplotype_length ? "--length ${params.haplotype_length}" : '' ].findAll { it }.join(' ')
     """
-    haplotype_checks.py --vcf ${vcf} --popmap ${popmap} ${opt} --seed ${params.seed} --out haplotype
+    haplotype_checks.py --vcf ${vcf} --popmap ${popmap} --ploidy ${params.ploidy} ${opt} --seed ${params.seed} --out haplotype
 
     cat <<-END_VERSIONS > versions.yml
     "${task.process}":

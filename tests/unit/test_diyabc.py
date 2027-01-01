@@ -197,7 +197,7 @@ def test_report_and_workbook_show_both_steps(prepared, tmp_path):
     page = (out / "demorigin_report.html").read_text()
     for s in ("Order of colonisation (DIYABC Random Forest)", "Haplotype checks: crashes and founding events", "A first: well supported"):
         assert s in page
-    assert "GADMA fits ranked" not in page and "DIYABC Random Forest + ψ/TDOA" in page       # no GADMA in this run
+    assert "GADMA fits ranked" not in page and "· DIYABC Random Forest" in page       # no GADMA in this run
     rows = list(csv.DictReader(open(out / "summary_verdicts.tsv"), delimiter="\t"))
     assert any(r["section"] == "Answers" and "rules out B first" in r["finding"] for r in rows)
     assert any(r["section"].startswith("Caveats") and "compares only the histories" in r["finding"] for r in rows)

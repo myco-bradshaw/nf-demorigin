@@ -31,10 +31,13 @@ process GADMA {
     if (init.split(',').size() != k || [init.split(','), fin.split(',')].transpose().any { a, b -> (a as int) > (b as int) })
         init = (['1'] * k).join(',')
     def nomig    = meta.containsKey('no_migrations') ? meta.no_migrations : params.no_migrations
+    // a name that YAML reads as true, false or nothing (No, on, null) is quoted, or GADMA does not find it
+    def yaml_word = /(?i)y|n|yes|no|on|off|true|false|null/
+    def labels   = meta.pops.collect { it ==~ yaml_word ? '"' + it + '"' : it }
     def lines    = [
         "Output directory: ${meta.id}_gadma",
         "Input data: ${fs}",
-        "Population labels: [${meta.pops.join(', ')}]",
+        "Population labels: [${labels.join(', ')}]",
         "Engine: ${params.engine}",
         "Initial structure: [${init}]",
         "Final structure: [${fin}]",
@@ -69,10 +72,9 @@ process GADMA {
     //   With --input and no length given, the genome-wide callable length comes from the GVCFs (CALLABLE_SITES).
     //   Absolute units also scale L by the SFS's snp_subsample: thinning / transversions-only drop SNPs but no
     //   invariant sites, so the spectrum stands for that much less of the callable genome.
-    //   The rate is --mutation_rate, else --mutation_rate_default (a published Agaricomycete estimate; the report
-    //   re-dates with the temporal-signal rate or the rate range, so only the time scale of the fit depends on it).
+    //   The rate sets only the time scale of the fit: the report re-dates with the rate range or the temporal signal.
     def auto_L = params.input && !params.callable_length && !params.sequence_length
-    def mu_eff = params.mutation_rate ?: params.mutation_rate_default
+    def mu_eff = params.mutation_rate
     def units_mode = (mu_eff && (params.callable_length || auto_L)) ? 'absolute' :
                      (mu_eff && params.sequence_length) ? 'fixed' : 'relative'
     def mu    = units_mode == 'relative' ? '1e-08' : mu_eff

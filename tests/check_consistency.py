@@ -5,6 +5,7 @@
   * bin/demorigin_version.py matches manifest.version;
   * every module has an environment.yml, a stub and emits versions.yml;
   * every bin/ script answers --version;
+  * the documentation names every parameter, results folder and workbook sheet, and no option that does not exist;
   * pyflakes is clean (if installed).
     python tests/check_consistency.py
 """
@@ -75,6 +76,35 @@ _missing = [k for g in json.load(open("nextflow_schema.json"))["$defs"].values()
 if _missing:
     problems.append("docs/parameters.md is out of date (missing " + ", ".join(_missing[:5]) +
                     "): run nf-core pipelines schema docs --output docs/parameters.md --force --format markdown .")
+
+_stale = sorted(set(re.findall(r"^\| `(\w+)` \|", _pdoc, re.M)) - in_schema)
+if _stale:
+    problems.append("docs/parameters.md lists parameters that no longer exist: " + ", ".join(_stale))
+
+# options named in the documentation must exist (pipeline parameters, or options of the scripts the text shows)
+_opts = set()
+for f in glob.glob("scripts/*.py") + glob.glob("power/*.py") + glob.glob("tests/*.py") + glob.glob("bin/*.py"):
+    _opts |= set(re.findall(r"[\"']--([a-zA-Z][\w-]*)", open(f).read()))
+_opts |= {"help_full", "help", "wrap", "mem", "account", "jobid", "overlap", "check", "SnpGap", "force", "format", "markdown", "output", "nextflow",
+          "sample-ploidy"}
+for f in ["README.md", "docs/usage.md", "docs/methods.md", "docs/output.md", "assets/params_template.yml"]:
+    _gone = sorted({o for o in re.findall(r"(?<![\w-])--([a-zA-Z][\w-]*)", open(f).read())} - in_schema - _opts)
+    if _gone:
+        problems.append(f"{f} names options that do not exist: " + ", ".join("--" + o for o in _gone))
+
+# every results folder and workbook sheet is described in docs/output.md
+_odoc = open("docs/output.md").read()
+_mcfg = open("conf/modules.config").read()
+_own = {p for m in re.finditer(r"withName:\s*'([^']+)'\s*\{(.*?)\n    \}", _mcfg, re.S) if "publishDir" in m[2] for p in m[1].split("|")}
+_procs = {p for f in glob.glob("modules/*/*/main.nf") + glob.glob("modules/*/*/*/main.nf") for p in re.findall(r"^process (\w+)", open(f).read(), re.M)}
+_dirs = set(re.findall(r"params\.outdir\}/([\w.-]+)", _mcfg)) | {p.lower() for p in _procs - _own}
+_dirs = sorted(d for d in _dirs if f"{d}/" not in _odoc)
+if _dirs:
+    problems.append("results folders missing from docs/output.md (or a step that publishes files nobody asked for; see conf/modules.config): "
+                    + ", ".join(_dirs))
+_sheets = [s for s in re.findall(r'^    "([A-Z][A-Za-z0-9_]*)": \(', open("bin/export_results.py").read(), re.M) if s not in _odoc]
+if _sheets:
+    problems.append("workbook sheets missing from docs/output.md: " + ", ".join(_sheets))
 
 # the prebuilt-image config must be generated from assets/containers.json (stale images are only reported)
 import subprocess  # noqa: E402

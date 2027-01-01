@@ -18,7 +18,10 @@ process ADMIXTURE_PREP {
     # ingroup samples only (outgroup excluded)
     awk -v og="${params.outgroup_pop ?: ''}" '!/^#/ && NF>=2 && \$2!=og {print \$1"\\t"\$1}' ${popmap} > keep.txt
     # haploid samples among diploid ones: their calls as homozygous diploid, which PLINK and ADMIXTURE expect
-    bcftools +fixploidy ${vcf} -Oz -o diploid_coded.vcf.gz -- -f 2
+    # neutral contig names: PLINK reads numbers as human chromosomes, whatever the species: it drops
+    # 24 as a Y and stops at 27
+    bcftools query -f '%CHROM\\n' ${vcf} | uniq | awk '!seen[\$1]++ {print \$1"\\tctg"NR}' > contig_names.txt
+    bcftools +fixploidy ${vcf} -Ou -- -f 2 | bcftools annotate --rename-chrs contig_names.txt -Oz -o diploid_coded.vcf.gz
     # --keep drops the outgroup first; sites called only there (or variable only against it) are then empty
     # or invariant among the ingroup samples. ADMIXTURE stops on a SNP with no genotypes ("all genotypes are
     # missing for a SNP locus"), and invariant SNPs carry no ancestry information: drop both.

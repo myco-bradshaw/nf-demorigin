@@ -2,20 +2,24 @@
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "$id": "https://raw.githubusercontent.com/demorigin/assets/schema_input.json",
     "title": "demorigin samplesheet for variant calling (--input)",
-    "description": "One row per sequencing unit (lane / library / BAM), or one GVCF row per sample. Rows sharing a sample name are merged before duplicate marking; units sharing a library are de-duplicated together. Relative file paths are resolved against the samplesheet's folder. An optional ploidy column (haploid/diploid) sets the ploidy of single samples, e.g. monokaryotic cultures among dikaryotic fruiting bodies.",
+    "description": "One row per sequencing unit (lane / library / BAM), or one GVCF row per sample. Rows sharing a sample name are merged before duplicate marking; units sharing a library are de-duplicated together. Relative file paths are resolved against the samplesheet's folder. An optional ploidy column (haploid/diploid) sets the ploidy of single samples, e.g. haploid cultures among diploid specimens.",
     "type": "array",
     "items": {
         "type": "object",
         "properties": {
             "sample": {
-                "type": "string",
+                "type": [
+                    "string",
+                    "integer",
+                    "number"
+                ],
                 "pattern": "^[A-Za-z0-9_.-]+$",
                 "errorMessage": "sample: letters, digits, _ . - only (it becomes the VCF sample name)"
             },
             "population": {
                 "type": "string",
-                "pattern": "^[A-Za-z0-9_.-]+$",
-                "errorMessage": "population: letters, digits, _ . - only"
+                "pattern": "^[A-Za-z][A-Za-z0-9_]*$",
+                "errorMessage": "population: letters, digits and _ only, starting with a letter"
             },
             "fastq_1": {
                 "type": "string",
@@ -55,7 +59,11 @@
                 "errorMessage": "year: four-digit collection year, or blank / NA"
             },
             "library": {
-                "type": "string",
+                "type": [
+                    "string",
+                    "integer",
+                    "number"
+                ],
                 "pattern": "^[A-Za-z0-9_.-]*$",
                 "errorMessage": "library: letters, digits, _ . - only (blank = one library per sample)"
             },
@@ -65,9 +73,20 @@
                 "errorMessage": "gvcf must be a bgzipped GVCF (.g.vcf.gz or .gvcf.gz) made against --reference"
             },
             "ploidy": {
-                "type": "string",
-                "pattern": "^([Hh]aploid|HAPLOID|[Dd]iploid|DIPLOID|1|2)?$",
-                "errorMessage": "ploidy: haploid, diploid, 1 or 2 (blank = --ploidy)"
+                "enum": [
+                    "haploid",
+                    "Haploid",
+                    "HAPLOID",
+                    "diploid",
+                    "Diploid",
+                    "DIPLOID",
+                    1,
+                    2,
+                    "1",
+                    "2",
+                    ""
+                ],
+                "errorMessage": "ploidy: haploid, diploid, 1 or 2 (blank = --ploidy). Higher ploidies are not supported"
             }
         },
         "required": [

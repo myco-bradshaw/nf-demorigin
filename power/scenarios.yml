@@ -21,7 +21,7 @@ analysis:
   generation_time_range: "0.5,2"
 genome: {chromosomes: 10, length: 1000000, recombination_rate: 1.0e-8}
 sampling_year: 2020
-threshold_year: 1492          # a year your hypotheses turn on (e.g. a known introduction date); delete if none
+threshold_year: 1492          # a year your hypotheses turn on (here: before or after contact); delete if none
 
 coords:                        # population centroids (latitude, longitude)
   ASIA: [15.0, 105.0]
