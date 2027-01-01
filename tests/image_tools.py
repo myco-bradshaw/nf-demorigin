@@ -80,7 +80,7 @@ def main():
             print(image, " ".join(sorted(tools)))
             continue
         probe = "for t in " + " ".join(sorted(tools)) + "; do command -v $t >/dev/null 2>&1 || printf '%s ' $t; done"
-        run = (["docker", "run", "--rm", "--entrypoint", "", image] if engine == "docker"
+        run = (["docker", "run", "--rm", image] if engine == "docker"
                else [shutil.which("singularity") or "apptainer", "exec", "--no-home", image])
         r = subprocess.run(run + ["bash", "-c", probe], stdout=subprocess.PIPE, stderr=subprocess.PIPE, universal_newlines=True)
         missing = r.stdout.strip()

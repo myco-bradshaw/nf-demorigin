@@ -547,3 +547,13 @@ Any species, any populations. The first two entries change results for runs that
 - **Setup script:** asks for Nextflow 25.10.4 or later, as the pipeline does (it accepted 24.4). Coordinates can be left out. It explains that there is no default mutation rate.
 - **Docs:** README, usage, methods and output pages checked against the code. The options most runs need are grouped by topic; the results folders and workbook sheets are complete; examples use neutral names; notes about old versions are in this file only.
 - **Tests:** real and stub runs with awkward names, without an outgroup, coordinates, years or rates, and with haploid samples only. New checks compare the documentation with the code (options, results folders, workbook sheets) and keep names of single studies out of both.
+
+**Commands missing from some images**
+
+Found on a cluster run and by a new test that looks in every image for the tools its steps call.
+
+- **The call-rate filter per population was skipped in containers.** `--min_pop_call_rate` (each population needs half of its samples called at a site) and the handling of single haploid samples used `join`, which the bcftools image does not have, and carried on without a message. This affects every earlier version run with Docker, Singularity or Apptainer; conda runs were right. To see whether a finished run had the filter: `grep expression results/filtered_vcf/*filter_log.tsv` says `none` if it was skipped. Such a run needs its filters and everything after them repeated (`-resume` keeps the calling). If no sample can be matched to a population, the step now stops.
+- **GADMA under Singularity kept no checkpoints**, because its image has no `find`. Only 1.26.0 before its release; images built with earlier versions were not checked.
+- **DIYABC's simulator did not compile under Singularity** (no `tar`), and gzipped reads could not be mapped (no `gzip`).
+- **Temporary files under Singularity** went to the compute node's `/tmp` after all: the folder set up for them was not mounted into the container.
+- **Tests:** `tests/image_tools.py` and a workflow that runs DIYABC, the reads route and the route from per-sample calls with the real Singularity images.

@@ -63,6 +63,21 @@ jobs:
           test -s results_sing/diyabc/diyabc_summary.json
           test -s results_sing/structure/admixture/cv_errors.tsv
           test -s results_sing/report/demorigin_report.html
+      - name: Reads route without models, then again from its per-sample calls with DIYABC
+        run: |
+          nextflow run . -profile test_calling,singularity --outdir results_reads -ansi-log false \
+              --demography none --skip_origin --skip_haplotype_checks
+          python3 scripts/make_samplesheet.py reads --reads results_reads/variant_calling/gvcf \
+              --metadata tests/data/calling/samplesheet.csv --out from_gvcf.tsv --min-per-pop 2
+          cat > params.json <<JSON
+          {"input": "$PWD/from_gvcf.tsv", "outdir": "results_gvcf", "demography": "diyabc", "diyabc_source": "P0",
+           "diyabc_regions": "P1,P2", "diyabc_simulations": 1500, "diyabc_min_distance": 1, "diyabc_min_maf": 0.01}
+          JSON
+          nextflow run . -profile test_calling,singularity -params-file params.json -ansi-log false
+          for r in results_reads results_gvcf; do zcat $r/variant_calling/cohort.vcf.gz | grep -v '^#' | md5sum; done | sort -u | tee sums.txt
+          [ "$(wc -l < sums.txt)" = 1 ]
+          grep -qE "^expression.INFO/NS_" results_gvcf/filtered_vcf/*filter_log.tsv
+          test -s results_gvcf/diyabc/diyabc_summary.json
       - name: Steps' own error messages
         if: failure()
         run: |
