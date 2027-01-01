@@ -20,9 +20,9 @@
     },
     "calling": {
         "environment": "containers/environment.calling.yml",
-        "md5": "d3fe05724c51a2c5ba859d4739fec846",
-        "docker": "community.wave.seqera.io/library/procps-ng_gatk4_bwa-mem2_fastp_pruned:3b3e581cd7900c28",
-        "singularity": "oras://community.wave.seqera.io/library/procps-ng_gatk4_bwa-mem2_fastp_pruned:5d1975470e8e3c9d"
+        "md5": "56cb223aac810c1c14eb4bad1f12f363",
+        "docker": "community.wave.seqera.io/library/procps-ng_gzip_gatk4_bwa-mem2_pruned:5e61f7b3ead9e297",
+        "singularity": "oras://community.wave.seqera.io/library/procps-ng_gzip_gatk4_bwa-mem2_pruned:2dc6d4d828b82873"
     },
     "diyabc": {
         "environment": "containers/environment.diyabc.yml",
