@@ -4,7 +4,7 @@ diyabc_forest.py - which history do the simulations support? (random forest; run
 
 Reads one run's simulations (reftableRF.bin) and the real data's statistics (statobsRF.txt), and with abcranger
 (Collin et al. 2021, after Pudlo et al. 2016) grows classification forests for two questions: which GROUP of histories
-(e.g. which region was colonised first), and which single history.
+(e.g. which region branched off first), and which single history.
 
 For each group it reports
   votes            share of trees choosing it

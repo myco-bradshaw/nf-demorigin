@@ -36,10 +36,11 @@ ploidy: auto                             # auto | haploid | diploid
 # old_sample_year: 1950                  # specimens before this count as old
 
 # ------------------------------------------------------------------ demographic method
-# demography: gadma                      # gadma (tree, sizes, times), diyabc (order of colonisation), 'gadma,diyabc' or none
-# diyabc_source: PopA                    # diyabc: the population the others were colonised from
-# diyabc_regions: 'PopB,PopC,PopD'       # diyabc: the 2-3 regions whose order of colonisation is asked
+# demography: gadma                      # gadma (tree, sizes, times), diyabc (order of branching, arrivals, origin), 'gadma,diyabc' or none
+# diyabc_source: PopA                    # diyabc: the population nearest to where the others came from
+# diyabc_regions: 'PopB,PopC,PopD'       # diyabc: the 2-3 regions whose spread is asked about
 # diyabc_second_arrival: PopD            # diyabc: a region that may have been colonised twice
+# diyabc_test_origin: true               # diyabc: also test where the populations come from
 # recombination_rate: 1                  # cM per Mb, only if measured in your organism: ages of crashes in generations
 
 # ------------------------------------------------------------------ demographic models (GADMA)

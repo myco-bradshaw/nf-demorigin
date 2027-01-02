@@ -316,7 +316,7 @@ workflow DEMORIGIN {
     }
 
     //
-    // 2c. DIYABC Random Forest: in which order were the regions colonised? (--demography diyabc)
+    // 2c. DIYABC Random Forest (--demography diyabc): order of branching, arrivals and, if asked, the origin
     //
     ch_diyabc = channel.value([])
     if (use_diyabc) {

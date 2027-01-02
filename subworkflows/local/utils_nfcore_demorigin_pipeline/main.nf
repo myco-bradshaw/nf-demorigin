@@ -220,12 +220,14 @@ def checkDiyabcParameters() {
     if (params.diyabc_scenarios) {
         if (params.diyabc_source || params.diyabc_regions)
             error "Give --diyabc_scenarios, or --diyabc_source with --diyabc_regions, not both."
+        if (params.diyabc_test_origin)
+            error "--diyabc_test_origin writes its own histories from --diyabc_source and --diyabc_regions: leave out --diyabc_scenarios."
         return
     }
     def regions = (params.diyabc_regions ?: '').toString().split(',').collect { it.trim() }.findAll { it }
     if (!params.diyabc_source || !regions)
-        error "--demography diyabc needs to know what to compare: --diyabc_source (the population the others were colonised from) and\n" +
-              "--diyabc_regions (the two or three populations whose order of colonisation is asked), for example\n" +
+        error "--demography diyabc needs to know what to compare: --diyabc_source (the population nearest to where the others came from) and\n" +
+              "--diyabc_regions (the two or three populations whose spread is asked about), for example\n" +
               "    --diyabc_source Mainland --diyabc_regions 'North,South,Islands'\n" +
               "or your own histories with --diyabc_scenarios (docs/usage.md, 'Choosing the demographic method')."
     if (!(regions.size() in [2, 3]) || regions.unique(false).size() != regions.size() || params.diyabc_source.toString() in regions)

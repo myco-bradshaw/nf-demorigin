@@ -604,8 +604,8 @@ def main():
     print(f"\n--- models  (populations: {', '.join(sorted(pops)) or '?'})")
     ingroup = sorted(pops - {og})
     dem = ask.ask("demography", "demographic method", "gadma", choices=["gadma", "diyabc", "gadma,diyabc", "none"],
-                  help="gadma: tree, sizes, split times and migration (days). diyabc: in which order two or three regions were "
-                       "colonised (hours, no dates). Both can run side by side.")
+                  help="gadma: tree, sizes, split times and migration (days). diyabc: in which order two or three regions "
+                       "branched off, and after how many arrivals (hours, no dates). Both can run side by side.")
     if dem != "gadma":
         P["demography"] = dem
     if "diyabc" in dem:
@@ -614,12 +614,14 @@ def main():
             bad = [y for y in x if y not in ingroup] if ingroup else []
             return (f"unknown population(s): {', '.join(bad)}" if bad else None if len(set(x)) in n
                     else f"name {' or '.join(map(str, n))}")
-        P["diyabc_source"] = ask.ask("diyabc_source", "population the others were colonised from", required=True, check=known)
-        P["diyabc_regions"] = ask.ask("diyabc_regions", "the two or three regions whose order of colonisation you want to know, "
+        P["diyabc_source"] = ask.ask("diyabc_source", "population nearest to where the others came from", required=True, check=known)
+        P["diyabc_regions"] = ask.ask("diyabc_regions", "the two or three regions whose spread you want to know about, "
                                       "comma-separated", required=True, check=lambda v: known(v, (2, 3)))
         P["diyabc_second_arrival"] = ask.ask("diyabc_second_arrival", "one of them that may have been colonised twice (blank: none)", "",
                                              check=lambda v: None if not v or v in str(P["diyabc_regions"]).replace(" ", "").split(",")
                                              else "not one of the regions")
+        if ask.yesno("diyabc_test_origin", "also test whether the origin lies near the source, near the regions or elsewhere?", default=False):
+            P["diyabc_test_origin"] = True
     default_sets = "auto" if len(ingroup) > 3 and "gadma" in dem else ""
     ps = ask.ask("pop_sets", "population sets for GADMA ('A,B,C;A,D,E'; 'auto' = trios covering every pair; "
                              "blank = all, if <= 3)", default_sets) if "gadma" in dem else None

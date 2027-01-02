@@ -145,13 +145,16 @@ SHEET_DOCS = {
                     "support_difference": "share of block-bootstrap spectra in which this pair differs least",
                     "support_shared": "share of block-bootstrap spectra in which this pair shares most",
                     "status": "clear: both statistics agree in at least --tree_min_support of the bootstraps"}),
-    "DIYABC_claims": ("DIYABC Random Forest: votes for each claim (by default, which region was colonised first) in every run.",
+    "DIYABC_claims": ("DIYABC Random Forest: votes for each claim (by default, which region branched off first) in every run.",
                       {"votes_pct": "share of the forest's trees choosing the claim",
                        "probability": "probability that the winning claim is right (a second forest trained on the first one's errors)",
                        "recognised_pct": "how often simulations of this claim are recognised as such",
                        "as_low_if_true_pct": "share of this claim's own simulations that got as few votes as the data gives it; "
                                              "below 1 in every run rules the claim out"}),
     "DIYABC_histories": ("DIYABC Random Forest: votes for every single history.", {}),
+    "DIYABC_origin": ("DIYABC Random Forest, --diyabc_test_origin: votes for each origin in every run. Columns as in DIYABC_claims.", {}),
+    "DIYABC_origin_histories": ("DIYABC Random Forest, --diyabc_test_origin: votes for every single history.", {}),
+    "DIYABC_origin_runs": ("DIYABC Random Forest, --diyabc_test_origin: its runs. Columns as in DIYABC_runs.", {}),
     "DIYABC_runs": ("DIYABC Random Forest runs: which specimens and SNPs, and whether the simulations can reproduce the data.",
                     {"statistics_outside_pct": "summary statistics of the data outside the central 99% of the simulated values (limit 10)",
                      "simulations_as_unusual_pct": "simulations of the winning claim lying as far from the centre as the data (limit 1)"}),
@@ -338,6 +341,20 @@ def find(dirs, pattern):
         if hits:
             return hits[0]
     return None
+
+
+# --------------------------------------------------------------------------- #
+def _routes_text(source, regions, origin):
+    """What DIYABC's built-in histories compare, for the methods text"""
+    names = ", ".join(regions)
+    out = (f"which of {names} branched off first after a single arrival from the side of {source}, all at about the same time, or more "
+           f"than one arrival" if len(regions) > 2 else f"one or more than one arrival of {names} from the side of {source}")
+    out += ("; each claim groups histories of direct founding with histories that pass through unsampled populations, every founding being "
+            "by few individuals")
+    if origin:
+        out += (f". In a second comparison the common ancestor of {names} came from {source}, {source} came from that ancestor (which may have "
+                "crashed later), or both came from an unsampled population")
+    return out
 
 
 # --------------------------------------------------------------------------- #
@@ -596,8 +613,8 @@ def main():
     if any(r["used_by"].find("DIYABC_FOREST") >= 0 for r in sw_rows):
         _own = str(_pp.get("diyabc_scenarios") or "") not in ("", "null", "None")
         _what = ("user-defined histories" if _own else
-                 f"every order in which {', '.join(x.strip() for x in str(_pp.get('diyabc_regions')).split(','))} can be colonised from "
-                 f"{_pp.get('diyabc_source')}, each region founded by few individuals from the one before")
+                 _routes_text(str(_pp.get("diyabc_source")), [x.strip() for x in str(_pp.get("diyabc_regions")).split(",") if x.strip()],
+                              str(_pp.get("diyabc_test_origin")).lower() == "true"))
         parts.append(f"Colonisation histories were compared with DIYABC Random Forest (Collin et al. 2021; Pudlo et al. 2016; abcranger "
                      f"v{v('pyabcranger')}, DIYABC simulator {v('diyabc')}): {_what}. Per run, {int(float(_pp.get('diyabc_simulations') or 0)):,} "
                      f"data sets were simulated, equally many per claim, with the data's specimens and up to "
@@ -707,6 +724,8 @@ def main():
     sheets["Population_refinement"] = read_tsv(find([a.report_dir], "population_refinement.tsv"))
     sheets["Tree_check"] = read_tsv(find([a.report_dir], "tree_check.tsv"))
     for name, tsv in (("DIYABC_claims", "diyabc_groups"), ("DIYABC_histories", "diyabc_histories"), ("DIYABC_runs", "diyabc_runs"),
+                      ("DIYABC_origin", "diyabc_origin_groups"), ("DIYABC_origin_histories", "diyabc_origin_histories"),
+                      ("DIYABC_origin_runs", "diyabc_origin_runs"),
                       ("Haplotype_specimens", "haplotype_specimens"), ("Haplotype_pop_pairs", "haplotype_population_pairs"),
                       ("Haplotype_specimen_pairs", "haplotype_specimen_pairs"), ("Haplotype_linkage", "haplotype_linkage")):
         sheets[name] = read_tsv(find([a.report_dir], tsv + ".tsv"))

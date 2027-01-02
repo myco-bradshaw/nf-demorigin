@@ -1,6 +1,6 @@
 // Simulate one DIYABC run: the same number of data sets for every group of histories.
 process DIYABC_SIMULATE {
-    tag "$id"
+    tag "$question $id"
     label 'process_medium'
     label 'process_long'
     label 'demorigin_diyabc'
@@ -12,12 +12,12 @@ process DIYABC_SIMULATE {
     conda "${moduleDir}/environment.yml"
 
     input:
-    tuple val(id), path(snps, stageAs: 'given/*'), path(header, stageAs: 'given/*'), path(info, stageAs: 'given/*')
+    tuple val(question), val(id), path(snps, stageAs: 'given/*'), path(header, stageAs: 'given/*'), path(info, stageAs: 'given/*')
     path simulator, stageAs: 'diyabc_simulator'
 
     output:
-    path "${id}"  , emit: run
-    path "versions.yml" , emit: versions
+    tuple val(question), path("${id}"), emit: run
+    path "versions.yml"               , emit: versions
 
     script:
     """
