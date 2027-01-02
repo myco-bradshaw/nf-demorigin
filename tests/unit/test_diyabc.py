@@ -1,8 +1,10 @@
 """DIYABC Random Forest steps (bin/diyabc_*.py): the histories, the data files, the simulator's binary table, the verdict's
 wording, and both new sections in the report and the workbook. The simulator itself is not needed."""
 import csv
+import itertools as it
 import json
 import os
+import re
 import struct
 import sys
 
@@ -20,24 +22,99 @@ import make_report as mr  # noqa: E402
 FIX = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "data", "report_fixture"))
 
 
-def test_histories_are_balanced_and_in_time_order():
-    p = dp.histories("Src", ["A", "B", "C"], "C")
+def parents(lines):
+    """{lineage: (time, lineage it came from)} of a history without a second arrival"""
+    return {int(m[3]): (m[1], int(m[2])) for x in lines for m in [re.fullmatch(r"(\w+) merge (\d+) (\d+)", x)] if m}
+
+
+def splits_first(lines, regions, source=1):
+    """The region whose line leaves the others' before they part, by name of the time at which each pair of regions joins"""
+    par = parents(lines)
+    older = {"b2": 0, "b3": 0, "b1": 1, "c1": 1, "t0": 2}
+
+    def up(x):
+        path = [(x, -1)]
+        while path[-1][0] in par and path[-1][0] != source:
+            t, p = par[path[-1][0]]
+            path.append((p, max(older[t], path[-1][1])))
+        return dict(reversed(path))
+    join = {}
+    for i, j in it.combinations(regions, 2):
+        x, y = up(i), up(j)
+        join[i, j] = min(max(x[c], y[c]) for c in set(x) & set(y))
+    late = min(join, key=join.get)
+    assert sorted(join.values())[0] < sorted(join.values())[1]
+    return (set(regions) - set(late)).pop()
+
+
+def test_route_claims_hold_whoever_founded_whom():
+    p = dp.routes("Src", ["A", "B", "C"])
     names = [s["name"] for s in p["scenarios"]]
-    assert len(names) == len(set(names)) == 9
-    assert {s["group"] for s in p["scenarios"]} == {"A first", "B first", "C first"}
-    assert "Src > A > B > C, then A > C again" in names and "Src > C > B > A, then A > C again" in names
-    assert p["conditions"] == ["t2<t1", "t1<t0", "ta<t2"]
+    claims = {}
+    for s in p["scenarios"]:
+        claims.setdefault(s["group"], []).append(s)
+    assert len(names) == len(set(names)) and p["question"] == "route"
+    assert {g: len(x) for g, x in claims.items()} == {"A branched off first": 6, "B branched off first": 6, "C branched off first": 6,
+                                                      "All at about the same time": 1, "More than one arrival": 7}
+    for n, r in enumerate("ABC", 2):
+        group = claims[f"{r} branched off first"]
+        assert all(splits_first(s["lines"], [2, 3, 4]) == n for s in group), r
+        # direct foundings, in which every region takes its turn as the first one reached, and spread through unsampled places
+        assert {s["name"].split(" > ")[1].split(",")[0] for s in group} == {"A", "B", "C", "an unsampled place"}
+    assert "Src > A > B > C" in names and "Src > B, which founded A, then C" in names
     first = p["scenarios"][names.index("Src > A > B > C")]["lines"]
-    assert first[0] == "N1 N2 N3 N4" and first[5:] == ["t2-db varNe 4 NF4", "t2 merge 3 4", "t1-db varNe 3 NF3", "t1 merge 2 3",
+    assert first[0] == "N1 N2 N3 N4" and first[5:] == ["b2-db varNe 4 NF4", "b2 merge 3 4", "b1-db varNe 3 NF3", "b1 merge 2 3",
                                                        "t0-db varNe 2 NF2", "t0 merge 1 2"]
-    again = p["scenarios"][names.index("Src > A > B > C, then A > C again")]["lines"]
-    assert again[5] == "ta split 4 2 5 ra" and "t2 merge 3 5" in again      # the first arrival's lineage is a population of its own
-    two = dp.histories("Src", ["A", "B"])
-    assert [s["name"] for s in two["scenarios"]] == ["Src > A > B", "Src > B > A"] and two["conditions"] == ["t1<t0"]
+    assert {x.split()[0] for x in claims["All at about the same time"][0]["lines"] if " merge 5 " in x} == {"b1"}
+    assert all(len([1 for _, p_ in parents(s["lines"]).values() if p_ == 1]) > 1 for s in claims["More than one arrival"])
+
+
+@pytest.mark.parametrize("regions", [["A", "B"], ["A", "B", "C"]])
+def test_a_second_arrival_is_added_to_every_claim(regions):
+    once, both = dp.routes("Src", regions), dp.routes("Src", regions, "B")
+    added = [s for s in both["scenarios"] if s["name"] not in {x["name"] for x in once["scenarios"]}]
+    assert {s["group"] for s in added} == {s["group"] for s in both["scenarios"]} and len(added) == len({s["group"] for s in added})
+    for s in added:
+        split, = [x for x in s["lines"] if "split" in x]
+        _, _, n, again, first, share = split.split()
+        assert n == "3" and share == "ra" and again == ("1" if s["group"] == "More than one arrival" else str(len(regions) + 2))
+        size = s["lines"][0].split()
+        assert size[int(first) - 1] == "N3"                         # the first arrival's line is a population of its own
+        assert any(x.endswith(f"varNe {first} NF3") for x in s["lines"]) and not any(x.endswith("varNe 3 NF3") for x in s["lines"])
+        assert all(int(x) <= len(size) for l in s["lines"] if "merge" in l for x in l.split()[2:])
+    if len(regions) == 2:                                           # two regions have no order of branching
+        assert {s["group"] for s in both["scenarios"]} == {"One arrival", "More than one arrival"}
+
+
+def test_origin_claims():
+    p = dp.origins("Src", ["A", "B", "C"])
+    assert p["question"] == "origin"
+    assert [s["group"] for s in p["scenarios"]] == ["Origin near Src", "Origin near the regions", "Origin near the regions", "Origin elsewhere"]
+    near, back, crash, other = (parents(s["lines"]) for s in p["scenarios"])
+    assert near[5] == ("t0", 1) and back[1] == crash[1] == ("t0", 5) and other[5] == ("t0", 6) and other[1] == ("tA", 6)
+    assert all({x[i][1] for i in (2, 3, 4)} == {5} for x in (near, back, crash, other))      # every region from the same ancestor
+    lines = p["scenarios"][2]["lines"]
+    assert "tc-db varNe 5 NFU" in lines and "tc varNe 5 NP" in lines and {"tc<t0", "b2<tc", "b4<t0"} <= set(p["conditions"])
+
+
+@pytest.mark.parametrize("p", [dp.routes("S", ["A", "B"]), dp.routes("S", ["A", "B", "C"], "C"), dp.origins("S", ["A", "B"])])
+def test_every_prior_and_condition_is_used(p):
+    words = [set(re.findall(r"[A-Za-z_]\w*", " ".join(s["lines"]))) for s in p["scenarios"]]
+    defined = [a for a, _ in p["priors"]]
+    assert len(defined) == len(set(defined)) and set().union(*words) - {"sample", "merge", "varNe", "split"} == set(defined)
+    assert all(any(set(c.split("<")) <= w for w in words) for c in p["conditions"])
+    # whatever is founded at a time leaves before its founder does: a later one never outlives the line it came from
+    for s, w in zip(p["scenarios"], words):
+        if "split" in w:
+            continue
+        par = parents(s["lines"])
+        for child, (t, parent) in par.items():
+            if parent in par and par[parent][0] != t:
+                assert f"{t}<{par[parent][0]}" in p["conditions"], (s["name"], t, par[parent][0])
 
 
 def test_scenarios_file_round_trip_and_errors(tmp_path):
-    p = dp.histories("Src", ["A", "B", "C"], "C")
+    p = dp.routes("Src", ["A", "B", "C"], "C")
     f = tmp_path / "s.txt"
     f.write_text(dp.scenarios_text(p))
     q = dp.read_scenarios(f)
@@ -90,8 +167,11 @@ def test_runs_data_and_header(prepared):
     h = open(prepared / "runs" / "main" / "headerRF.txt").read()
     stats = dp.statistics(3)
     k = sum(len(z) for _, z in stats)
-    assert f"8 parameters and {k} summary statistics" in h and "2 scenarios: 8 8 " in h and "t1<t0\nDRAW UNTIL\n" in h
-    assert h.rstrip().splitlines()[-1].split()[:3] == ["scenario", "N1", "N2"] and len(h.rstrip().splitlines()[-1].split()) == 1 + 8 + k
+    n = len(plan["priors"])
+    assert f"{n} parameters and {k} summary statistics" in h and "a3<tg\nDRAW UNTIL\n" in h
+    assert "6 scenarios: " + " ".join(str(len(s["lines"])) for s in plan["scenarios"]) + " " in h
+    assert [float(w) for w in re.findall(r"^scenario \d+ \[([\d.]+)\]", h, re.M)] == pytest.approx([1 / 6] * 6, abs=1e-5)      # 3 histories for either claim
+    assert h.rstrip().splitlines()[-1].split()[:3] == ["scenario", "N1", "N2"] and len(h.rstrip().splitlines()[-1].split()) == 1 + n + k
 
 
 def test_damage_type_run_holds_only_transversions(prepared):
@@ -154,7 +234,7 @@ def test_forest_picks_the_history_the_data_came_from(tmp_path):
     assert r["group"]["as_low_if_true"][0] < .1
 
 
-PLAN = {"populations": ["Src", "A", "B"], "groups": ["A first", "B first"], "runs": ["main", "no_old_specimens"], "custom": False,
+PLAN = {"question": "route", "source": "Src", "regions": ["A", "B"], "populations": ["Src", "A", "B"], "groups": ["A first", "B first"], "runs": ["main", "no_old_specimens"], "custom": False,
         "min_distance": 4000, "min_maf": 0.05, "scenarios": [{"group": "A first", "name": "Src > A > B"}, {"group": "A first", "name": "Src > A + B"},
                                                              {"group": "B first", "name": "Src > B > A"}]}
 
@@ -167,7 +247,7 @@ def result(rid, votes, prob, low, good=True):
 
 
 @pytest.mark.parametrize("runs, level, said", [
-    ([result("main", [.9, .1], .97, [.6, .002]), result("no_old_specimens", [.8, .2], .85, [.5, .004])], "well supported", "rules out B first"),
+    ([result("main", [.9, .1], .97, [.6, .002]), result("no_old_specimens", [.8, .2], .85, [.5, .004])], "well supported", "rules out 'B first'"),
     ([result("main", [.9, .1], .97, [.6, .002]), result("no_old_specimens", [.6, .4], .70, [.3, .2])], "favoured", "A first: favoured"),
     ([result("main", [.9, .1], .97, [.6, .002]), result("no_old_specimens", [.4, .6], .70, [.3, .2])], "unresolved", "the runs disagree"),
     ([result("main", [.6, .4], .60, [.6, .3])], "unresolved", "only 60% in the main run (probability 0.60)"),
@@ -192,23 +272,36 @@ def test_report_and_workbook_show_both_steps(prepared, tmp_path):
     for r in (result("main", [.9, .1], .97, [.6, .002]), result("no_old_specimens", [.8, .2], .85, [.5, .004])):
         (diy / f"{r['id']}.forest.json").write_text(json.dumps(r))
     run_script("diyabc_summary.py", "--plan", diy / "plan.json", "--runs", *sorted(diy.glob("*.forest.json")), "--out", diy / "diyabc")
+    # the origin question beside it, from its own runs
+    groups = ["Origin near Src", "Origin near the regions", "Origin elsewhere"]
+    (tmp_path / "plan2.json").write_text(json.dumps({**PLAN, "question": "origin", "groups": groups, "runs": ["main"],
+                                                     "scenarios": [{"group": g, "name": g} for g in groups]}))
+    r = result("main", [.85, .02, .13], .96, [.6, .001, .3])
+    r["scenario"], r["points"] = r["group"], [[[0, 0]], [[1, 1]], [[2, 2]]]
+    r["group"]["accuracy"] = [.8] * 3
+    (tmp_path / "main.forest.json").write_text(json.dumps(r))
+    run_script("diyabc_summary.py", "--plan", tmp_path / "plan2.json", "--runs", tmp_path / "main.forest.json", "--out", diy / "diyabc_origin")
     run_script("haplotype_checks.py", "--vcf", prepared / "in.vcf", "--popmap", prepared / "pm.txt", "--out", hap / "haplotype")
     run_script("make_report.py", "--coords", os.path.join(FIX, "coords.csv"), "--haplotype-dir", hap, "--diyabc-dir", diy, "--outdir", out)
     page = (out / "demorigin_report.html").read_text()
-    for s in ("Order of colonisation (DIYABC Random Forest)", "Haplotype checks: crashes and founding events", "A first: well supported"):
+    assert "Origin (DIYABC Random Forest)" in page and page.count("steady migration can make the wrong one") == 1
+    for s in ("Order of branching and number of arrivals (DIYABC Random Forest)", "Haplotype checks: crashes and founding events", "A first: well supported"):
         assert s in page
     assert "GADMA fits ranked" not in page and "· DIYABC Random Forest" in page       # no GADMA in this run
     rows = list(csv.DictReader(open(out / "summary_verdicts.tsv"), delimiter="\t"))
-    assert any(r["section"] == "Answers" and "rules out B first" in r["finding"] for r in rows)
+    for s in ("rules out 'B first'", "Origin near Src: favoured", "rules out 'origin near the regions'"):
+        assert any(r["section"] == "Answers" and s in r["finding"] for r in rows), s
+    assert any("a place nobody sampled whose population is much like it" in r["finding"] for r in rows)
     assert any(r["section"].startswith("Caveats") and "compares only the histories" in r["finding"] for r in rows)
     ver = tmp_path / "v.yml"
     ver.write_text('"X:DIYABC_FOREST":\n    pyabcranger: 0.0.72\n"X:DIYABC_BUILD":\n    diyabc: e377beb\n"X:HAPLOTYPE_CHECKS":\n    haplotype_checks: 1\n')
     info = tmp_path / "run.json"
-    info.write_text(json.dumps({"params": {"diyabc_source": "Src", "diyabc_regions": "A,B", "diyabc_simulations": "36000", "diyabc_max_snps": "10000",
+    info.write_text(json.dumps({"params": {"diyabc_source": "Src", "diyabc_regions": "A,B", "diyabc_test_origin": "true", "diyabc_simulations": "36000", "diyabc_max_snps": "10000",
                                            "diyabc_min_maf": "0.05", "diyabc_min_distance": "4000", "diyabc_trees": "1000"}}))
     run_script("export_results.py", "--versions", ver, "--run-info", info, "--report-dir", out, "--outdir", tmp_path)
     wb = openpyxl.load_workbook(tmp_path / "demorigin_results.xlsx")
-    assert {"DIYABC_claims", "DIYABC_histories", "DIYABC_runs", "Haplotype_specimens", "Haplotype_pop_pairs"} <= set(wb.sheetnames)
+    assert {"DIYABC_claims", "DIYABC_histories", "DIYABC_runs", "DIYABC_origin", "DIYABC_origin_histories", "DIYABC_origin_runs", "Haplotype_specimens", "Haplotype_pop_pairs"} <= set(wb.sheetnames)
     text = (tmp_path / "software_methods.md").read_text()
-    assert "every order in which A, B can be colonised from Src" in text and "36,000 data sets" in text and "Collin F.-D." in text
+    assert "one or more than one arrival of A, B from the side of Src" in text and "the common ancestor of A, B came from Src" in text
+    assert "36,000 data sets" in text and "Collin F.-D." in text
     assert mr.load_findings(None, "x.json", out)["findings"] == []

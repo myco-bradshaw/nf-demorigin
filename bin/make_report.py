@@ -192,11 +192,16 @@ def figure_html(path, caption):
             if path else "")
 
 
-def diyabc_html(d):
-    if not d["tables"]:
+def diyabc_html(d, prefix="diyabc"):
+    if not d["tables"].get(prefix + "_groups"):
         return ""
     n = d.get("simulations")
-    out = ("<h2>Order of colonisation (DIYABC Random Forest)</h2><p class=\"sub\">"
+    title = ("Origin" if prefix.endswith("origin") else "Histories you gave" if d.get("custom") else "Order of branching and number of arrivals")
+    meaning = ("Every claim groups histories that pass through places nobody sampled with histories that do not. "
+               if d.get("question") == "route" else
+               "The regions are taken to descend from one ancestor nobody sampled: did it come from the source, the source from it, or both from "
+               "elsewhere? " if d.get("question") == "origin" else "")
+    out = (f"<h2>{title} (DIYABC Random Forest)</h2><p class=\"sub\">{meaning}"
            + (f"{n:,} data sets were simulated per run under {d.get('histories')} histories, equally many for each claim, and a random "
               f"forest of {d.get('trees')} trees voted on which of them the data resemble. " if n else "")
            + "<i>probability</i>: that the winner is right. <i>recognised_pct</i>: how often simulations of a claim are recognised as such. "
@@ -204,8 +209,8 @@ def diyabc_html(d):
              "claim out.</p>")
     out += figure_html(d["figure"], "Top: votes per claim in each run. Bottom: the simulated data sets (one dot each) and the real data (star) on "
                                     "the two main axes of the summary statistics; the star should lie among the dots.")
-    for name, title in (("diyabc_groups", "Votes per claim"), ("diyabc_histories", "Votes per history"),
-                        ("diyabc_runs", "The runs, and whether their simulations can reproduce the data")):
+    for name, title in ((prefix + "_groups", "Votes per claim"), (prefix + "_histories", "Votes per history"),
+                        (prefix + "_runs", "The runs, and whether their simulations can reproduce the data")):
         rows = d["tables"].get(name) or []
         if rows:
             out += table(title, rows, list(rows[0]), 60)
@@ -2300,7 +2305,7 @@ figcaption{{color:var(--muted);font-size:.85rem}} code{{font-size:.85em}}
 <h2>Caveats</h2><div class="card"><ul>
 <li>GADMA infers a population tree, sizes, times and migration rates; it does not place ancestors in space. Geographic origin comes from ψ/TDOA and the diversity cline, and the GADMA topology is used as an independent consistency check.</li>
 <li>SFS methods assume randomly mating populations. Strong clonality or selfing inflates linkage and distorts the SFS — identical genotypes are collapsed by clone correction, and the r̄d test flags populations where the remaining genotypes still show clonal/inbred structure.</li>
-{'<li>DIYABC compares only the histories it was given and assumes no migration after each founding; an unsampled region, or migration that went on for long, can make the wrong order look best. Its times and sizes are relative.</li>' if ctx.get("diyabc_html") else ''}
+{'<li>DIYABC compares only the histories it was given and assumes no migration after each founding; migration that went on for long can make the wrong one look best. Its times and sizes are relative.</li>' if ctx.get("diyabc_html") else ''}
 <li>ψ requires correctly polarised alleles; a reference genome from an ingroup isolate (<code>--ancestral ref</code>) biases ψ toward that isolate's population.</li>
 <li>TDOA assumes a single expansion from a point; admixture between expansions, long-distance dispersal or human-mediated movement violate this.</li>
 </ul></div>
@@ -2407,6 +2412,7 @@ def main():
     write_tsv(os.path.join(a.outdir, "tree_check.tsv"), tree_rows)
     haplotype = load_findings(a.haplotype_dir, "haplotype_checks.json", a.outdir)
     diyabc = load_findings(a.diyabc_dir, "diyabc_summary.json", a.outdir)
+    diyabc_origin = load_findings(a.diyabc_dir, "diyabc_origin_summary.json", a.outdir)
     mtests = model_tests(rank_rows, summaries, status, cis)
     write_tsv(os.path.join(a.outdir, "model_tests.tsv"), mtests)
     psi_sum = load_json(a.psi_prefix + "_summary.json") if a.psi_prefix else None
@@ -2635,7 +2641,7 @@ def main():
         for r_ in div_rows:
             v = pb.get(r_["population"])
             r_["pi_per_callable_bp"] = f"{v:.4g}" if v is not None else ""
-    for k_, n_ in diyabc["findings"] + haplotype["findings"]:
+    for k_, n_ in dict.fromkeys(map(tuple, diyabc_origin["findings"] + diyabc["findings"] + haplotype["findings"])):
         verdict.append(n_, kind=k_)
     for n_, k_ in tree_check_notes(tree_checks, summaries, best, status):
         verdict.append(n_, kind=k_)
@@ -3084,7 +3090,7 @@ def main():
         tree_html += table("Tree check per population set", tree_rows,
                            ["set_id", "pair", "splits_first_if_closest", "difference", "fst", "shared_derived",
                             "support_difference", "support_shared", "closest", "status"], 90)
-    build_html({"diyabc_html": diyabc_html(diyabc), "haplotype_html": haplotype_html(haplotype), "figs": figs, "rank_rows": rank_rows, "origin_rows": origin_rows, "verdict": verdict,
+    build_html({"diyabc_html": diyabc_html(diyabc_origin, "diyabc_origin") + diyabc_html(diyabc), "haplotype_html": haplotype_html(haplotype), "figs": figs, "rank_rows": rank_rows, "origin_rows": origin_rows, "verdict": verdict,
                 "struct_html": struct_html, "ci_html": ci_html, "sens_html": sens_html, "tree_html": tree_html,
                 "run_label": a.run_label, "div_html": div_html,
                 "qc_html": pc_html + qc_html(qc),

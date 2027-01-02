@@ -139,7 +139,7 @@ jobs:
           echo "== conda (containers/environment.gadma.yml)"
           conda env create -q -n gadma_bench -f containers/environment.gadma.yml
           conda run -n gadma_bench python tests/bench_gadma_env.py
-      - name: DIYABC with the prebuilt images (compiles the simulator; the simulated history colonised P1 first)
+      - name: DIYABC with the prebuilt images (compiles the simulator; in the simulated history P1 branched off first)
         if: ${{ !cancelled() }}
         run: |
           nextflow run . -profile test,docker --outdir results_img_diyabc -ansi-log false --skip_structure --skip_origin \
@@ -147,9 +147,10 @@ jobs:
               --diyabc_sensitivity false
           cat results_img_diyabc/diyabc/diyabc_groups.tsv
           python3 - <<'PY'
-          import json
-          r = json.load(open("results_img_diyabc/diyabc/diyabc_summary.json"))
-          assert r["winner"] == "P1 first", r["findings"]
+          import csv, json
+          votes = {r["group"]: float(r["votes_pct"]) for r in csv.DictReader(open("results_img_diyabc/diyabc/diyabc_groups.tsv"), delimiter="\t")}
+          said = json.load(open("results_img_diyabc/diyabc/diyabc_summary.json"))["findings"]
+          assert max(votes, key=votes.get) == "P1 branched off first", said      # few simulations: the verdict may stay open
           PY
       - name: VCF route with the prebuilt images, structure and --refine_populations auto (no GADMA)
         if: ${{ !cancelled() }}

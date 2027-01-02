@@ -1,5 +1,6 @@
 //
-// DIYABC Random Forest: in which order were the regions colonised? (--demography diyabc)
+// DIYABC Random Forest (--demography diyabc): in which order did the regions branch off, after one arrival or several, and
+// (--diyabc_test_origin) where do the populations come from?
 //
 include { DIYABC_BUILD    } from '../../../modules/local/diyabc_build/main'
 include { DIYABC_PREPARE  } from '../../../modules/local/diyabc_prepare/main'
@@ -33,14 +34,20 @@ workflow DIYABC_INFERENCE {
         ch_versions  = ch_versions.mix(DIYABC_BUILD.out.versions)
     }
 
+    // every question has its own histories, simulations and answer
+    ch_question = channel.fromList(params.diyabc_test_origin ? ['route', 'origin'] : ['route'])
     DIYABC_PREPARE (
-        ch_vcf, ch_popmap, ch_regions, ch_years, ch_checks,
+        ch_question.combine(ch_vcf), ch_popmap, ch_regions, ch_years, ch_checks,
         params.diyabc_scenarios ? channel.value(file(params.diyabc_scenarios, checkIfExists: true)) : channel.value([])
     )
-    ch_runs = DIYABC_PREPARE.out.runs.flatten().map { run -> [ run.name ] + ['obs.snp', 'headerRF.txt', 'run.json'].collect { f -> run.resolve(f) } }
+    ch_runs = DIYABC_PREPARE.out.runs
+        .flatMap { question, runs -> (runs instanceof List ? runs : [runs]).collect { run -> [ question, run ] } }
+        .map { question, run -> [ question, run.name ] + ['obs.snp', 'headerRF.txt', 'run.json'].collect { f -> run.resolve(f) } }
     DIYABC_SIMULATE ( ch_runs, ch_simulator )
-    DIYABC_FOREST ( DIYABC_SIMULATE.out.run, DIYABC_PREPARE.out.plan.first() )
-    DIYABC_SUMMARY ( DIYABC_FOREST.out.json.toSortedList { a, b -> a.name <=> b.name }, DIYABC_PREPARE.out.plan )
+    DIYABC_FOREST ( DIYABC_SIMULATE.out.run.combine(DIYABC_PREPARE.out.plan, by: 0) )
+    DIYABC_SUMMARY (
+        DIYABC_FOREST.out.json.groupTuple().map { question, forests -> [ question, forests.sort { f -> f.name } ] }.join(DIYABC_PREPARE.out.plan)
+    )
     ch_versions = ch_versions.mix(DIYABC_PREPARE.out.versions, DIYABC_SIMULATE.out.versions, DIYABC_FOREST.out.versions,
                                   DIYABC_SUMMARY.out.versions)
 

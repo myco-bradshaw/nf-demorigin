@@ -3,23 +3,25 @@
 diyabc_prepare.py - write the histories to compare and the SNP files for DIYABC Random Forest
 
 DIYABC-RF (Collin et al. 2021) simulates many data sets under each candidate history and asks which history's
-simulations resemble the real data. It answers "in which order were these regions colonised?" directly, without fitting
-a tree or migration rates, but it cannot model gene flow that goes on for long.
+simulations resemble the real data, without fitting a tree or migration rates. It cannot model gene flow that goes on
+for long.
 
 Histories come from one of:
-  --source S --regions A,B[,C]   one history per order in which the regions can be colonised from S, each region founded
-                                 by few individuals from the one before. --second-arrival X adds, for every first region,
-                                 a history in which X was colonised twice.
+  --source S --regions A,B[,C]   --question route: which region branched off first from the lineage that spread, and did it
+                                 arrive once or several times? (two regions: one arrival or several.) --second-arrival X
+                                 adds to every claim a history in which X was colonised twice.
+                                 --question origin: did the regions' ancestor come from S, S from it, or both from elsewhere?
   --scenarios FILE               your own (the scenarios.txt this script writes is a valid example)
 
-The histories are grouped by what they claim (by default: which region was colonised first), and every group gets the same
-number of simulations, so no claim starts with an advantage.
+Most places a species passed through are usually not sampled. So no claim says that one sampled population came straight
+from another: each groups direct foundings with histories that pass through unsampled places. Every claim gets the same
+number of simulations, so none starts with an advantage.
 
 Runs: main, plus one per check that applies: without old specimens, without damage-type SNPs (transitions), without the
 specimens the haplotype checks flag as mixed, without the samples in --drop.
 
     diyabc_prepare.py --vcf filtered.vcf.gz --popmap popmap.txt --source Mainland --regions North,South,Islands --out .
-writes OUT/scenarios.txt, OUT/plan.json and OUT/runs/<run>/{obs.snp,headerRF.txt,run.json}.
+writes OUT/scenarios.txt (scenarios_origin.txt for the origin), OUT/plan.json and OUT/runs/<run>/{obs.snp,headerRF.txt,run.json}.
 """
 import argparse
 import itertools as it
@@ -38,50 +40,139 @@ MIN_SNPS = 1000
 
 
 # ------------------------------------------------------------------ histories
-def history(order, source, number, second=None, again=None):
-    """One history, written backwards in time: the last region came from the one before it, ..., the first from the source.
-    second: a region that received a second arrival, from the region again."""
-    k = len(order)
-    size = {p: number[p] for p in order}                                # which N / NF parameter a region uses
-    lin = {p: (len(number) + 1 if p == second else number[p]) for p in order}   # which lineage carries it back in time
-    lines = [" ".join(f"N{i}" for i in range(1, len(number) + 1)) + (f" N{number[second]}" if second else "")]
-    lines += [f"0 sample {i}" for i in range(1, len(number) + 1)]
-    if second:
-        lines.append(f"ta split {number[second]} {number[again]} {len(number) + 1} ra")
-    for j in range(k - 1, -1, -1):
-        p, frm = order[j], order[j - 1] if j else source
-        lines += [f"t{j}-db varNe {lin[p]} NF{size[p]}", f"t{j} merge {lin.get(frm, 1)} {lin[p]}"]
-    name = " > ".join((source, *order)) + (f", then {again} > {second} again" if second else "")
-    return {"group": f"{order[0]} first", "name": name, "lines": lines}
+# Written in DIYABC's language, backwards in time. Lineage 1 is the source and 2, 3, ... the regions in the order given; then
+# come places nobody sampled. No claim says that one sampled population came straight from another: each groups histories
+# with direct foundings and histories that pass through unsampled places.
+SEVERAL, AT_ONCE, ONE = "More than one arrival", "All at about the same time", "One arrival"
+REGIONS, ELSEWHERE = "Origin near the regions", "Origin elsewhere"
+# Times and sizes only matter relative to each other (SNP data carry no clock here): t / 2N is what is compared. The first
+# founding lies 0.03-0.5 x 2N1 ago; later ones any time after it, recent ones as likely as old ones (LU).
+SIZE, ANCIENT, FOUNDERS = "N LU[10000,300000,0,0]", "N LU[50000,200000,0,0]", "N LU[100,20000,0,0]"
+ARRIVAL, LATER = "T UN[10000,50000,0,0]", "T LU[100,50000,0,0]"
 
 
-def histories(source, regions, second=None):
-    """Every order of colonisation, plus (with second) one history per first region with a second arrival there."""
-    number = {p: i + 1 for i, p in enumerate((source, *regions))}
-    out = []
-    for first in regions:
-        rest = [r for r in regions if r != first]
-        out += [history((first, *o), source, number) for o in it.permutations(rest)]
-        if second == first:                      # colonised first, then again from the last region
-            order = (first, *reversed(rest))
-            out.append(history(order, source, number, second, order[-1]))
-        elif second:                             # colonised last, then again from the first region
-            order = (first, *[r for r in rest if r != second], second)
-            out.append(history(order, source, number, second, first))
-    # Times and sizes only matter relative to each other (SNP data carry no clock here): t / 2N is what is compared. The
-    # first founding lies 0.03-0.5 x 2N1 ago; later ones any time after it, recent ones as likely as old ones (LU).
-    k = len(regions)
-    priors = [("N1", "N LU[50000,200000,0,0]")] + [(f"N{i}", "N LU[10000,300000,0,0]") for i in range(2, k + 2)] + \
-             [(f"NF{i}", "N LU[100,20000,0,0]") for i in range(2, k + 2)] + [("t0", "T UN[10000,50000,0,0]")] + \
-             [(f"t{j}", f"T LU[{500 if j == 1 else 100},50000,0,0]") for j in range(1, k)]
-    conditions = [f"t{j}<t{j - 1}" for j in range(k - 1, 0, -1)]
+def founded(t, child, parent, size=None):
+    """child came from parent at time t and was small (NF) for its first db generations"""
+    return [f"{t}-db varNe {child} NF{size or child}", f"{t} merge {parent} {child}"]
+
+
+def sampled(k, *extra):
+    """The opening lines: the size of every lineage (extra: those of unsampled lineages, from number k + 2) and the samples."""
+    return [" ".join([f"N{i}" for i in range(1, k + 2)] + list(extra))] + [f"0 sample {i}" for i in range(1, k + 2)]
+
+
+def and_list(x):
+    return ", ".join(x[:-1]) + " and " + x[-1]
+
+
+def routes(source, regions, second=None):
+    """In which order did the regions branch off from the lineage that spread, and did it arrive once or several times?
+    With two regions there is no order of branching, and the claims are one arrival or several.
+    second: a region that may have been colonised twice: adds such a history to every claim."""
+    number, k = {p: i + 1 for i, p in enumerate((source, *regions))}, len(regions)
+    U, V = k + 2, k + 3                          # unsampled places
+    out, place = [], "an unsampled place"
+
+    def add(claim, name, unsampled, *lines):
+        out.append({"group": claim, "name": name, "lines": sampled(k, *unsampled) + [x for part in lines for x in part]})
+
+    def twice(claim, name, *lines):
+        """The same history, with a second and recent arrival of one region from the unsampled place"""
+        if second:
+            n = number[second]                   # its first arrival gets a lineage of its own
+            again = [x.replace(f"varNe {n} ", f"varNe {V} ") if f"varNe {n} " in x else re.sub(rf"^(\S+ merge \d+) {n}$", rf"\1 {V}", x)
+                     for part in lines for x in part]
+            add(claim, f"{name}; {second} twice", ("NU", f"N{n}"), [f"ta split {n} {U} {V} ra"], again)
+
+    def arrived(n, size=None):
+        return founded("t0", n, 1, size)
+
+    if k == 2:
+        a, b = (number[r] for r in regions)
+        both = (ONE, f"{source} > {place}, which founded {and_list(regions)}", founded("b2", a, U), founded("b3", b, U), arrived(U, "U"))
+        add(both[0], both[1], ("NU",), *both[2:])
+        twice(*both)
+        for x, y in (regions, regions[::-1]):
+            add(ONE, f"{source} > {x} > {y}", (), founded("b2", number[y], number[x]), arrived(number[x]))
+    else:
+        for x in regions:
+            claim, (y, z) = f"{x} branched off first", [r for r in regions if r != x]
+            nx, ny, nz = number[x], number[y], number[z]
+            one = (claim, f"{source} > {place}, which founded {x} first, then {y} and {z}",
+                   founded("b2", ny, U), founded("b3", nz, U), founded("b1", nx, U), arrived(U, "U"))
+            add(one[0], one[1], ("NU",), *one[2:])
+            twice(*one)
+            add(claim, f"{source} > {place}, which founded {x} and a second unsampled place; that one founded {y} and {z}", ("NU", "NV"),
+                founded("b2", ny, V), founded("b3", nz, V), founded("c1", V, U, "V"), founded("b1", nx, U), arrived(U, "U"))
+            for p, q in ((y, z), (z, y)):
+                add(claim, f"{source} > {x} > {p} > {q}", (), founded("b2", number[q], number[p]), founded("b1", number[p], nx), arrived(nx))
+                add(claim, f"{source} > {p}, which founded {x}, then {q}", (), founded("b2", number[q], number[p]),
+                    founded("b1", nx, number[p]), arrived(number[p]))
+        every = (AT_ONCE, f"{source} > {place}, which founded {and_list(regions)} at the same time",
+                 *(founded("b1", number[r], U) for r in regions), arrived(U, "U"))
+        add(every[0], every[1], ("NU",), *every[2:])
+        twice(*every)
+    # several arrivals: each region on its own, or one on its own and the others together
+    add(SEVERAL, f"{source} founded {and_list(regions)} separately", (), *(founded(f"a{number[r]}", number[r], 1) for r in regions))
+    for x in regions:
+        rest = [r for r in regions if r != x]
+        alone = f"a{number[x]}"
+        if k == 2:
+            others, extra = arrived(number[rest[0]]), ()
+            name = f"{source} founded {rest[0]}"
+        else:
+            others = founded("b2", number[rest[0]], U) + founded("b3", number[rest[1]], U) + arrived(U, "U")
+            extra, name = ("NU",), f"{source} > {place}, which founded {and_list(rest)}"
+            add(SEVERAL, f"{name}; {x} came separately from {source}", extra, others, founded(alone, number[x], 1))
+        G = k + 2 + len(extra)
+        add(SEVERAL, f"{name}; {x} came separately from {place} related to {source}", (*extra, "NG"),
+            others, founded(alone, number[x], G), [f"tg merge 1 {G}"])
     if second:
-        priors.append(("ta", "T UN[20,3000,0,0]"))
-        conditions.append(f"ta<t{k - 1}")
-    priors.append(("db", "T UN[10,90,0,0]"))
+        n = number[second]
+        each = [x for r in regions for x in founded("b2" if r == regions[0] else "b3" if r == regions[1] else "b4", V if r == second else number[r], U,
+                                                    number[r])]
+        add(SEVERAL, f"{source} > {place}, which founded {and_list(regions)}; {second} again from {source}", ("NU", f"N{n}"),
+            [f"ta split {n} 1 {V} ra"], each, arrived(U, "U"))
+    priors = [("N1", ANCIENT)] + [(f"N{i}", SIZE) for i in range(2, k + 2)] + [(n, ANCIENT) for n in ("NU", "NV", "NG")] + \
+        [(f"NF{i}", FOUNDERS) for i in (*range(2, k + 2), "U", "V")] + [("t0", ARRIVAL), ("tg", "T UN[10000,100000,0,0]")] + \
+        [(t, LATER) for t in ("b1", "b2", "b3", "b4", "c1", *(f"a{i}" for i in range(2, k + 2)))]
+    conditions = ["b2<b1", "b3<b1", "b2<c1", "b3<c1", "c1<t0", "b1<t0", "b2<t0", "b3<t0", "b4<t0", "t0<tg"] + [f"a{i}<tg" for i in range(2, k + 2)]
     if second:
-        priors.append(("ra", "A UN[0.1,0.9,0,0]"))
-    return {"populations": [source, *regions], "scenarios": out, "priors": priors, "conditions": conditions}
+        priors += [("ta", "T UN[20,3000,0,0]"), ("ra", "A UN[0.1,0.9,0,0]")]
+        conditions += [f"ta<{t}" for t in ("b1", "b2", "b3", "b4")]
+    return only_used({"question": "route", "populations": [source, *regions], "scenarios": out,
+                      "priors": priors + [("db", "T UN[10,90,0,0]")], "conditions": conditions})
+
+
+def origins(source, regions):
+    """Where do the populations come from? The regions descend from one ancestor that nobody sampled. It came from the source,
+    or the source came from it, or both came from somewhere else. The regions' ancestor may also have crashed after it founded
+    the source: a crash there is not by itself evidence that it was founded."""
+    k, all_of = len(regions), and_list(list(regions))
+    W, E = k + 2, k + 3                          # the regions' ancestor; the place elsewhere
+    late = [x for i in range(2, k + 2) for x in founded(f"b{i}", i, W)]
+    spread = f"the ancestor of {all_of}"
+    out = [(f"Origin near {source}", f"{source} founded {spread}", sampled(k, "NU") + late + founded("t0", W, 1, "U")),
+           (REGIONS, f"{spread} founded {source}", sampled(k, "NU") + late + founded("t0", 1, W)),
+           (REGIONS, f"{spread} founded {source} and crashed later",
+            sampled(k, "NU") + late + [f"tc-db varNe {W} NFU", f"tc varNe {W} NP"] + founded("t0", 1, W)),
+           (ELSEWHERE, f"an unsampled place founded {source} and, separately, {spread}",
+            sampled(k, "NU", "NE") + late + founded("t0", W, E, "U") + founded("tA", 1, E))]
+    priors = [("N1", ANCIENT)] + [(f"N{i}", SIZE) for i in range(2, k + 2)] + [(n, ANCIENT) for n in ("NU", "NP", "NE")] + \
+        [(f"NF{i}", FOUNDERS) for i in (*range(1, k + 2), "U")] + [("t0", ARRIVAL), ("tA", ARRIVAL), ("tc", "T LU[500,50000,0,0]")] + \
+        [(f"b{i}", LATER) for i in range(2, k + 2)] + [("db", "T UN[10,90,0,0]")]
+    return only_used({"question": "origin", "populations": [source, *regions], "priors": priors,
+                      "scenarios": [{"group": g, "name": n, "lines": x} for g, n, x in out],
+                      "conditions": ["tc<t0"] + [f"b{i}<{t}" for i in range(2, k + 2) for t in ("tc", "t0")]})
+
+
+def only_used(p):
+    """Leave out the priors, and the conditions on them, that no history mentions"""
+    used = {w for s in p["scenarios"] for x in s["lines"] for w in re.findall(r"[A-Za-z_]\w*", x)}
+    p["priors"] = [(a, b) for a, b in p["priors"] if a in used]
+    together = [set(re.findall(r"[A-Za-z_]\w*", " ".join(s["lines"]))) for s in p["scenarios"]]
+    p["conditions"] = [c for c in p["conditions"] if any(set(c.split("<")) <= t for t in together)]
+    return p
 
 
 def scenarios_text(p):
@@ -226,9 +317,12 @@ def main():
     ap.add_argument("--popmap", required=True)
     ap.add_argument("--ploidy", default="auto", help="haploid (or 1): one genome copy per specimen, also when called as diploid")
     ap.add_argument("--region-popmap", default=None, help="popmap used instead when --popmap (refined populations) lacks a named one")
-    ap.add_argument("--source", default=None, help="population the regions were colonised from")
-    ap.add_argument("--regions", default=None, help="the two or three colonised populations, comma-separated")
-    ap.add_argument("--second-arrival", default=None, help="a region that may have been colonised twice")
+    ap.add_argument("--source", default=None, help="population nearest to where the regions were colonised from")
+    ap.add_argument("--regions", default=None, help="the two or three populations whose spread is asked about, comma-separated")
+    ap.add_argument("--question", choices=["route", "origin"], default="route",
+                    help="route: in which order the regions branched off, after one arrival or several. origin: whether the regions "
+                         "came from the source, the source from them, or both from elsewhere")
+    ap.add_argument("--second-arrival", default=None, help="route: a region that may have been colonised twice")
     ap.add_argument("--scenarios", default=None, help="your own histories (instead of --source and --regions)")
     ap.add_argument("--sample-years", default=None)
     ap.add_argument("--old-sample-year", type=int, default=1950, help="specimens collected before this are left out of the no_old_specimens run")
@@ -246,14 +340,15 @@ def main():
     haploid = a.ploidy in ("haploid", "1")
 
     if a.scenarios:
-        plan = read_scenarios(a.scenarios)
+        plan = {"question": "own", **read_scenarios(a.scenarios)}
     else:
         regions = [r.strip() for r in (a.regions or "").split(",") if r.strip()]
         if not a.source or len(regions) not in (2, 3) or a.source in regions or len(set(regions)) != len(regions):
             sys.exit("Give --source and two or three other populations as --regions (for more, write --scenarios).")
         if a.second_arrival and a.second_arrival not in regions:
             sys.exit(f"--second-arrival {a.second_arrival} is not one of the regions ({', '.join(regions)})")
-        plan = histories(a.source, regions, a.second_arrival)
+        plan = origins(a.source, regions) if a.question == "origin" else routes(a.source, regions, a.second_arrival)
+        plan["source"], plan["regions"] = a.source, regions
     groups = list(dict.fromkeys(s["group"] for s in plan["scenarios"]))
     for s in plan["scenarios"]:
         s["weight"] = 1 / len(groups) / sum(x["group"] == s["group"] for x in plan["scenarios"])
@@ -338,7 +433,7 @@ def main():
     plan["min_distance"], plan["min_maf"] = a.min_distance, a.min_maf
     with open(os.path.join(a.out, "plan.json"), "w") as fh:
         json.dump(plan, fh, indent=1)
-    with open(os.path.join(a.out, "scenarios.txt"), "w") as fh:
+    with open(os.path.join(a.out, "scenarios_origin.txt" if plan["question"] == "origin" else "scenarios.txt"), "w") as fh:
         fh.write(scenarios_text(plan))
 
 

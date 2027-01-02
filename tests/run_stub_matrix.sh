@@ -112,6 +112,11 @@ run ok "" test --demography diyabc --diyabc_source P0 --diyabc_regions 'P1,P2,P3
 diy=$(count ":DIYABC_SIMULATE ("); fits=$(count ":GADMA_INFERENCE:")
 if [ "$diy" -ge 2 ] && [ "$fits" -eq 0 ]; then echo "PASS   $diy DIYABC runs, no GADMA"
 else echo "FAIL   $diy DIYABC runs, $fits GADMA steps"; fails=$((fails + 1)); fi
+# a second question: twice the runs, and its own files beside the first one's
+run ok "" test --demography diyabc --diyabc_source P0 --diyabc_regions 'P1,P2,P3' --diyabc_test_origin true
+two=$(count ":DIYABC_SIMULATE ("); made=$(ls "$root/case$n"/o/diyabc 2>/dev/null | grep -cE '^(scenarios|scenarios_origin|diyabc_groups|diyabc_origin_groups)\.t')
+if [ "$two" -eq $((2 * diy)) ] && [ "$made" -eq 4 ]; then echo "PASS   route and origin side by side"
+else echo "FAIL   $two DIYABC runs for two questions, $made of 4 files"; fails=$((fails + 1)); fi
 run ok "" test --demography 'gadma,diyabc' --diyabc_source P0 --diyabc_regions 'P1,P2' --sample_years "$here/tests/data/sample_years.csv"
 # P3 is left out by the refinement table: DIYABC falls back to the original regions
 run ok "" test --demography diyabc --diyabc_source P0 --diyabc_regions 'P2,P3' --refine_populations "$root/refine_samples.tsv" --pop_coords "$root/refine_coords.csv"
@@ -119,6 +124,7 @@ run ok "" test --demography none --skip_haplotype_checks
 if grep -qE ":(GADMA|DIYABC|HAPLOTYPE)[A-Z_]*" "$root/case$n/run.log"; then echo "FAIL   --demography none ran a model"; fails=$((fails + 1)); fi
 printf '[populations]\nP0 P1\n[scenario a | a]\nN1 N1\n0 sample 1\n0 sample 2\nt0 merge 1 2\n' > "$root/histories.txt"
 run ok "" test --demography diyabc --diyabc_scenarios "$root/histories.txt" --skip_haplotype_checks
+run fail "writes its own histories" test --demography diyabc --diyabc_scenarios "$root/histories.txt" --diyabc_test_origin true
 run ok "" test --demography 'gadma,diyabc' --diyabc_source P0 --diyabc_regions 'P1,P2' --pilot
 run fail "choose gadma, diyabc" test --demography bpp
 run fail "needs to know what to compare" test --demography diyabc

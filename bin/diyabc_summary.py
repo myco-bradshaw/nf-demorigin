@@ -2,13 +2,14 @@
 """
 diyabc_summary.py - one answer from all DIYABC Random Forest runs, with what it rests on
 
-A claim (which region was colonised first) is
+A claim (which region branched off first, or where the populations come from) is
   well supported   the same group wins every run, every run's simulations can reproduce the data, and the winner has at least
                    80% of the votes and a probability of 0.95 in the main run, 70% and 0.80 in the others
   favoured         the same group wins every run that fits, with at least 70% of the votes and a probability of 0.80 in the main run
   unresolved       otherwise
 Votes count beside the probability because the probability is too optimistic when the votes are split: in held-out simulations,
 winners with under 60% of the votes were right 46% of the time where their mean probability was 74% (24 cases).
+An origin is never called more than favoured: the three leave such similar data that few simulations are told apart with certainty.
 A group is ruled out when, in every run that fits, fewer than 1% of its own simulations got as few votes as the data gives it.
 
     diyabc_summary.py --plan plan.json --runs *.forest.json --out diyabc
@@ -22,6 +23,7 @@ import numpy as np
 
 from demorigin_version import VERSION
 
+ASKED = {"route": "the order of branching", "origin": "the origin"}     # the built-in questions; own histories have neither
 SURE, LIKELY = (0.80, 0.95), (0.70, 0.80)       # (share of votes, probability)
 RULED_OUT = 0.01
 INK, MUTED = "#1f2933", "#7b8794"
@@ -40,6 +42,10 @@ def listed(x):
     return x[0] if len(x) == 1 else ", ".join(x[:-1]) + " and " + x[-1] if x else ""
 
 
+def quoted(claim):
+    return f"'{claim[0].lower() + claim[1:] if claim.startswith(('All ', 'More ', 'One ', 'Origin ')) else claim}'"
+
+
 def judge(runs, key):
     """(level, winner index) for the votes under key ('group' or 'scenario')."""
     fit = [r for r in runs if r["fit"]["good"]]
@@ -55,7 +61,7 @@ def judge(runs, key):
 
 
 def findings(plan, runs):
-    out, groups, sc = [], plan["groups"], plan["scenarios"]
+    out, groups, sc, asked = [], plan["groups"], plan["scenarios"], plan.get("question")
     fit = [r for r in runs if r["fit"]["good"]]
     n = f"{len(runs)} run{'s' if len(runs) > 1 else ''}"
 
@@ -65,27 +71,31 @@ def findings(plan, runs):
         return [("caveat", "DIYABC: the simulated histories cannot reproduce the data in any run, so their votes say nothing. Write histories "
                            "that differ more (--diyabc_scenarios).")], "unresolved", None, []
     level, win = judge(runs, "group")
+    if asked == "origin" and level == "well supported":
+        level = "favoured"                       # in simulations even such an origin was right only about 8 times in 10
     if len(groups) > 1:
         if level == "unresolved":
             wins = {}
             for r in runs:
                 wins.setdefault(groups[r["group"]["winner"]], []).append(r["id"])
             text = (f"the runs disagree ({'; '.join(f'{g}: ' + listed(v) for g, v in wins.items())})" if len(wins) > 1 else
-                    f"{groups[win]} gets most votes, but only {runs[0]['group']['votes'][win]:.0%} in the main run (probability "
+                    f"{quoted(groups[win])} gets most votes, but only {runs[0]['group']['votes'][win]:.0%} in the main run (probability "
                     f"{runs[0]['group']['probability']:.2f})")
-            out.append(("answer", f"DIYABC does not settle which claim holds: {text}."))
+            out.append(("answer", f"DIYABC does not settle {ASKED.get(asked, 'which claim holds')}: {text}."))
         else:
             out.append(("answer", f"DIYABC, {groups[win]}: {level}. Votes {per_run('group', win, 'votes')}; probability of being right "
                                   f"{runs[0]['group']['probability']:.2f} in the main run ({n})."))
     ruled = [i for i in range(len(groups)) if i != win and all(r["group"]["as_low_if_true"][i] < RULED_OUT for r in fit)]
     if ruled:
         few = max(r["group"]["as_low_if_true"][i] for r in fit for i in ruled)
-        out.append(("answer", f"DIYABC rules out {listed([groups[i] for i in ruled])}: among histories simulated that way, at most {few:.1%} get "
+        out.append(("answer", f"DIYABC rules out {listed([quoted(groups[i]) for i in ruled])}: among histories simulated that way, at most {few:.1%} get "
                               f"as few votes as the data gives {'it' if len(ruled) == 1 else 'them'}."))
     if len(sc) > len(groups):
         lev, w = judge(runs, "scenario")
         p = runs[0]["scenario"]["probability"]
-        if lev == "unresolved":
+        if lev == "unresolved" and asked in ASKED:
+            pass                                 # the claims are the answer; the single histories are in their table
+        elif lev == "unresolved":
             top = np.argsort(runs[0]["scenario"]["votes"])[::-1][:3]
             out.append(("answer", "DIYABC does not settle the exact route. Most votes in the main run: "
                                   + "; ".join(f"{sc[i]['name']} ({runs[0]['scenario']['votes'][i]:.0%})" for i in top) + "."))
@@ -94,8 +104,16 @@ def findings(plan, runs):
     bad = [r for r in runs if not r["fit"]["good"]]
     if bad:
         out.append(("caveat", f"DIYABC's simulations do not reproduce the data in {listed([r['id'] for r in bad])}; those votes are not used."))
-    out.append(("caveat", "DIYABC compares only the histories it was given: a region that was not sampled, or migration that went on for long, "
-                          "can make the wrong order look best. Its times and sizes are relative, not dates."))
+    if asked == "origin":
+        out.append(("caveat", f"DIYABC, origin: 'near {plan['source']}' means {plan['source']} or a place nobody sampled whose population is much "
+                              "like it. It sees which side lost least diversity, not where on the map the ancestors lived, and is the weaker of the two "
+                              "tests: in simulations a favoured origin was right about 8 times in 10. Weigh it with the other evidence on the origin."))
+    elif asked == "route":
+        out.append(("caveat", "DIYABC, order of branching: 'branched off first' says whose line separated first, not which region was reached "
+                              "first or which founded another. Places nobody sampled may lie in between; histories with and without them "
+                              "count for the same claim."))
+    out.append(("caveat", "DIYABC compares only the histories it was given, and assumes that no migration went on for long after a population was "
+                          "founded: steady migration can make the wrong one look best. Its times and sizes are relative, not dates."))
     if plan.get("note"):
         out.append(("note", plan["note"]))
     return out, level, (groups[win] if level != "unresolved" else None), [groups[i] for i in ruled]
@@ -173,7 +191,7 @@ def main():
         for r in runs])
     with open(a.out + "_summary.json", "w") as fh:
         json.dump({"level": level, "winner": winner, "ruled_out": ruled, "groups": plan["groups"], "populations": plan["populations"],
-                   "custom": plan["custom"], "simulations": runs[0]["simulations"], "statistics": runs[0]["statistics"], "trees": runs[0]["trees"],
+                   "question": plan.get("question"), "custom": plan["custom"], "simulations": runs[0]["simulations"], "statistics": runs[0]["statistics"], "trees": runs[0]["trees"],
                    "snps": runs[0]["snps"], "min_distance": plan["min_distance"], "min_maf": plan["min_maf"],
                    "histories": len(plan["scenarios"]), "runs": [r["id"] for r in runs], "findings": text}, fh, indent=1)
     draw(a.out + "_summary.png", plan, runs)

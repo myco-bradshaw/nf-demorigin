@@ -1,18 +1,17 @@
 // Random forests (abcranger) choosing between the histories of one DIYABC run, and whether its simulations fit the data.
 process DIYABC_FOREST {
-    tag "$run.name"
+    tag "$question $run.name"
     label 'process_medium'
     label 'demorigin_diyabc'
 
     conda "${moduleDir}/environment.yml"
 
     input:
-    path run
-    path plan
+    tuple val(question), path(run), path(plan)
 
     output:
-    path "${run.name}.forest.json", emit: json
-    path "versions.yml"           , emit: versions
+    tuple val(question), path("${run.name}.forest.json"), emit: json
+    path "versions.yml"                                 , emit: versions
 
     script:
     """

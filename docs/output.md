@@ -62,7 +62,8 @@ results/
 ├── museum_bias/               (collection years and a mutation rate) how much old specimens shift the split times
 ├── gadma_checkpoints/         the state of running fits and the finished ones. A rerun reuses it: keep it while you work
 └── diyabc/                    (--demography diyabc) diyabc_summary.json (findings) and .png; votes per claim, per history and
-                               per run; scenarios.txt, the histories compared (edit a copy for --diyabc_scenarios)
+                               per run; scenarios.txt, the histories compared (edit a copy for --diyabc_scenarios).
+                               With --diyabc_test_origin, the same as diyabc_origin_* and scenarios_origin.txt
 ```
 
 **Excel workbook (`tables/demorigin_results.xlsx`).** Its README sheet describes every sheet and its key columns. Sheets appear only when the step ran:
@@ -75,7 +76,7 @@ results/
 | Structure and introductions | ADMIXTURE_CV, ADMIXTURE_Q, F3_admixture, F3_outgroup, F4_D, TreeMix_models, TreeMix_migrations, Introductions, Lineages, Lineage_dates, Introduction_clades, Sample_sources, Population_refinement |
 | GADMA | Tree_check, Topology_ranking, Model_tests, Goodness_of_fit, Repeat_parameters, GADMA_runs, GADMA_repeats, GADMA_demes, GADMA_epochs, GADMA_splits, GADMA_migration, GADMA_parameter_CI, GADMA_CI_refit, Pilot_summary |
 | Split times | Split_timeline, Split_timeline_checks, Trio_consistency, Trio_time_order, Museum_bias, Temporal_signal |
-| DIYABC | DIYABC_claims, DIYABC_histories, DIYABC_runs |
+| DIYABC | DIYABC_claims, DIYABC_histories, DIYABC_runs; for the origin DIYABC_origin, DIYABC_origin_histories, DIYABC_origin_runs |
 | Haplotype checks | Haplotype_specimens, Haplotype_pop_pairs, Haplotype_specimen_pairs, Haplotype_linkage |
 | Old specimens | Sensitivity_populations, Sensitivity_psi, Sensitivity_samples, Sensitivity_specimens |
 

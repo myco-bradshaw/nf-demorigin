@@ -15,7 +15,7 @@ How each analysis works, what it assumes and how to read its result. How to run 
 - [Parameter uncertainty](#parameter-uncertainty)
 - [Separate introductions: how many lineages does each region hold?](#separate-introductions-how-many-lineages-does-each-region-hold)
 - [Population structure](#population-structure)
-- [Order of colonisation: DIYABC Random Forest](#order-of-colonisation-diyabc-random-forest)
+- [Order of branching, arrivals and origin: DIYABC Random Forest](#order-of-branching-arrivals-and-origin-diyabc-random-forest)
 - [Haplotype checks: crashes and founding events](#haplotype-checks-crashes-and-founding-events)
 - [Caveats worth taking seriously](#caveats-worth-taking-seriously)
 - [Validation](#validation)
@@ -282,30 +282,45 @@ Outputs: `structure/introductions_tree.nwk` (with support), `_regions.tsv`, `_cl
 - **ADMIXTURE** for K = 1..`--admixture_kmax`, with cross-validation, on the LD-thinned SNPs. The outgroup is excluded, along with SNPs that are then uncalled or invariant in every ingroup sample (ADMIXTURE stops on a SNP with no genotypes).
 - **TreeMix** for m = 0..`--treemix_max_m` migration edges, rooted on the outgroup, with jackknife SEs. The reported model is the smallest m explaining ≥ 99.8% of the variance.
 
-## Order of colonisation: DIYABC Random Forest
+## Order of branching, arrivals and origin: DIYABC Random Forest
 
 With `--demography diyabc` the question is not "which model fits best" but "which history makes data like these". It suits foundings that are recent and small, where the trees GADMA compares fit almost equally well.
 
-1. **Histories (`DIYABC_PREPARE`).** One per order in which the regions can be colonised from the source: each region is founded by few individuals (100–20,000) from the one before, and its size recovers within 10–90 generations. `--diyabc_second_arrival X` adds one history per first region in which X receives a second, recent arrival making up 10–90% of its gene pool: from the first region, or from the last one if X itself was first. Histories are grouped by the claim they make (the first region), and every claim gets the same number of simulations.
+1. **Histories (`DIYABC_PREPARE`).** They are grouped by what they claim, and every claim gets the same number of simulations. Every population is founded by few individuals (100–20,000) and recovers within 10–90 generations.
+
+   **Unsampled populations.** Most places a species passed through are usually missing from the data. So no claim says that one sampled population came straight from another: each groups direct foundings with histories that pass through places nobody sampled.
+
+   | Claim | Histories it groups |
+   |---|---|
+   | *X branched off first* (one claim per region) | An unsampled place reached from the source founded X and later the other two; or founded X and a second unsampled place, from which the other two came; or X founded the others one after the other (both orders); or one of the others founded X and then the third (both ways round) |
+   | *All at about the same time* | An unsampled place founded all three at once |
+   | *More than one arrival* | All came from the source separately; or two share an arrival and the third came by itself, from the source or from an unsampled relative of it |
+
+   With two regions there is no order of branching. The claims are then *one arrival* (an unsampled place founded both, or either founded the other) and *more than one arrival*. `--diyabc_second_arrival X` adds to every claim a history in which X received a second, recent arrival making up 10–90% of its gene pool.
+
+   **Origin (`--diyabc_test_origin`)** is a comparison of its own. The regions descend from one ancestor nobody sampled. *Near the source*: that ancestor came from the source. *Near the regions*: the source came from it, and it may have crashed afterwards, so that a crash in the regions is not by itself evidence that they were founded from elsewhere. *Elsewhere*: both came from a third place.
 2. **Data.** SNPs called in at least 4 genome copies per population, minor-allele frequency ≥ `--diyabc_min_maf` (0.05; the simulations apply the same limit), at most one per `--diyabc_min_distance` (4 kb), at most `--diyabc_max_snps` (10,000). With haploid samples, every genome copy is entered as its own haploid.
 3. **Simulations (`DIYABC_SIMULATE`).** `--diyabc_simulations` (36,000) data sets per run with DIYABC's coalescent simulator, parameters drawn from wide priors.
 4. **Votes (`DIYABC_FOREST`).** abcranger grows a random forest on DIYABC's summary statistics (130 for four populations: diversity, distances, F<sub>ST</sub>, f3, f4, admixture) plus linear discriminant axes, once for the claims and once for the single histories. The probability that the winner is right comes from a second forest trained on the first one's errors (Pudlo et al. 2016).
 5. **Does it fit?** A run counts only if at most 10% of the data's statistics lie outside the central 99% of the simulated values, and at least 1% of the winning claim's simulations lie as far from the centre as the data on the first 12 principal axes.
 6. **Ruling out.** For each claim, the share of its own simulations that got as few votes as the data gives it. Below 1% in every run that fits, the claim is ruled out.
 
-**Verdicts.** A claim is well supported when it wins every run, every run fits, and it reaches 80% of the votes and a probability of 0.95 in the main run (70% and 0.80 in the others). It is favoured when it wins every run that fits and reaches 70% and 0.80 in the main run. Both numbers are needed because the probability is too optimistic when votes are split: winners with under 60% of the votes were right in 11 of 24 held-out cases, where their mean probability was 0.74.
+**Verdicts.** A claim is well supported when it wins every run, every run fits, and it reaches 80% of the votes and a probability of 0.95 in the main run (70% and 0.80 in the others). It is favoured when it wins every run that fits and reaches 70% and 0.80 in the main run. Both numbers are needed because the probability is too optimistic when votes are split: winners with under 60% of the votes were right in 11 of 24 held-out cases, where their mean probability was 0.74. An origin is called favoured at most.
 
-**Tested** on 204 held-out data sets simulated like a real one (26 specimens in four populations, three claims, 2,500 SNPs, 4,500 simulations), judged by the main run alone:
+**Tested: order of branching.** On the 15,000 data sets of one comparison (26 specimens in four populations, 4,000 SNPs, five claims, a second arrival allowed), each judged by the trees that had not seen it:
 
-| Verdict | Data sets | Winner right |
+| Share of votes | Data sets | Winner right |
 |---|---|---|
-| well supported | 74 | 74 (100%) |
-| favoured | 79 | 74 (94%) |
-| not settled | 51 | 33 (65%) |
+| 80% or more | 59% | 99% |
+| 70–80% | 10% | 87% |
+| 50–70% | 18% | 73% |
+| under 50% | 12% | 52% |
 
-A wrong claim was ruled out in 81% of cases, the true one in 2%. The thresholds were set on these data sets, so expect slightly more errors on others. On eight further data sets, made with another simulator (msprime), the four claims called well supported and the three called favoured were right, and the eighth was left open. The bundled test data, a chain of foundings with steady migration, gives the true first region as well supported. With heavy, steady gene flow between the regions, which the simulations leave out, the votes split or the runs disagreed in the cases tried.
+*More than one arrival* was recognised in 97% of cases, and with two regions one arrival and several were told apart in 99% (9,000 data sets). A wrong claim was ruled out in 75% of cases, the true one in 1%. Another simulator (msprime) then made 28 data sets in which the regions left a chain of four unsampled places, one after the other and well apart in time, after an arrival from an unsampled relative of the source; in 8 of them the regions also exchanged migrants. The region that left first won all 28, with 79–100% of the votes.
 
-**Limits.** The method knows only the histories it is given. Its simulator cannot model migration that goes on for long. Times and sizes are relative: SNPs chosen to be variable carry no clock.
+**Tested: origin.** The three origins leave more similar data. On 9,000 simulated data sets the right one won in 57% (a guess: 33%). Winners with 70% of the votes or more were right in 81% of cases, but only 11% of data sets got there. So the report never calls an origin more than favoured. On the 28 data sets above, whose source had been near the sampled one, *near the source* won 21 and *elsewhere* 7, mostly with under 70% of the votes; none went to the regions. Adding an outgroup to the simulations did not help.
+
+**Limits.** The method knows only the histories it is given. *Branched off first* says whose line separated first, not which region was reached first. Its simulator cannot model migration that goes on for long. Times and sizes are relative: SNPs chosen to be variable carry no clock.
 
 ## Haplotype checks: crashes and founding events
 

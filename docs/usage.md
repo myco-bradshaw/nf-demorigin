@@ -38,7 +38,7 @@ Nothing in the pipeline is tied to one organism or study: haploid, diploid or mi
 | An outgroup (optional) | `--outgroup_pop`, or `--outgroup_genomes` | polarises alleles; without one the spectra are folded |
 | Where the origin may be | `--origin_pops` or the table's `origin` column | e.g. the native range; default all |
 | Dating (optional) | `--mutation_rate`, `--generation_time`, ranges | your organism's: [there is no default](#which-mutation-rate). `--dating_threshold_year` compares each split with a year that matters to your question |
-| Order of colonisation (optional) | `--demography diyabc` with `--diyabc_source`, `--diyabc_regions` | see [Choosing the demographic method](#choosing-the-demographic-method) |
+| Order of spread (optional) | `--demography diyabc` with `--diyabc_source`, `--diyabc_regions` | see [Choosing the demographic method](#choosing-the-demographic-method) |
 | Your cluster (optional) | `-profile slurm`, or `-profile slurm_tiered` with `--slurm_queues`, `--slurm_hours` | one partition, or three by job length |
 
 **What to check for your species:**
@@ -222,7 +222,8 @@ The options most runs set, by topic. Every option, with its type and default, is
 | `--final_structure`, `--model_structures`, `--test_migration` | `2,1,1`, –, false | Time periods of the model; several to compare; each also without migration |
 | `--gadma_repeats`, `--min_repeats_agree` | 10, 3 | Independent repeats per fit, and how many must reach the same best likelihood before a fit is interpreted |
 | `--n_bootstrap` | 100 | Block-bootstrap spectra, for model ranking and confidence intervals |
-| `--diyabc_source`, `--diyabc_regions` | – | DIYABC: the source population, and the two or three regions whose order of colonisation is asked |
+| `--diyabc_source`, `--diyabc_regions` | – | DIYABC: the population nearest to the source, and the two or three regions whose spread is asked about |
+| `--diyabc_test_origin` | false | DIYABC: also test where the populations come from |
 | `--refine_populations` | `off` | Split regions that hold several lineages: see [Refining the populations](#refining-the-populations---refine_populations) |
 | `--pilot` | false | One fit at real settings, to see run time and convergence first |
 
@@ -501,33 +502,45 @@ Look at `tables/demorigin_results.xlsx → Pilot_summary`.
 | `--demography` | Question it answers | Time | What it can't do |
 |---|---|---|---|
 | `gadma` (default) | Tree, population sizes, split times and migration, fitted to the frequency spectrum | Days for three populations | Order recent, small foundings: several trees often fit almost equally well |
-| `diyabc` | In which order were these regions colonised? | An hour or two on 8 CPUs | Dates, and migration that goes on for long |
+| `diyabc` | In which order did these regions branch off, after one arrival or several? With `--diyabc_test_origin`, also: where did they come from? | An hour or two on 8 CPUs for each question | Dates, and migration that goes on for long |
 | `gadma,diyabc` | Both, side by side in one report | The sum | |
 | `none` | Only the analyses that need no model | Minutes to hours | |
 
 ### DIYABC Random Forest
 
-Name the population the others were colonised from, and the two or three regions whose order you want to know:
+Name the population nearest to where the others came from, and the two or three regions whose spread you want to know about:
 
 ```bash
 nextflow run myco-bradshaw/nf-demorigin ... --demography diyabc \
     --diyabc_source Mainland --diyabc_regions 'North,South,Islands' \
-    --diyabc_second_arrival Islands         # optional: the islands may have been colonised twice
+    --diyabc_second_arrival Islands --diyabc_test_origin true
 ```
 
-The pipeline then writes one history for every order of colonisation, simulates thousands of data sets under each, and lets a random forest decide which ones your data resemble. The same is repeated without old specimens, without the SNP types that DNA damage creates and without specimens flagged as mixed, wherever that applies (`--diyabc_sensitivity false` runs the full data only).
+The last line is optional: the islands may have been colonised twice, and the origin is tested too.
 
-**How to read it.** The report's *Order of colonisation* section starts from a claim ("South first") and calls it
+The pipeline writes the possible histories, simulates thousands of data sets under each, and lets a random forest decide which ones your data resemble.
+
+| Question | Claims compared |
+|---|---|
+| **Order of branching** (always) | Each region *branched off first*; *all at about the same time*; *more than one arrival*. With two regions, which have no order of branching: *one arrival* or *more than one* |
+| **Origin** (`--diyabc_test_origin`) | *Near the source*, *near the regions*, or *elsewhere* |
+
+**Unsampled populations are expected.** Most places a species passed through are usually missing from the data, so no claim says that one of your populations came straight from another. "South branched off first" holds if the South founded the others, if one of them founded the South and then the third, or if all came from places nobody sampled; each of these is simulated.
+
+Everything is repeated without old specimens, without the SNP types that DNA damage creates and without specimens flagged as mixed, wherever that applies (`--diyabc_sensitivity false` runs the full data only).
+
+**How to read it.** The report starts from a claim ("South branched off first") and calls it
 
 - **well supported:** it wins every run, every run's simulations can reproduce your data, and it has at least 80% of the votes and a probability of 0.95 in the main run (70% and 0.80 in the others);
 - **favoured:** it wins every run that fits, with at least 70% of the votes and a probability of 0.80 in the main run;
 - **not settled:** anything less.
 
-Separately, a claim is **ruled out** when fewer than 1% of the data sets simulated that way got as few votes as your data gives it. That is often the firmer result: the first region may stay open while one candidate is excluded.
+Separately, a claim is **ruled out** when fewer than 1% of the data sets simulated that way got as few votes as your data gives it. That is often the firmer result: the order may stay open while one candidate is excluded.
 
-- **Judge the claim, not the exact route.** Which region came first is easier to tell than the full order, so the two are reported separately.
+- **"Branched off first" is not "reached first".** It says whose line separated from the others' first. Where that happened, and who founded whom, needs samples from the places in between. The votes for the single histories are in `diyabc_histories.tsv`; several of them usually fit about equally well.
+- **"Origin near the source" means the source or a place nobody sampled whose population is much like it.** The test sees which side lost least diversity. It cannot tell your source population from an unsampled relative, and it is the weaker of the two tests: an origin is called *favoured* at most ([how reliable](methods.md#order-of-branching-arrivals-and-origin-diyabc-random-forest)).
 - **"Does not fit" ends the matter for that run.** If no history can reproduce the data, the votes mean nothing: write histories that differ more.
-- **It only compares what you gave it.** A region nobody sampled, or steady migration between regions, can make the wrong order look best. When the haplotype checks, ψ and DIYABC disagree, suspect one of these first.
+- **It assumes that migration ended soon after each founding.** Steady migration between regions can make the wrong history look best. When the haplotype checks, ψ and DIYABC disagree, suspect one of these first.
 - **No dates.** Sizes and times in the simulations are relative to each other.
 - **With `--refine_populations`,** DIYABC uses the refined populations. If one you name was left out of them, it uses the original regions and says so.
 
