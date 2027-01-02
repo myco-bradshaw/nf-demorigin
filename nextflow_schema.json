@@ -28,13 +28,13 @@
                 },
                 "popmap": {
                     "type": "string",
-                    "description": "Tab/space separated: sample<TAB>population (GADMA popmap format). Optional with --input (built from the samplesheet).",
+                    "description": "Tab/space separated: sample<TAB>population (GADMA popmap format), one line per sample. Population names: letters, digits and _, starting with a letter. Optional with --input (built from the samplesheet).",
                     "format": "file-path",
                     "exists": true
                 },
                 "pop_coords": {
                     "type": "string",
-                    "description": "CSV with header population,latitude,longitude (decimal degrees). Not needed when the --populations table has latitude and longitude columns.",
+                    "description": "CSV with header population,latitude,longitude (decimal degrees). Needed by the search for the geographic origin; not when the --populations table has latitude and longitude columns, or with --skip_origin.",
                     "format": "file-path",
                     "exists": true,
                     "schema": "assets/schema_coords.json"
@@ -157,7 +157,7 @@
                 },
                 "thin_all": {
                     "type": "boolean",
-                    "description": "Also use the LD-thinned SNP set for the SFS, GADMA, psi and diversity (behaviour before 1.14). By default those use every SNP, since their block bootstraps and CLAIC account for linkage; thinning then applies to ADMIXTURE, PCA, TreeMix and the clonality test only.",
+                    "description": "Also use the LD-thinned SNP set for the SFS, GADMA, psi and diversity. By default those use every SNP, since their block bootstraps and CLAIC account for linkage; thinning then applies to ADMIXTURE, PCA, TreeMix and the clonality test only.",
                     "default": false
                 },
                 "thin_window": {
@@ -176,6 +176,93 @@
                     "minimum": 0,
                     "maximum": 1,
                     "description": "Keep a site only if every ingroup population has at least this fraction of its samples genotyped. Replaces the global missingness filter, so low-coverage specimens only cost sites in their own population."
+                }
+            }
+        },
+        "demography_options": {
+            "title": "Demographic method and DIYABC Random Forest",
+            "type": "object",
+            "fa_icon": "fas fa-route",
+            "description": "Which demographic method(s) to run, and the settings of DIYABC Random Forest (GADMA has its own group below).",
+            "properties": {
+                "demography": {
+                    "type": "string",
+                    "default": "gadma",
+                    "description": "Demographic method(s): gadma, diyabc, 'gadma,diyabc' or none.",
+                    "help_text": "gadma fits trees, population sizes, split times and migration to the site frequency spectrum. diyabc (DIYABC Random Forest) simulates data under candidate histories of two or three regions and asks which the data resemble: in which order the regions branched off, after one arrival or several, and (--diyabc_test_origin) where they came from. It needs --diyabc_source and --diyabc_regions, takes hours instead of days, gives no dates and cannot model migration that goes on for long. The haplotype checks, psi/TDOA and the diversity cline run whatever is chosen."
+                },
+                "diyabc_source": {
+                    "type": "string",
+                    "description": "Population nearest to where the regions were colonised from.",
+                    "help_text": "The histories let places nobody sampled lie between it and the regions. --diyabc_test_origin tests the choice."
+                },
+                "diyabc_regions": {
+                    "type": "string",
+                    "description": "The two or three populations whose spread is asked about, e.g. 'A,B,C'.",
+                    "help_text": "With three, the claims compared are which one branched off first, all at about the same time, and more than one arrival. With two: one arrival or more. Each claim groups direct foundings with histories that pass through unsampled places. For more regions, or other histories, give --diyabc_scenarios."
+                },
+                "diyabc_second_arrival": {
+                    "type": "string",
+                    "description": "One of the regions that may have been colonised twice: adds such a history to every claim."
+                },
+                "diyabc_test_origin": {
+                    "type": "boolean",
+                    "default": false,
+                    "description": "Also test where the populations come from: near the source, near the regions, or elsewhere.",
+                    "help_text": "A second comparison with its own simulations, so DIYABC takes twice as long. It sees which population lost least diversity, so 'near the source' means the source or an unsampled population much like it."
+                },
+                "diyabc_scenarios": {
+                    "type": "string",
+                    "format": "file-path",
+                    "description": "Your own histories, instead of --diyabc_source and --diyabc_regions.",
+                    "help_text": "A text file with the sections [populations], [scenario GROUP | NAME], [priors] and [conditions] in DIYABC's scenario language. Every run writes the file it used to diyabc/scenarios.txt: edit a copy."
+                },
+                "diyabc_simulations": {
+                    "type": "integer",
+                    "default": 36000,
+                    "minimum": 1000,
+                    "description": "Simulated data sets per run, shared equally between the claims compared."
+                },
+                "diyabc_max_snps": {
+                    "type": "integer",
+                    "default": 10000,
+                    "minimum": 1000,
+                    "description": "Largest number of SNPs simulated and compared (drawn at random when more pass)."
+                },
+                "diyabc_min_distance": {
+                    "type": "integer",
+                    "default": 4000,
+                    "minimum": 0,
+                    "description": "Smallest distance between two SNPs, in bp (the method assumes unlinked SNPs)."
+                },
+                "diyabc_min_maf": {
+                    "type": "number",
+                    "default": 0.05,
+                    "minimum": 0,
+                    "maximum": 0.4,
+                    "description": "Smallest minor-allele frequency. Rarer variants hold most of the calling and DNA-damage errors; the simulations apply the same limit."
+                },
+                "diyabc_trees": {
+                    "type": "integer",
+                    "default": 1000,
+                    "minimum": 100,
+                    "description": "Trees per random forest."
+                },
+                "diyabc_sensitivity": {
+                    "type": "boolean",
+                    "default": true,
+                    "description": "Repeat the analysis without old specimens, without damage-type SNPs and without specimens flagged as mixed, where each applies.",
+                    "help_text": "Old specimens: collected before --old_sample_year (needs collection years). Damage-type SNPs: C/T and G/A. Mixed: flagged by the haplotype checks. A claim counts as well supported only when every run agrees."
+                },
+                "diyabc_drop_samples": {
+                    "type": "string",
+                    "description": "Comma-separated samples to leave out of one extra run."
+                },
+                "diyabc_simulator": {
+                    "type": "string",
+                    "format": "file-path",
+                    "description": "An already compiled DIYABC simulator (the program 'general').",
+                    "help_text": "Without it the simulator is compiled once from its source on GitHub, which has no conda package. The source is downloaded by the machine Nextflow runs on, not by the compute nodes."
                 }
             }
         },
@@ -206,7 +293,7 @@
                 },
                 "projections": {
                     "type": "string",
-                    "description": "Comma-separated SFS projections in chromosomes (same order as the set). Default: auto per population."
+                    "description": "Chromosomes each population's spectrum is projected to, one number per population in the order of the set ('20,20,16'); every set then needs as many populations. Default: chosen per population (sample size x sites kept)."
                 },
                 "engine": {
                     "type": "string",
@@ -257,7 +344,8 @@
                 },
                 "mutation_rate": {
                     "type": "number",
-                    "description": "Mutation rate per site per generation (for absolute units)."
+                    "description": "Mutation rate of your organism, per site per generation. There is no default: without it GADMA's split times are relative (comparable between population sets, but not generations or years).",
+                    "help_text": "Published rates differ a hundredfold between organisms; docs/usage.md, 'Which mutation rate?', lists some. Give its uncertainty with --mutation_rate_range."
                 },
                 "sequence_length": {
                     "type": "integer",
@@ -386,18 +474,6 @@
                     "type": "string",
                     "pattern": "^[0-9.eE+-]+,[0-9.eE+-]+$",
                     "description": "Plausible range of the mutation rate, 'lo,hi' (per site per generation). Dated split intervals are widened to cover it (times scale with 1/rate). Write small numbers in full or as 1.0e-8 in a params file."
-                },
-                "mutation_rate_default": {
-                    "type": "number",
-                    "default": 2e-08,
-                    "description": "Mutation rate per site per generation used when --mutation_rate is not given (Baranova et al. 2015, Schizophyllum commune parent-offspring sequencing). GADMA fits in generations with it; the report re-dates with the temporal-signal rate or the default range. Set to 0 for relative units.",
-                    "minimum": 0
-                },
-                "mutation_rate_default_range": {
-                    "type": "string",
-                    "default": "3.6e-9,4.1e-8",
-                    "pattern": "^[0-9.eE+-]+,[0-9.eE+-]+$",
-                    "description": "Range used with the default rate, 'lo,hi' per site per generation. Upper end: the 95% upper bound of Baranova et al. 2015. Lower end: the Marasmius oreades rate per year (7.25e-9 per site per year; Hiltunen et al. 2019) over a 0.5-year generation."
                 },
                 "dating_rate": {
                     "type": "string",
@@ -534,7 +610,7 @@
             "properties": {
                 "skip_gadma": {
                     "type": "boolean",
-                    "description": "Skip the GADMA demographic models (and the steps built on them: CIs, refits, museum bias, lineage dating).",
+                    "description": "Skip the GADMA demographic models (and the steps built on them: CIs, refits, museum bias, lineage dating). The same as leaving gadma out of --demography.",
                     "default": false
                 },
                 "skip_origin": {
@@ -589,6 +665,11 @@
                 "calling_container": {
                     "type": "string",
                     "description": "Image built from containers/Dockerfile.calling (GATK4, bwa-mem2, fastp, samtools, bamUtil, pysam)."
+                },
+                "diyabc_container": {
+                    "type": "string",
+                    "default": "",
+                    "description": "Image for DIYABC Random Forest (default: the prebuilt one)."
                 },
                 "help_full": {
                     "type": "boolean",
@@ -695,7 +776,7 @@
                     "type": "string",
                     "format": "file-path",
                     "exists": true,
-                    "description": "Table of sample,ploidy (haploid/diploid, or 1/2; comma, tab or space separated) marking haploid samples among diploid ones, e.g. monokaryotic cultures among dikaryotic fruiting bodies. Their heterozygous calls become missing and each counts as one chromosome. With --input, the samplesheet's ploidy column does the same (and the samples are also called as haploid)."
+                    "description": "Table of sample,ploidy (haploid/diploid, or 1/2; comma, tab or space separated) marking haploid samples among diploid ones, e.g. haploid cultures or male bees. Their heterozygous calls become missing and each counts as one chromosome. With --input, the samplesheet's ploidy column does the same (and the samples are also called as haploid)."
                 },
                 "snp_gap": {
                     "type": "integer",
@@ -753,7 +834,7 @@
                     "default": 0.35,
                     "minimum": 0,
                     "maximum": 1,
-                    "description": "Flag sample pairs within a population whose relatedness reaches this value (0.5 = full siblings, parent and offspring, or haploid sister spores of one fruiting body; 0.25 = half-sibs; 1 = clones). Works for haploid, diploid and mixed samples; populations with fewer than 4 samples are not assessed. 0 = off."
+                    "description": "Flag sample pairs within a population whose relatedness reaches this value (0.5 = full siblings, or parent and offspring; 0.25 = half-sibs; 1 = clones). Works for haploid, diploid and mixed samples; populations with fewer than 4 samples are not assessed. 0 = off."
                 },
                 "remove_relatives": {
                     "type": "boolean",
@@ -916,6 +997,31 @@
                 }
             }
         },
+        "haplotype_options": {
+            "title": "Haplotype checks",
+            "type": "object",
+            "fa_icon": "fas fa-grip-lines",
+            "description": "Recent crashes and founding events, read from long identical stretches of genome within and between specimens. No demographic model is used, so they check whichever is fitted.",
+            "properties": {
+                "skip_haplotype_checks": {
+                    "type": "boolean",
+                    "default": false,
+                    "description": "Skip the haplotype checks."
+                },
+                "recombination_rate": {
+                    "type": "number",
+                    "exclusiveMinimum": 0,
+                    "description": "Recombination rate in cM per Mb: turns the ages of the crashes into generations.",
+                    "help_text": "Without it only relative ages are given (this population's crash against that one's) and an upper limit from the mutation rate: ten times less recombination makes the same stretches about ten times older."
+                },
+                "haplotype_length": {
+                    "type": "integer",
+                    "minimum": 1000,
+                    "description": "Length in bp from which an identical stretch counts as long (default: read from the data, 20 kb or more).",
+                    "help_text": "By default the shortest length on a fixed ladder (20 kb to 10 Mb) at which such stretches fill at most a tenth of the genome in the most diverse population. Set it to compare runs that chose different lengths."
+                }
+            }
+        },
         "gadma_run_control": {
             "title": "GADMA run control",
             "type": "object",
@@ -973,12 +1079,13 @@
                 },
                 "slurm_queues": {
                     "type": "string",
-                    "description": "Tiered SLURM config only (conf/slurm_tiered.config): the short, long and unlimited partitions, comma-separated.",
-                    "help_text": "Most jobs go to the first, GADMA fits to the second, and anything killed for time or memory moves up a tier. Clark University's partitions are the defaults set in that file."
+                    "description": "Tiered SLURM settings only (-profile slurm_tiered): your short, long and unlimited partitions, comma-separated.",
+                    "help_text": "Most jobs go to the first, GADMA fits to the second, and anything killed for time or memory moves up a tier. -profile clark sets Clark University's.",
+                    "pattern": "^[^,]+,[^,]+,[^,]+$"
                 },
                 "slurm_hours": {
                     "type": "string",
-                    "description": "Tiered SLURM config only: the hours each tier may run, comma-separated (e.g. '23,143,1440'), just under each partition's limit.",
+                    "description": "Tiered SLURM settings only: the hours each tier may run, comma-separated (e.g. '23,143,1440'), just under each partition's limit.",
                     "pattern": "^\\s*\\d+\\s*,\\s*\\d+\\s*,\\s*\\d+\\s*$"
                 }
             }
@@ -1153,6 +1260,9 @@
             "$ref": "#/$defs/filtering_options"
         },
         {
+            "$ref": "#/$defs/demography_options"
+        },
+        {
             "$ref": "#/$defs/gadma_options"
         },
         {
@@ -1160,6 +1270,9 @@
         },
         {
             "$ref": "#/$defs/structure_options"
+        },
+        {
+            "$ref": "#/$defs/haplotype_options"
         },
         {
             "$ref": "#/$defs/skip_options"

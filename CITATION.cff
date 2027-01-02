@@ -1,6 +1,6 @@
 cff-version: 1.2.0
 message: "If you use demorigin, please cite it as below, and cite the tools it relies on (CITATIONS.md)."
-title: "demorigin: demographic modelling with GADMA2 and inference of geographic origin and spread"
+title: "demorigin: demographic modelling (GADMA2, DIYABC Random Forest) and inference of geographic origin and spread"
 type: software
 authors:
   - family-names: Bradshaw
@@ -16,6 +16,6 @@ keywords:
   - population genomics
   - demographic inference
   - GADMA
+  - approximate Bayesian computation
   - phylogeography
   - museomics
-  - fungi

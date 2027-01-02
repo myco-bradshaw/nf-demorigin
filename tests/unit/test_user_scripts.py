@@ -172,6 +172,19 @@ def test_setup_writes_a_runnable_folder(tmp):
     assert p.returncode == 1 and "unknown population(s) P9" in p.stdout + p.stderr
 
 
+def test_setup_asks_for_the_demographic_method(tmp):
+    base = {"route": "vcf", "vcf": os.path.join(DATA, "raw.vcf.gz"), "make_tables": "n", "popmap": os.path.join(DATA, "popmap_raw.txt"),
+            "pop_coords": os.path.join(DATA, "coords.csv"), "outgroup_pop": "OUT", "profile": "docker", "executor": "slurm"}
+    for i, (extra, code, msg) in enumerate((({"demography": "diyabc", "diyabc_source": "P0", "diyabc_regions": "P1, P2,P3"}, 0, ""),
+                                            ({"demography": "diyabc", "diyabc_source": "P0", "diyabc_regions": "P1,P7"}, 1, "P7"),
+                                            ({"demography": "diyabc"}, 1, "diyabc_source"))):
+        (tmp / "a.json").write_text(json.dumps({**base, **extra}))
+        p = run("demorigin_setup.py", "--run-dir", tmp / f"run{i}", "--answers", tmp / "a.json", "-y", check=False)
+        assert p.returncode == code and msg in p.stdout + p.stderr, p.stdout + p.stderr
+    P = params_yaml(tmp / "run0" / "params.yaml")
+    assert P["demography"] == "diyabc" and P["diyabc_source"] == "P0" and P["diyabc_regions"] == "P1, P2,P3" and "pop_sets" not in P
+
+
 def test_setup_interactive_prompts(monkeypatch):
     import demorigin_setup as ds
     ask = ds.Asker({}, assume_yes=False)
@@ -187,22 +200,22 @@ def test_setup_interactive_prompts(monkeypatch):
 
 
 def test_alias_column_matches_catalog_numbers(tmp):
-    touch(tmp / "r", "Psilocybe_cubensis_NY-1593935_R1.fastq.gz", "Psilocybe_cubensis_NY-1593935_R2.fastq.gz",
-          "Psilocybe_cubensis_NY-761563_Holotype_R1.fastq.gz", "Psilocybe_cubensis_NY-761563_Holotype_R2.fastq.gz",
-          "Psilocybe_cubensis_C1-1_R1.fastq.gz", "Psilocybe_cubensis_C1-1_R2.fastq.gz",
-          "Psilocybe_cubensis_C1-4_R1.fastq.gz", "Psilocybe_cubensis_C1-4_R2.fastq.gz", "Other_sp_X1_R1.fastq.gz")
+    touch(tmp / "r", "Genus_species_NY-1593935_R1.fastq.gz", "Genus_species_NY-1593935_R2.fastq.gz",
+          "Genus_species_NY-761563_Holotype_R1.fastq.gz", "Genus_species_NY-761563_Holotype_R2.fastq.gz",
+          "Genus_species_C1-1_R1.fastq.gz", "Genus_species_C1-1_R2.fastq.gz",
+          "Genus_species_C1-4_R1.fastq.gz", "Genus_species_C1-4_R2.fastq.gz", "Other_sp_X1_R1.fastq.gz")
     (tmp / "m.tsv").write_text("Sample_name\tCatalog\tGlobalPop\tYear collected \n"
-                               "Psilocybe_cubensis_NY1593935\tNY-1593935\tAntilles\t1916\n"
-                               "Stropharia_cubenesis_NY-761563_Holotype\tNY-761563\tAntilles\t1904\n"
-                               "Psilocybe_cubensis_C1-1\tmcktag\tOceania\t2021\n"
-                               "Psilocybe_cubensis_C1-4\tmcktag\tOceania\t2021\n")
+                               "Genus_species_NY1593935\tNY-1593935\tAntilles\t1916\n"
+                               "Oldname_species_NY-761563_Holotype\tNY-761563\tAntilles\t1904\n"
+                               "Genus_species_C1-1\tmcktag\tOceania\t2021\n"
+                               "Genus_species_C1-4\tmcktag\tOceania\t2021\n")
     (tmp / "og.tsv").write_text("Sample_name\tGlobalPop\nOther_sp_X1\tOUTGROUP\n")
     p = run("make_samplesheet.py", "reads", "--reads", tmp / "r", "--metadata", tmp / "m.tsv", tmp / "og.tsv",
             "--pop-col", "GlobalPop", "--alias-col", "Catalog", "--out", tmp / "s.tsv", "--min-per-pop", 1)
     got = {r["sample"]: r for r in rows(tmp / "s.tsv")}
-    assert got["Psilocybe_cubensis_NY1593935"]["fastq_1"].endswith("NY-1593935_R1.fastq.gz")
-    assert got["Stropharia_cubenesis_NY-761563_Holotype"]["year"] == "1904"
-    assert got["Psilocybe_cubensis_C1-4"]["fastq_1"].endswith("C1-4_R1.fastq.gz")   # name match, not the shared alias
+    assert got["Genus_species_NY1593935"]["fastq_1"].endswith("NY-1593935_R1.fastq.gz")
+    assert got["Oldname_species_NY-761563_Holotype"]["year"] == "1904"
+    assert got["Genus_species_C1-4"]["fastq_1"].endswith("C1-4_R1.fastq.gz")   # name match, not the shared alias
     assert got["Other_sp_X1"]["fastq_2"] == ""                                     # single-end, from the 2nd table
     assert "mcktag" in p.stderr and "matched by an alternative ID" in p.stderr
 
@@ -246,7 +259,7 @@ def test_definition_files_mirror_the_dockerfiles():
     import re
     cdir = os.path.join(ROOT, "containers")
     for name, df in (("python", "Dockerfile"), ("gadma", "Dockerfile.gadma"), ("tools", "Dockerfile.tools"),
-                     ("calling", "Dockerfile.calling")):
+                     ("calling", "Dockerfile.calling"), ("diyabc", "Dockerfile.diyabc")):
         d = open(os.path.join(cdir, df)).read()
         s = open(os.path.join(cdir, f"demorigin-{name}.def")).read()
         base = re.search(r"^FROM (\S+)", d, re.M).group(1)

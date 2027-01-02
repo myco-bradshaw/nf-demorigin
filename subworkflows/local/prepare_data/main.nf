@@ -14,8 +14,9 @@ include { MIXTURE_QC         } from '../../../modules/local/mixture_qc/main'
  *      reference and write INFO/AA for every SNP (no variant recalling needed)
  *   1. VCF_SITE_FILTER : SnpGap, biallelic SNPs, QUAL/GATK hard filters, max depth,
  *                        genotype masking (FMT/DP, GQ), haploid het masking
- *   2. VCF_SAMPLE_QC   : popmap reconciliation, sample missingness, clone correction,
- *                        mislabel check, PCA  -> keep list + cleaned popmap
+ *   2. MIXTURE_QC      : samples holding DNA of more than one individual (read counts)
+ *      VCF_SAMPLE_QC   : popmap reconciliation, sample missingness, mixed samples (--exclude_mixed), clone correction,
+ *                        relatives, mislabel check, PCA  -> keep list + cleaned popmap
  *   3. BCFTOOLS_FILTER : subset to kept samples, drop monomorphic sites,
  *                        site missingness, LD thinning
  * With --skip_qc, only step 3 runs (for VCFs you have already filtered).
@@ -71,30 +72,24 @@ workflow PREPARE_DATA {
         ch_untrimmed = VCF_SITE_FILTER.out.vcf.map { meta, vcf, csi -> vcf }
         ch_site_summary = VCF_SITE_FILTER.out.summary.first()
 
-        VCF_SAMPLE_QC ( VCF_SITE_FILTER.out.vcf, VCF_SITE_FILTER.out.stats, ch_popmap, ch_years )
-        ch_versions = ch_versions.mix(VCF_SAMPLE_QC.out.versions)
-
-        ch_keep   = VCF_SAMPLE_QC.out.keep
-        ch_pm_qc  = VCF_SAMPLE_QC.out.popmap.first()
-        // mixed/contaminated samples: checked here, before the final filter, so --exclude_mixed takes them
-        // out of this run's analyses (otherwise reported only)
+        // mixed/contaminated samples: looked for first, because DNA of two individuals looks related to both, and the check for
+        // relatives would remove good samples for their likeness to a mixed one. --exclude_mixed takes them out of this run's
+        // analyses (otherwise reported only)
         if (!params.skip_genotype_qc) {
-            MIXTURE_QC (
-                VCF_SITE_FILTER.out.vcf.map { meta, vcf, csi -> [ meta, vcf ] }.join(VCF_SAMPLE_QC.out.keep),
-                ch_pm_qc, ch_sample_callable, ch_years
-            )
+            MIXTURE_QC ( VCF_SITE_FILTER.out.vcf.map { meta, vcf, csi -> [ meta, vcf ] }, ch_popmap, ch_sample_callable, ch_years )
             ch_versions = ch_versions.mix(MIXTURE_QC.out.versions)
-            ch_keep  = MIXTURE_QC.out.keep
-            ch_pm_qc = MIXTURE_QC.out.popmap.first()
-            ch_qc    = ch_qc.mix(MIXTURE_QC.out.json, MIXTURE_QC.out.tsv)
-            ch_mixture = MIXTURE_QC.out.json.first()
+            ch_qc       = ch_qc.mix(MIXTURE_QC.out.json, MIXTURE_QC.out.tsv)
+            ch_mixture  = MIXTURE_QC.out.json.first()
         } else if (params.exclude_mixed) {
             log.warn "--exclude_mixed has no effect with --skip_genotype_qc"
         }
+        VCF_SAMPLE_QC ( VCF_SITE_FILTER.out.vcf, VCF_SITE_FILTER.out.stats, ch_popmap, ch_years, ch_mixture )
+        ch_versions = ch_versions.mix(VCF_SAMPLE_QC.out.versions)
+        ch_pm_qc    = VCF_SAMPLE_QC.out.popmap.first()
         BCFTOOLS_FILTER (
             VCF_SITE_FILTER.out.vcf
                 .map { meta, vcf, csi -> [ meta, vcf ] }
-                .join(ch_keep),
+                .join(VCF_SAMPLE_QC.out.keep),
             ch_pm_qc,
             channel.value([])     // already made haploid by VCF_SITE_FILTER
         )

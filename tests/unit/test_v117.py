@@ -137,7 +137,7 @@ def test_relatedness_skips_small_populations():
     assert pairs == [] and assessed == {"P": False}
 
 
-def test_relatedness_oceania_like_design():
+def test_relatedness_two_diploids_and_three_haploid_siblings():
     """Two unrelated fruiting bodies and three sister-spore cultures: the 7 unrelated pairs set the baseline."""
     import vcf_sample_qc as vq
     names, G = _family_genotypes(seed=3)

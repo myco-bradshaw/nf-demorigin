@@ -162,6 +162,12 @@ def checkRetiredParameters() {
             "(-params-file params.yaml, as scripts/demorigin_setup.py writes), where numbers and true/false keep their\n" +
             "type, or run with NXF_SYNTAX_PARSER=v1 (run scripts made by the setup before 1.26 set it)."
     }
+    def old_rates = ['mutation_rate_default', 'mutation_rate_default_range'].findAll { n -> params.containsKey(n) }
+    if (old_rates) {
+        error "${old_rates.collect { n -> '--' + n }.join(', ')}: no longer an option (since 1.26.0). The pipeline has no built-in mutation\n" +
+            "rate any more, because the old one was a mushroom's. Give your organism's rate with --mutation_rate and\n" +
+            "--mutation_rate_range. The old built-in values were 2.0e-8 and 3.6e-9,4.1e-8."
+    }
     def old_limits = ['max_cpus', 'max_memory', 'max_time'].findAll { n -> params.containsKey(n) }
     if (old_limits) {
         error "${old_limits.collect { n -> '--' + n }.join(', ')}: no longer an option (since 1.26.0, as in nf-core pipelines). Set the\n" +
@@ -193,9 +199,50 @@ def completionReportHint(outdir) {
 }
 
 //
+// --demography as a list: ['gadma'], ['diyabc'], both, or [] for none (--skip_gadma takes gadma out)
+//
+def demographyMethods() {
+    def asked = (params.demography ?: 'none').toString().toLowerCase().split(/[\s,+]+/).findAll { it }.unique() as List
+    def bad = asked.findAll { !(it in ['gadma', 'diyabc', 'none']) }
+    if (bad) error "--demography ${bad.join(', ')}: choose gadma, diyabc, gadma,diyabc or none."
+    if ('none' in asked && asked.size() > 1) error "--demography none cannot be combined with another method."
+    return asked.findAll { it != 'none' && !(it == 'gadma' && params.skip_gadma) }
+}
+
+//
+// What DIYABC needs before anything runs
+//
+def checkDiyabcParameters() {
+    if (params.pilot) {
+        log.warn "--pilot tests GADMA only: DIYABC is left out of this run."
+        return
+    }
+    if (params.diyabc_scenarios) {
+        if (params.diyabc_source || params.diyabc_regions)
+            error "Give --diyabc_scenarios, or --diyabc_source with --diyabc_regions, not both."
+        if (params.diyabc_test_origin)
+            error "--diyabc_test_origin writes its own histories from --diyabc_source and --diyabc_regions: leave out --diyabc_scenarios."
+        return
+    }
+    def regions = (params.diyabc_regions ?: '').toString().split(',').collect { it.trim() }.findAll { it }
+    if (!params.diyabc_source || !regions)
+        error "--demography diyabc needs to know what to compare: --diyabc_source (the population nearest to where the others came from) and\n" +
+              "--diyabc_regions (the two or three populations whose spread is asked about), for example\n" +
+              "    --diyabc_source Mainland --diyabc_regions 'North,South,Islands'\n" +
+              "or your own histories with --diyabc_scenarios (docs/usage.md, 'Choosing the demographic method')."
+    if (!(regions.size() in [2, 3]) || regions.unique(false).size() != regions.size() || params.diyabc_source.toString() in regions)
+        error "--diyabc_regions takes two or three different populations, without the source (got ${regions.join(', ')}). " +
+              "For more regions write your own histories (--diyabc_scenarios)."
+    if (params.diyabc_second_arrival && !(params.diyabc_second_arrival.toString() in regions))
+        error "--diyabc_second_arrival ${params.diyabc_second_arrival} is not one of --diyabc_regions (${regions.join(', ')})."
+}
+
+//
 // Check and validate pipeline parameters
 //
 def validateInputParameters() {
+    def methods = demographyMethods()
+    if ('diyabc' in methods) checkDiyabcParameters()
     // population refinement: auto needs this run's structure and introductions steps
     def rp = params.refine_populations?.toString()
     if (rp == 'auto') {
@@ -211,11 +258,19 @@ def validateInputParameters() {
     if (params.vcf && !params.popmap) error "--vcf needs --popmap (sample <tab> population)."
     if (params.input && !params.reference) error "--input needs --reference (the FASTA reads are mapped to)."
 
+    // the tiered SLURM settings need this cluster's partitions
+    def tiered = 'slurm_tiered' in workflow.profile.tokenize(',') || workflow.configFiles.any { it.name == 'slurm_tiered.config' }
+    if (tiered && !(params.slurm_queues && params.slurm_hours))
+        error "The tiered SLURM settings need your cluster's partitions: --slurm_queues 'short,long,unlimited' (names; see sinfo) and\n" +
+              "--slurm_hours 'h1,h2,h3', the hours each may run (just under its limit), for example '23,143,1440'.\n" +
+              "At Clark University use -profile clark, which sets both."
+
     // Never fall back silently to host software inside a container run: each environment needs its prebuilt
     // image (conf/containers_<engine>.config) or an override (--<name>_container)
     if (workflow.containerEngine && !params.wave_build) {
         def need = ['python']
-        if (!params.skip_gadma) need << 'gadma'
+        if ('gadma' in methods) need << 'gadma'
+        if ('diyabc' in methods && !params.pilot) need << 'diyabc'
         if ((!params.skip_structure && !params.pilot) || params.outgroup_genomes) need << 'tools'
         if (params.input) need << 'calling'
         def prebuilt = new groovy.json.JsonSlurper().parse(file("${projectDir}/assets/containers.json").toFile())
@@ -249,12 +304,11 @@ def validateInputParameters() {
     if (params.mutation_rate && !params.callable_length && !params.sequence_length && !params.input)
         log.warn "--mutation_rate is set but neither --callable_length nor --sequence_length: GADMA times will be in " +
                  "relative units (comparable across sets) and the mutation rate is not used. Add --callable_length for generations."
-    if (params.callable_length && !params.mutation_rate && !params.mutation_rate_default)
-        log.warn "--callable_length has no effect without --mutation_rate (times stay in relative units)."
-    if (!params.mutation_rate && params.mutation_rate_default && (params.callable_length || params.input))
-        log.info "No --mutation_rate: GADMA uses the default ${params.mutation_rate_default} per site per generation " +
-                 "(Schizophyllum commune parent-offspring estimate). Dates use the temporal-signal rate if the dated " +
-                 "specimens give a clock, else the range ${params.mutation_rate_default_range}."
+    if ('gadma' in methods && !params.mutation_rate)
+        log.warn "No --mutation_rate: GADMA's split times will be relative (comparable between population sets, but not generations or\n" +
+                 "years). For dates give a rate for your organism, per site per generation, and its uncertainty (--mutation_rate_range);\n" +
+                 "docs/usage.md, 'Which mutation rate?', lists published rates." +
+                 (params.mutation_rate_range ? "\n--mutation_rate_range alone has no effect: it widens the dates that --mutation_rate gives." : "")
     if (!(params.dating_rate in ['auto', 'temporal', 'given']))
         error "--dating_rate must be auto, temporal or given (got '${params.dating_rate}')"
     if (params.callable_length && params.sequence_length)
@@ -268,31 +322,33 @@ def validateInputParameters() {
 // Generate methods description for MultiQC
 //
 def toolCitationText() {
+    def methods = demographyMethods()
     def citation_text = [
             "Tools used in the workflow included:",
-            "GADMA2 (Noskova et al. 2023),",
-            "moments (Jouganous et al. 2017),",
-            "demes (Gower et al. 2022),",
+            'gadma' in methods ? "GADMA2 (Noskova et al. 2023), moments (Jouganous et al. 2017), demes (Gower et al. 2022)," : "",
+            'diyabc' in methods ? "DIYABC Random Forest (Collin et al. 2021)," : "",
             "bcftools (Danecek et al. 2021),",
             params.input ? "fastp (Chen et al. 2018), bwa-mem2 (Vasimuddin et al. 2019), GATK4 (Poplin et al. 2017)," : "",
             "and MultiQC (Ewels et al. 2016)",
             "."
-        ].join(' ').trim()
+        ].findAll { it }.join(' ').trim()
 
     return citation_text
 }
 
 def toolBibliographyText() {
+    def methods = demographyMethods()
     def reference_text = [
-            "<li>Noskova, E., Abramov, N., Iliutkin, S., Sidorin, A., Dobrynin, P., & Ulyantsev, V. (2023). GADMA2: more efficient and flexible demographic inference from genetic data. GigaScience, 12, giad059. doi: 10.1093/gigascience/giad059</li>",
-            "<li>Jouganous, J., Long, W., Ragsdale, A. P., & Gravel, S. (2017). Inferring the joint demographic history of multiple populations: beyond the diffusion approximation. Genetics, 206(3), 1549–1567. doi: 10.1534/genetics.117.200493</li>",
-            "<li>Gower, G., Ragsdale, A. P., Bisschop, G., Gutenkunst, R. N., Hartfield, M., Noskova, E., et al. (2022). Demes: a standard format for demographic models. Genetics, 222(3), iyac131. doi: 10.1093/genetics/iyac131</li>",
+            'gadma' in methods ? "<li>Noskova, E., Abramov, N., Iliutkin, S., Sidorin, A., Dobrynin, P., & Ulyantsev, V. (2023). GADMA2: more efficient and flexible demographic inference from genetic data. GigaScience, 12, giad059. doi: 10.1093/gigascience/giad059</li>" : "",
+            'gadma' in methods ? "<li>Jouganous, J., Long, W., Ragsdale, A. P., & Gravel, S. (2017). Inferring the joint demographic history of multiple populations: beyond the diffusion approximation. Genetics, 206(3), 1549–1567. doi: 10.1534/genetics.117.200493</li>" : "",
+            'gadma' in methods ? "<li>Gower, G., Ragsdale, A. P., Bisschop, G., Gutenkunst, R. N., Hartfield, M., Noskova, E., et al. (2022). Demes: a standard format for demographic models. Genetics, 222(3), iyac131. doi: 10.1093/genetics/iyac131</li>" : "",
+            'diyabc' in methods ? "<li>Collin, F.-D., Durif, G., Raynal, L., Lombaert, E., Gautier, M., Vitalis, R., Marin, J.-M., & Estoup, A. (2021). Extending approximate Bayesian computation with supervised machine learning to infer demographic history from genetic polymorphisms using DIYABC Random Forest. Molecular Ecology Resources, 21(8), 2598–2613. doi: 10.1111/1755-0998.13413</li>" : "",
             "<li>Danecek, P., Bonfield, J. K., Liddle, J., Marshall, J., Ohan, V., Pollard, M. O., et al. (2021). Twelve years of SAMtools and BCFtools. GigaScience, 10(2), giab008. doi: 10.1093/gigascience/giab008</li>",
             params.input ? "<li>Chen, S., Zhou, Y., Chen, Y., & Gu, J. (2018). fastp: an ultra-fast all-in-one FASTQ preprocessor. Bioinformatics, 34(17), i884–i890. doi: 10.1093/bioinformatics/bty560</li>" : "",
             params.input ? "<li>Vasimuddin, M., Misra, S., Li, H., & Aluru, S. (2019). Efficient architecture-aware acceleration of BWA-MEM for multicore systems. IEEE IPDPS 2019, 314–324. doi: 10.1109/IPDPS.2019.00041</li>" : "",
             params.input ? "<li>Poplin, R., Ruano-Rubio, V., DePristo, M. A., Fennell, T. J., Carneiro, M. O., Van der Auwera, G. A., et al. (2017). Scaling accurate genetic variant discovery to tens of thousands of samples. bioRxiv 201178. doi: 10.1101/201178</li>" : "",
             "<li>Ewels, P., Magnusson, M., Lundin, S., & Käller, M. (2016). MultiQC: summarize analysis results for multiple tools and samples in a single report. Bioinformatics, 32(19), 3047–3048. doi: 10.1093/bioinformatics/btw354</li>"
-        ].join(' ').trim()
+        ].findAll { it }.join(' ').trim()
 
     return reference_text
 }

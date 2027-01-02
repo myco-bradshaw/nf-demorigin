@@ -41,7 +41,9 @@ patch=""
 grep -qiE '^Ancestral state misid error:[[:space:]]*True' "$params" && patch=$(gadma_patched.py --patch-id)
 fp=$( { grep -Ev '^(Number of processes|Input data|Directory with bootstrap|Output directory):' "$params"; echo "gadma $gv $patch"; cat "$@"; } | md5sum | cut -d' ' -f1)
 
-n_saved() { [ -d "$1" ] && find "$1" -name 'save_file*' 2>/dev/null | wc -l || echo 0; }
+# counted by the shell itself: the prebuilt Singularity image has no find
+n_saved() { ( shopt -s globstar nullglob; f=("$1"/**/save_file*); echo "${#f[@]}" ); }
+n_segments() { ( shopt -s nullglob; f=("$1"/segment_*); echo "${#f[@]}" ); }
 is_fp() { [ -f "$1" ] && [ "$(cat "$1" 2>/dev/null)" = "$fp" ]; }
 has_finished() { is_fp "$1/finished_fingerprint" && [ -d "$1/finished" ]; }
 has_state() { is_fp "$1/fingerprint" && { [ -f "$1/gadma/params_file" ] || [ -f "$1/gadma.old/params_file" ]; }; }
@@ -105,7 +107,7 @@ if [ -n "$ck" ] && [ -f "$ck/fingerprint" ] && [ "$(cat "$ck/fingerprint")" = "$
     # archive the per-repeat logs this checkpoint holds (GADMA starts them afresh on resume)
     sig=$(cat resume_from/*/eval_file resume_from/*/GADMA_GA.log 2>/dev/null | md5sum | cut -d' ' -f1)
     if [ "$sig" != "$(cat "$ck/history/last_signature" 2>/dev/null)" ]; then
-        k=$(find "$ck/history" -maxdepth 1 -name 'segment_*' 2>/dev/null | wc -l)
+        k=$(n_segments "$ck/history")
         seg="$ck/history/segment_$(printf '%03d' $(( k + 1 )))"
         for r in resume_from/*/; do
             rn=$(basename "$r")

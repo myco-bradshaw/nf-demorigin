@@ -1,0 +1,87 @@
+# The prebuilt images. Every image must hold the command-line tools its steps call: some lacked join, find, gzip or tar, and
+# a step can lose a filter that way without stopping. The Singularity images, which most clusters use, are built separately
+# from the Docker ones, so they also get a run of their own (ci.yml runs the Docker ones).
+# Runs when the images or the scripts that depend on them change, weekly, and from the Actions tab.
+name: container images
+on:
+  push:
+    paths:
+      - "assets/containers.json"
+      - "conf/containers_singularity.config"
+      - "nextflow.config"
+      - "modules/**"
+      - "bin/*.sh"
+      - "tests/image_tools.py"
+      - "tests/container_tmp.nf"
+      - ".github/workflows/images.yml"
+  schedule:
+    - cron: "40 4 * * 1"
+  workflow_dispatch:
+
+concurrency:
+  group: images-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  tools:
+    name: tools (${{ matrix.engine }})
+    runs-on: ubuntu-24.04      # the Apptainer package needs its libfuse3
+    strategy:
+      fail-fast: false
+      matrix:
+        engine: [singularity, docker]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: eWaterCycle/setup-apptainer@v2
+        if: matrix.engine == 'singularity'
+      - name: Tools in every image
+        run: python3 tests/image_tools.py check ${{ matrix.engine }}
+  run:
+    name: run with Singularity images
+    runs-on: ubuntu-24.04      # the Apptainer package needs its libfuse3
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: nf-core/setup-nextflow@v2
+        with:
+          version: "26.04.0"
+      - uses: eWaterCycle/setup-apptainer@v2
+      - name: A task's temporary folder is there inside the container
+        run: nextflow run tests/container_tmp.nf -c nextflow.config -profile test,singularity -ansi-log false
+      - name: VCF route with DIYABC and structure
+        run: |
+          cat > params.json <<'JSON'
+          {"outdir": "results_sing", "demography": "diyabc", "diyabc_source": "P0", "diyabc_regions": "P1,P2,P3",
+           "diyabc_simulations": 3000, "diyabc_max_snps": 1500, "diyabc_sensitivity": false}
+          JSON
+          nextflow run . -profile test,singularity -params-file params.json -ansi-log false
+          echo "== call rate filter"; cat results_sing/filtered_vcf/*filter_log.tsv
+          grep -qE "^expression.INFO/NS_" results_sing/filtered_vcf/*filter_log.tsv
+          test -s results_sing/diyabc/diyabc_summary.json
+          test -s results_sing/structure/admixture/cv_errors.tsv
+          test -s results_sing/report/demorigin_report.html
+      - name: Reads route without models, then again from its per-sample calls with DIYABC
+        run: |
+          echo '{"outdir": "results_reads", "demography": "none", "skip_origin": true, "skip_haplotype_checks": true}' > reads.json
+          nextflow run . -profile test_calling,singularity -params-file reads.json -ansi-log false
+          python3 scripts/make_samplesheet.py reads --reads results_reads/variant_calling/gvcf \
+              --metadata tests/data/calling/samplesheet.csv --out from_gvcf.tsv --min-per-pop 2
+          cat > params.json <<JSON
+          {"input": "$PWD/from_gvcf.tsv", "outdir": "results_gvcf", "demography": "diyabc", "diyabc_source": "P0",
+           "diyabc_regions": "P1,P2", "diyabc_simulations": 1500, "diyabc_min_distance": 1, "diyabc_min_maf": 0.01}
+          JSON
+          nextflow run . -profile test_calling,singularity -params-file params.json -ansi-log false
+          for r in results_reads results_gvcf; do zcat $r/variant_calling/cohort.vcf.gz | grep -v '^#' | md5sum; done | sort -u | tee sums.txt
+          [ "$(wc -l < sums.txt)" = 1 ]
+          grep -qE "^expression.INFO/NS_" results_gvcf/filtered_vcf/*filter_log.tsv
+          test -s results_gvcf/diyabc/diyabc_summary.json
+      - name: Steps' own error messages
+        if: failure()
+        run: |
+          for d in work/*/*; do
+            [ -f "$d/.exitcode" ] && [ "$(cat "$d/.exitcode")" != 0 ] || continue
+            echo "== $d"; tail -n 40 "$d/.command.log"
+          done

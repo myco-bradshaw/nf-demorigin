@@ -1,0 +1,16 @@
+# DIYABC Random Forest: abcranger (random forests, from PyPI) and the compilers that build DIYABC's simulator, which has
+# no conda package. The build and the simulations share this environment, so the compiler's run-time library is the same.
+channels:
+  - conda-forge
+  - bioconda
+dependencies:
+  - conda-forge::procps-ng=4.0.4   # ps, for Nextflow task metrics inside the container
+  - python=3.11
+  - numpy=1.26.4
+  - conda-forge::c-compiler=1.7.0
+  - conda-forge::cxx-compiler=1.7.0
+  - conda-forge::cmake=3.31.2
+  - conda-forge::make=4.4.1
+  - pip
+  - pip:
+      - pyabcranger==0.0.72

@@ -10,8 +10,8 @@ Demographic modelling with GADMA2 and inference of geographic origin and spread 
 |-----------|-----------|-----------|-----------|-----------|-----------|
 | `vcf` | Population VCF (bgzipped or plain). Biallelic SNPs are kept; haploid and diploid GTs both work. Give this or --input. | `string` |  |  |  |
 | `input` | Samplesheet (.csv or .tsv) to call variants from instead of --vcf: sample,population,fastq_1,fastq_2,bam,is_historical,year (one row per lane/library/BAM). Needs --reference. <details><summary>Help</summary><small>Rows with the same sample are merged before duplicate marking. is_historical blank = year < --old_sample_year. The popmap (and, without --sample_years, the sample years) are built from it.</small></details>| `string` |  |  |  |
-| `popmap` | Tab/space separated: sample<TAB>population (GADMA popmap format). Optional with --input (built from the samplesheet). | `string` |  |  |  |
-| `pop_coords` | CSV with header population,latitude,longitude (decimal degrees). Not needed when the --populations table has latitude and longitude columns. | `string` |  |  |  |
+| `popmap` | Tab/space separated: sample<TAB>population (GADMA popmap format), one line per sample. Population names: letters, digits and _, starting with a letter. Optional with --input (built from the samplesheet). | `string` |  |  |  |
+| `pop_coords` | CSV with header population,latitude,longitude (decimal degrees). Needed by the search for the geographic origin; not when the --populations table has latitude and longitude columns, or with --skip_origin. | `string` |  |  |  |
 | `populations` | Populations to analyse; the others in the popmap or samplesheet are ignored (with --input their samples are not mapped either). The outgroup population is always kept. Either a comma-separated list ('PopA,PopB,PopC'), a file with one name per line, or a table (.csv/.tsv) with a header holding 'population' and optionally include (yes/no), latitude, longitude, role (ingroup/outgroup) and origin (yes/no). Coordinates in the table replace --pop_coords; its outgroup and origin columns must match --outgroup_pop and --origin_pops (scripts/demorigin_setup.py sets them from the table). <details><summary>Help</summary><small>Template: assets/populations_template.csv. Population names must match the popmap / samplesheet exactly; a name no sample has stops the run with the list of names present.</small></details>| `string` |  |  |  |
 | `exclude_samples` | Samples to leave out of every analysis: a comma-separated list or a file with one sample name per line (first column; a 'sample' header is skipped). With --input they are not mapped either. | `string` |  |  |  |
 | `outdir` | Output directory. | `string` | results | True |  |
@@ -42,10 +42,31 @@ Demographic modelling with GADMA2 and inference of geographic origin and spread 
 | Parameter | Description | Type | Default | Required | Hidden |
 |-----------|-----------|-----------|-----------|-----------|-----------|
 | `max_missing` | Optional global cap on the fraction of missing genotypes per site (applied after the per-population filter). | `number` |  |  |  |
-| `thin_all` | Also use the LD-thinned SNP set for the SFS, GADMA, psi and diversity (behaviour before 1.14). By default those use every SNP, since their block bootstraps and CLAIC account for linkage; thinning then applies to ADMIXTURE, PCA, TreeMix and the clonality test only. | `boolean` | False |  |  |
+| `thin_all` | Also use the LD-thinned SNP set for the SFS, GADMA, psi and diversity. By default those use every SNP, since their block bootstraps and CLAIC account for linkage; thinning then applies to ADMIXTURE, PCA, TreeMix and the clonality test only. | `boolean` | False |  |  |
 | `thin_window` | bcftools +prune window for LD thinning (e.g. 10kb). Empty/null disables thinning. | `string` | 10kb |  |  |
 | `transversions_only` | Keep only transversion SNPs, removing C<->T and A<->G changes that carry postmortem deamination damage in museum/historical specimens. | `boolean` | False |  |  |
 | `min_pop_call_rate` | Keep a site only if every ingroup population has at least this fraction of its samples genotyped. Replaces the global missingness filter, so low-coverage specimens only cost sites in their own population. | `number` | 0.5 |  |  |
+
+## Demographic method and DIYABC Random Forest
+
+Which demographic method(s) to run, and the settings of DIYABC Random Forest (GADMA has its own group below).
+
+| Parameter | Description | Type | Default | Required | Hidden |
+|-----------|-----------|-----------|-----------|-----------|-----------|
+| `demography` | Demographic method(s): gadma, diyabc, 'gadma,diyabc' or none. <details><summary>Help</summary><small>gadma fits trees, population sizes, split times and migration to the site frequency spectrum. diyabc (DIYABC Random Forest) simulates data under candidate histories of two or three regions and asks which the data resemble: in which order the regions branched off, after one arrival or several, and (--diyabc_test_origin) where they came from. It needs --diyabc_source and --diyabc_regions, takes hours instead of days, gives no dates and cannot model migration that goes on for long. The haplotype checks, psi/TDOA and the diversity cline run whatever is chosen.</small></details>| `string` | gadma |  |  |
+| `diyabc_source` | Population nearest to where the regions were colonised from. <details><summary>Help</summary><small>The histories let places nobody sampled lie between it and the regions. --diyabc_test_origin tests the choice.</small></details>| `string` |  |  |  |
+| `diyabc_regions` | The two or three populations whose spread is asked about, e.g. 'A,B,C'. <details><summary>Help</summary><small>With three, the claims compared are which one branched off first, all at about the same time, and more than one arrival. With two: one arrival or more. Each claim groups direct foundings with histories that pass through unsampled places. For more regions, or other histories, give --diyabc_scenarios.</small></details>| `string` |  |  |  |
+| `diyabc_second_arrival` | One of the regions that may have been colonised twice: adds such a history to every claim. | `string` |  |  |  |
+| `diyabc_test_origin` | Also test where the populations come from: near the source, near the regions, or elsewhere. <details><summary>Help</summary><small>A second comparison with its own simulations, so DIYABC takes twice as long. It sees which population lost least diversity, so 'near the source' means the source or an unsampled population much like it.</small></details>| `boolean` | False |  |  |
+| `diyabc_scenarios` | Your own histories, instead of --diyabc_source and --diyabc_regions. <details><summary>Help</summary><small>A text file with the sections [populations], [scenario GROUP | NAME], [priors] and [conditions] in DIYABC's scenario language. Every run writes the file it used to diyabc/scenarios.txt: edit a copy.</small></details>| `string` |  |  |  |
+| `diyabc_simulations` | Simulated data sets per run, shared equally between the claims compared. | `integer` | 36000 |  |  |
+| `diyabc_max_snps` | Largest number of SNPs simulated and compared (drawn at random when more pass). | `integer` | 10000 |  |  |
+| `diyabc_min_distance` | Smallest distance between two SNPs, in bp (the method assumes unlinked SNPs). | `integer` | 4000 |  |  |
+| `diyabc_min_maf` | Smallest minor-allele frequency. Rarer variants hold most of the calling and DNA-damage errors; the simulations apply the same limit. | `number` | 0.05 |  |  |
+| `diyabc_trees` | Trees per random forest. | `integer` | 1000 |  |  |
+| `diyabc_sensitivity` | Repeat the analysis without old specimens, without damage-type SNPs and without specimens flagged as mixed, where each applies. <details><summary>Help</summary><small>Old specimens: collected before --old_sample_year (needs collection years). Damage-type SNPs: C/T and G/A. Mixed: flagged by the haplotype checks. A claim counts as well supported only when every run agrees.</small></details>| `boolean` | True |  |  |
+| `diyabc_drop_samples` | Comma-separated samples to leave out of one extra run. | `string` |  |  |  |
+| `diyabc_simulator` | An already compiled DIYABC simulator (the program 'general'). <details><summary>Help</summary><small>Without it the simulator is compiled once from its source on GitHub, which has no conda package. The source is downloaded by the machine Nextflow runs on, not by the compute nodes.</small></details>| `string` |  |  |  |
 
 ## GADMA options
 
@@ -56,7 +77,7 @@ Demographic modelling with GADMA2 and inference of geographic origin and spread 
 | `pop_sets` | Population sets (<= 3 populations each) separated by ';', e.g. 'A,B,C;A,D,E'; or 'auto' for trios that fit every pair of populations together at least once, overlapping for the cross-set checks. | `string` |  |  |  |
 | `topologies` | Which rooted trees GADMA fits for each set of three populations. all: the three possible trees, compared by likelihood. supported: only the tree the check before the fits supports (TREE_CHECK), a third of the jobs; all three when that check is not clear. fixed: the order given in --pop_sets, whose first population splits off first. (accepted: `all`\|`supported`\|`fixed`) | `string` | all |  |  |
 | `tree_min_support` | Share of the block-bootstrap spectra that must give the same closest pair, by both statistics of the tree check, for its tree to count as clear (and to be fitted alone with --topologies supported). | `number` | 0.95 |  |  |
-| `projections` | Comma-separated SFS projections in chromosomes (same order as the set). Default: auto per population. | `string` |  |  |  |
+| `projections` | Chromosomes each population's spectrum is projected to, one number per population in the order of the set ('20,20,16'); every set then needs as many populations. Default: chosen per population (sample size x sites kept). | `string` |  |  |  |
 | `engine` | SFS engine GADMA fits the models with: moments (default) or dadi. (accepted: `moments`\|`dadi`) | `string` | moments |  |  |
 | `initial_structure` | GADMA initial structure, e.g. '1,1,1'. | `string` |  |  |  |
 | `final_structure` | GADMA final structure, e.g. '2,1,1'. | `string` |  |  |  |
@@ -66,7 +87,7 @@ Demographic modelling with GADMA2 and inference of geographic origin and spread 
 | `local_optimizer` | GADMA local optimizer. | `string` | BFGS_log |  |  |
 | `gadma_repeats` | Independent GA repeats per fit (also = cpus requested). A fit is interpreted only when enough of them reach the same best log-likelihood (--min_repeats_agree). | `integer` | 10 |  |  |
 | `linked_snps` | Tell GADMA the SNPs are linked (it then does not score its repeats by AIC, which assumes unlinked SNPs; GADMA_CI computes the CLAIC from the --n_bootstrap spectra). Default: true, since the SFS uses every SNP; false with --thin_all (and --thin_window) or with fewer than 2 bootstrap spectra. | `boolean` |  |  |  |
-| `mutation_rate` | Mutation rate per site per generation (for absolute units). | `number` |  |  |  |
+| `mutation_rate` | Mutation rate of your organism, per site per generation. There is no default: without it GADMA's split times are relative (comparable between population sets, but not generations or years). <details><summary>Help</summary><small>Published rates differ a hundredfold between organisms; docs/usage.md, 'Which mutation rate?', lists some. Give its uncertainty with --mutation_rate_range.</small></details>| `number` |  |  |  |
 | `sequence_length` | Legacy: one fixed sequence length for every population set. Times are then NOT comparable across sets; prefer --callable_length. | `integer` |  |  |  |
 | `callable_length` | Genome-wide callable length in bp (variant + invariant sites passing the same filters as the VCF). With --mutation_rate gives absolute times; each fit uses callable_length x the fraction of VCF SNPs its SFS kept, so all sets share one time scale. | `integer` |  |  |  |
 | `generation_time` | Generation time in years. | `number` |  |  |  |
@@ -89,8 +110,6 @@ Demographic modelling with GADMA2 and inference of geographic origin and spread 
 | `ci_refit_bootstraps` | Bootstrap spectra refitted when re-optimisation alone does not give CIs (0 = re-optimise only). | `integer` | 20 |  |  |
 | `ci_refit_maxiter` | L-BFGS-B iterations per refit (function evaluations capped at twice this). | `integer` | 200 |  |  |
 | `mutation_rate_range` | Plausible range of the mutation rate, 'lo,hi' (per site per generation). Dated split intervals are widened to cover it (times scale with 1/rate). Write small numbers in full or as 1.0e-8 in a params file. | `string` |  |  |  |
-| `mutation_rate_default` | Mutation rate per site per generation used when --mutation_rate is not given (Baranova et al. 2015, Schizophyllum commune parent-offspring sequencing). GADMA fits in generations with it; the report re-dates with the temporal-signal rate or the default range. Set to 0 for relative units. | `number` | 2e-08 |  |  |
-| `mutation_rate_default_range` | Range used with the default rate, 'lo,hi' per site per generation. Upper end: the 95% upper bound of Baranova et al. 2015. Lower end: the Marasmius oreades rate per year (7.25e-9 per site per year; Hiltunen et al. 2019) over a 0.5-year generation. | `string` | 3.6e-9,4.1e-8 |  |  |
 | `dating_rate` | Which rate dates the splits. auto: the temporal-signal rate when the dated specimens give a clock, else the given or default range with draws faster than the specimens allow removed; temporal: only the temporal-signal rate; given: the given or default range, ignoring the specimens. (accepted: `auto`\|`temporal`\|`given`) | `string` | auto |  |  |
 | `temporal_signal` | Test for a molecular clock in the collection years of dated specimens (--sample_years): slope of derived-allele share on year, block bootstrap, date randomisation; gives a substitution rate per site per year or an upper bound on it. | `boolean` | True |  |  |
 | `temporal_block_bp` | Block size (bp) for the temporal-signal bootstrap. | `integer` | 1000000 |  |  |
@@ -127,7 +146,7 @@ Demographic modelling with GADMA2 and inference of geographic origin and spread 
 
 | Parameter | Description | Type | Default | Required | Hidden |
 |-----------|-----------|-----------|-----------|-----------|-----------|
-| `skip_gadma` | Skip the GADMA demographic models (and the steps built on them: CIs, refits, museum bias, lineage dating). | `boolean` | False |  |  |
+| `skip_gadma` | Skip the GADMA demographic models (and the steps built on them: CIs, refits, museum bias, lineage dating). The same as leaving gadma out of --demography. | `boolean` | False |  |  |
 | `skip_origin` | Skip the origin inference (psi/TDOA and the diversity cline). | `boolean` | False |  |  |
 
 ## Generic options
@@ -143,6 +162,7 @@ Demographic modelling with GADMA2 and inference of geographic origin and spread 
 | `tools_container` | Image for plink/ADMIXTURE/TreeMix/minimap2/samtools (build from containers/Dockerfile.tools). | `string` |  |  |  |
 | `wave_build` | Set by -profile wave. | `boolean` | False |  | True |
 | `calling_container` | Image built from containers/Dockerfile.calling (GATK4, bwa-mem2, fastp, samtools, bamUtil, pysam). | `string` |  |  |  |
+| `diyabc_container` | Image for DIYABC Random Forest (default: the prebuilt one). | `string` |  |  |  |
 | `help_full` | Display the full detailed help message. | `boolean` |  |  |  |
 | `show_hidden` | Display hidden parameters in the help message (only works when --help or --help_full are provided). | `boolean` |  |  |  |
 | `version` | Display version and exit. | `boolean` |  |  | True |
@@ -165,7 +185,7 @@ Applied to the raw VCF before any analysis
 |-----------|-----------|-----------|-----------|-----------|-----------|
 | `skip_qc` | Skip site/genotype/sample QC (input VCF already filtered). | `boolean` | False |  |  |
 | `ploidy` | Organism ploidy. 'haploid' masks heterozygous calls and counts one chromosome per sample, even if genotypes are diploid-coded. (accepted: `auto`\|`haploid`\|`diploid`) | `string` | auto |  |  |
-| `sample_ploidy` | Table of sample,ploidy (haploid/diploid, or 1/2; comma, tab or space separated) marking haploid samples among diploid ones, e.g. monokaryotic cultures among dikaryotic fruiting bodies. Their heterozygous calls become missing and each counts as one chromosome. With --input, the samplesheet's ploidy column does the same (and the samples are also called as haploid). | `string` |  |  |  |
+| `sample_ploidy` | Table of sample,ploidy (haploid/diploid, or 1/2; comma, tab or space separated) marking haploid samples among diploid ones, e.g. haploid cultures or male bees. Their heterozygous calls become missing and each counts as one chromosome. With --input, the samplesheet's ploidy column does the same (and the samples are also called as haploid). | `string` |  |  |  |
 | `snp_gap` | Drop SNPs within this many bp of an indel. | `integer` | 5 |  |  |
 | `min_qual` | Minimum site QUAL. | `number` | 30 |  |  |
 | `gatk_hard_filters` | Apply GATK hard filters for annotations present in the header. | `boolean` | True |  |  |
@@ -175,7 +195,7 @@ Applied to the raw VCF before any analysis
 | `min_gq` | Set genotypes with FORMAT/GQ below this to missing. | `integer` | 20 |  |  |
 | `max_sample_missing` | Remove samples with a higher fraction of missing genotypes. | `number` | 0.5 |  |  |
 | `clone_correct` | Collapse clonal samples (repeated multilocus genotypes) to one representative. | `boolean` | True |  |  |
-| `relatedness_threshold` | Flag sample pairs within a population whose relatedness reaches this value (0.5 = full siblings, parent and offspring, or haploid sister spores of one fruiting body; 0.25 = half-sibs; 1 = clones). Works for haploid, diploid and mixed samples; populations with fewer than 4 samples are not assessed. 0 = off. | `number` | 0.35 |  |  |
+| `relatedness_threshold` | Flag sample pairs within a population whose relatedness reaches this value (0.5 = full siblings, or parent and offspring; 0.25 = half-sibs; 1 = clones). Works for haploid, diploid and mixed samples; populations with fewer than 4 samples are not assessed. 0 = off. | `number` | 0.35 |  |  |
 | `remove_relatives` | Keep one sample (the one with the least missing data) of each group of related samples (--relatedness_threshold). Default: report only. | `boolean` | False |  |  |
 | `clone_threshold` | Maximum pairwise distance treated as clonal. | `number` | 0.005 |  |  |
 | `min_samples_per_pop` | Warn when a population retains fewer samples. | `integer` | 4 |  |  |
@@ -211,6 +231,16 @@ Applied to the raw VCF before any analysis
 | `lineage_min_samples` | Smallest lineage (samples) given a GADMA fit to date it; smaller lineages get only their oldest collection year. | `integer` | 3 |  |  |
 | `lineage_structure` | GADMA final structure of the two-population lineage fits (periods before, after the split). 1,2 allows a founding size after the split, so a bottleneck is not read as time. | `string` | 1,2 |  |  |
 
+## Haplotype checks
+
+Recent crashes and founding events, read from long identical stretches of genome within and between specimens. No demographic model is used, so they check whichever is fitted.
+
+| Parameter | Description | Type | Default | Required | Hidden |
+|-----------|-----------|-----------|-----------|-----------|-----------|
+| `skip_haplotype_checks` | Skip the haplotype checks. | `boolean` | False |  |  |
+| `recombination_rate` | Recombination rate in cM per Mb: turns the ages of the crashes into generations. <details><summary>Help</summary><small>Without it only relative ages are given (this population's crash against that one's) and an upper limit from the mutation rate: ten times less recombination makes the same stretches about ten times older.</small></details>| `number` |  |  |  |
+| `haplotype_length` | Length in bp from which an identical stretch counts as long (default: read from the data, 20 kb or more). <details><summary>Help</summary><small>By default the shortest length on a fixed ladder (20 kb to 10 Mb) at which such stretches fill at most a tenth of the genome in the most diverse population. Set it to compare runs that chose different lengths.</small></details>| `integer` |  |  |  |
+
 ## GADMA run control
 
 Checkpointing, retries, stopping rules and cluster submission for long GADMA fits.
@@ -227,8 +257,8 @@ Checkpointing, retries, stopping rules and cluster submission for long GADMA fit
 | `slurm_options` | Extra sbatch options for every job, e.g. '--account=mylab --qos=long' (-profile slurm). | `string` |  |  |  |
 | `slurm_queue_size` | Maximum jobs queued at once (-profile slurm). | `integer` | 50 |  |  |
 | `gadma_keep_finished` | Keep each finished GADMA fit in the checkpoint directory, keyed by its inputs and GADMA version; a task re-run with identical inputs (e.g. after changing the CPU limit or cleaning the work directory) reuses it instead of fitting again. | `boolean` | True |  |  |
-| `slurm_queues` | Tiered SLURM config only (conf/slurm_tiered.config): the short, long and unlimited partitions, comma-separated. <details><summary>Help</summary><small>Most jobs go to the first, GADMA fits to the second, and anything killed for time or memory moves up a tier. Clark University's partitions are the defaults set in that file.</small></details>| `string` |  |  |  |
-| `slurm_hours` | Tiered SLURM config only: the hours each tier may run, comma-separated (e.g. '23,143,1440'), just under each partition's limit. | `string` |  |  |  |
+| `slurm_queues` | Tiered SLURM settings only (-profile slurm_tiered): your short, long and unlimited partitions, comma-separated. <details><summary>Help</summary><small>Most jobs go to the first, GADMA fits to the second, and anything killed for time or memory moves up a tier. -profile clark sets Clark University's.</small></details>| `string` |  |  |  |
+| `slurm_hours` | Tiered SLURM settings only: the hours each tier may run, comma-separated (e.g. '23,143,1440'), just under each partition's limit. | `string` |  |  |  |
 
 ## Variant calling (--input)
 

@@ -27,6 +27,11 @@ include { MAPPING_SUMMARY   } from '../../../modules/local/mapping_summary/main'
 def parseSamplesheet(path) {
     def raw = samplesheetToList(path, "${projectDir}/assets/schema_input.json")
     def val = { x -> (x instanceof List && x.isEmpty()) || x == null || x.toString().trim() == '' ? null : x }
+    // names as they are written: the validated list turns number-like ones into numbers (12E4 -> 1.2E+5, 1.10 -> 1.1)
+    def names = path.toString() ==~ /(?i).*\.(csv|tsv|txt)$/
+        ? file(path).splitCsv(header: true, strip: true, quote: '"', sep: path.toString() ==~ /(?i).*\.csv$/ ? ',' : '\t')
+        : []
+    def text = { i, col, x -> names.size() == raw.size() && names[i][col] ? names[i][col].toString() : x?.toString() }
     // relative paths are taken relative to the samplesheet, so a sheet and its reads can move together
     def base = file(path).toAbsolutePath().parent
     def res = { x, i, s ->
@@ -38,6 +43,9 @@ def parseSamplesheet(path) {
     }
     def rows = raw.withIndex().collect { r, i ->
         def (sample, pop, fq1, fq2, bam, hist, year, lib, gvcf, pl) = (r + [null] * 10).take(10).collect { val.call(it) }
+        sample = text.call(i, 'sample', sample)
+        pop    = text.call(i, 'population', pop)
+        lib    = text.call(i, 'library', lib)
         fq1 = res.call(fq1, i, sample)
         fq2 = res.call(fq2, i, sample)
         bam = res.call(bam, i, sample)

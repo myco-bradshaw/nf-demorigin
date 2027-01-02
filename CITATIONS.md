@@ -2,7 +2,7 @@
 
 ## The pipeline
 
-> Bradshaw A. J. demorigin: demographic modelling with GADMA2 and inference of geographic origin and spread. https://github.com/myco-bradshaw/nf-demorigin
+> Bradshaw A. J. demorigin: demographic modelling (GADMA2, DIYABC Random Forest) and inference of geographic origin and spread. https://github.com/myco-bradshaw/nf-demorigin
 
 ## [nf-core](https://pubmed.ncbi.nlm.nih.gov/32055031/)
 
@@ -26,6 +26,10 @@
 - Gutenkunst, Hernandez, Williamson & Bustamante 2009. Inferring the joint demographic history of multiple populations from multidimensional SNP frequency data. *PLoS Genet.* 5: e1000695. [doi:10.1371/journal.pgen.1000695](https://doi.org/10.1371/journal.pgen.1000695) (dadi, with `--engine dadi`).
 - Danecek et al. 2021. Twelve years of SAMtools and BCFtools. *GigaScience* 10: giab008. [doi:10.1093/gigascience/giab008](https://doi.org/10.1093/gigascience/giab008) (VCF QC and filtering, samtools/bcftools stats).
 - Population structure: Alexander, Novembre & Lange 2009. Fast model-based estimation of ancestry in unrelated individuals. *Genome Res.* 19: 1655–1664. [doi:10.1101/gr.094052.109](https://doi.org/10.1101/gr.094052.109) (ADMIXTURE); Pickrell & Pritchard 2012. Inference of population splits and mixtures from genome-wide allele frequency data. *PLoS Genet.* 8: e1002967. [doi:10.1371/journal.pgen.1002967](https://doi.org/10.1371/journal.pgen.1002967) (TreeMix); Chang et al. 2015. Second-generation PLINK: rising to the challenge of larger and richer datasets. *GigaScience* 4: 7. [doi:10.1186/s13742-015-0047-8](https://doi.org/10.1186/s13742-015-0047-8) (PLINK).
+- Collin et al. 2021. Extending approximate Bayesian computation with supervised machine learning to infer demographic history from genetic polymorphisms using DIYABC Random Forest. *Mol. Ecol. Resour.* 21: 2598–2613. [doi:10.1111/1755-0998.13413](https://doi.org/10.1111/1755-0998.13413) (`--demography diyabc`: DIYABC's simulator and abcranger).
+- Pudlo et al. 2016. Reliable ABC model choice via random forests. *Bioinformatics* 32: 859–866. [doi:10.1093/bioinformatics/btv684](https://doi.org/10.1093/bioinformatics/btv684) (votes and probability of the winning history).
+- McQuillan et al. 2008. Runs of homozygosity in European populations. *Am. J. Hum. Genet.* 83: 359–372. [doi:10.1016/j.ajhg.2008.08.007](https://doi.org/10.1016/j.ajhg.2008.08.007) (haplotype checks: identical stretches within specimens).
+- Palamara, Lencz, Darvasi & Pe'er 2012. Length distributions of identity by descent reveal fine-scale demographic history. *Am. J. Hum. Genet.* 91: 809–822. [doi:10.1016/j.ajhg.2012.08.030](https://doi.org/10.1016/j.ajhg.2012.08.030) (haplotype checks: stretch lengths and the age of a crash).
 - Baumdicker et al. 2022. Efficient ancestry and mutation simulation with msprime 1.0. *Genetics* 220: iyab229. [doi:10.1093/genetics/iyab229](https://doi.org/10.1093/genetics/iyab229) (museum-bias simulations, power study).
 - Li 2018. Minimap2: pairwise alignment for nucleotide sequences. *Bioinformatics* 34: 3094–3100. [doi:10.1093/bioinformatics/bty191](https://doi.org/10.1093/bioinformatics/bty191) (outgroup genomes, `--outgroup_genomes`).
 - Ewels, Magnusson, Lundin & Käller 2016. MultiQC: summarize analysis results for multiple tools and samples in a single report. *Bioinformatics* 32: 3047–3048. [doi:10.1093/bioinformatics/btw354](https://doi.org/10.1093/bioinformatics/btw354) (MultiQC report).
@@ -33,8 +37,6 @@
 - Aho, Sagiv, Szymanski & Ullman 1981. Inferring a tree from lowest common ancestors with an application to the optimization of relational expressions. *SIAM J. Comput.* 10: 405–421 (BUILD, used for the cross-trio check).
 - Manichaikul et al. 2010. Robust relationship inference in genome-wide association studies. *Bioinformatics* 26: 2867–2873 (KING-robust kinship).
 - Agapow & Burt 2001. Indices of multilocus linkage disequilibrium. *Mol. Ecol. Notes* 1: 101–102 (r̄d).
-- Baranova et al. 2015. Extraordinary genetic diversity in a wood decay mushroom. *Mol. Biol. Evol.* 32: 2775–2783, doi:10.1093/molbev/msv153 (default mutation rate).
-- Hiltunen et al. 2019. Maintenance of high genome integrity over vegetative growth in the fairy-ring mushroom *Marasmius oreades*. *Curr. Biol.* 29: 2758–2765, doi:10.1016/j.cub.2019.07.025 (lower end of the default range: rate per year).
 - Rambaut, Lam, Max Carvalho & Pybus 2016. Exploring the temporal structure of heterochronous sequences using TempEst (formerly Path-O-Gen). *Virus Evol.* 2: vew007, doi:10.1093/ve/vew007 (temporal signal).
 - Coffman, Hsieh, Gravel & Gutenkunst 2016. Computationally efficient composite likelihood statistics for demographic inference. *Mol. Biol. Evol.* 33: 591–593 (Godambe CIs, CLAIC).
 

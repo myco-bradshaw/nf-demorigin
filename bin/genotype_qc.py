@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Genotype-level QC from allele depths: mixtures/contamination, reference bias, diversity per bp.
 
-1. Allele balance (mixture / contamination). In a clean diploid (dikaryotic) sample, reads at a true
-   heterozygote split ~Binomial(n, 0.5). DNA from a second individual (several fruiting bodies in one
-   packet, cross-contamination) adds calls whose minor allele carries a small share of reads. For each
+1. Allele balance (mixture / contamination). In a clean diploid sample, reads at a true
+   heterozygote split ~Binomial(n, 0.5). DNA from a second individual (several specimens in one
+   packet or tube, cross-contamination) adds calls whose minor allele carries a small share of reads. For each
    sample, the hets with depth >= --ab-min-depth whose minor allele is < --skew-fraction of the reads are
    counted and their binomial expectation at the same depths subtracted. The excess is expressed per
    callable bp (per called SNP without callable sites): genotyping errors give a roughly constant rate per
@@ -149,6 +149,11 @@ def main():
     ap.add_argument("--ab-max-excess", type=float, default=0.05,
                     help="minimum excess share of lopsided hets for a flag (with the per-bp outlier test)")
     ap.add_argument("--min-hets", type=int, default=30)
+    ap.add_argument("--max-sample-missing", type=float, default=None,
+                    help="samples with more missing genotypes than this are neither flagged as mixed nor part of the cohort "
+                         "the others are compared with (the sample QC removes them)")
+    ap.add_argument("--max-sample-missing-old", type=float, default=None,
+                    help="the same for specimens collected before --old-year (default: --max-sample-missing)")
     ap.add_argument("--haploid", default=None,
                     help="haploid sample names, one per line, if the VCF still codes them as diploid (--skip_qc)")
     ap.add_argument("--permutations", type=int, default=999)
@@ -308,8 +313,12 @@ def main():
                 r["flags"] = "mixed_or_contaminated"
                 mixed.append(r)
     elif ab_ok:
+        def enough_data(r):
+            old = r["year"] is not None and r["year"] < a.old_year
+            cap = a.max_sample_missing_old if old and a.max_sample_missing_old is not None else a.max_sample_missing
+            return cap is None or (r["missing_frac"] is not None and r["missing_frac"] <= cap)
         cand = [r for r in rows if r["population"] != a.outgroup and r["hets_for_balance"] >= a.min_hets
-                and r["lopsided_excess_per_mb"] is not None]
+                and r["lopsided_excess_per_mb"] is not None and enough_data(r)]
         vals = sorted(r["lopsided_excess_per_mb"] for r in cand)
         if len(vals) >= 5:
             med = vals[len(vals) // 2] if len(vals) % 2 else (vals[len(vals) // 2 - 1] + vals[len(vals) // 2]) / 2
@@ -332,7 +341,7 @@ def main():
                 f"(minor allele < {a.skew_fraction:.0%} of reads in "
                 + ", ".join(f"{r['sample']} {r['skewed_het_share']:.0%} vs {r['skewed_het_expected']:.0%} expected" for r in mixed[:6])
                 + ("…" if len(mixed) > 6 else "")
-                + "; robust outliers of the cohort in excess lopsided hets per bp): consistent with DNA from two individuals (several fruiting bodies in one specimen, or "
+                + "; robust outliers of the cohort in excess lopsided hets per bp): consistent with DNA from two individuals (several organisms in one specimen, or "
                   "contamination). They add false heterozygotes and shared alleles; rerun with --exclude_mixed "
                   "(or leave them out of --popmap) unless the mixture is understood.")
     # ---- 2. reference bias

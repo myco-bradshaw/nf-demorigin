@@ -37,13 +37,21 @@ process BCFTOOLS_FILTER {
     def subset      = keep_samples ? "-S ${keep_samples} --force-samples" : ''
     def og          = params.outgroup_pop ?: ''
     """
+    # the statistics read one or two alleles per genotype
+    ploidy=\$(bcftools query -f '[%GT\\n]' ${vcf} 2> /dev/null | head -n 200000 | awk '{n=split(\$1, a, /[\\/|]/); if (n > m) m = n} END {print m+0}' || true)
+    if [ "\${ploidy:-0}" -gt 2 ]; then
+        echo "ERROR: genotypes with \$ploidy alleles in ${vcf}: only haploid and diploid samples are supported." >&2
+        echo "Call the polyploid samples as diploid, or take them out of the VCF (bcftools view -s ^NAME)." >&2
+        exit 1
+    fi
+
     # 1. subset to QC-passing samples (AC/AN recomputed), drop sites no longer polymorphic
     bcftools view --threads ${task.cpus} ${subset} -m2 -M2 -v snps ${args} ${vcf} -Ou \\
         | bcftools view --min-ac 1:minor -Ob -o step0.bcf
     # haploid samples among diploid ones (--skip_qc; otherwise VCF_SITE_FILTER did this): hets -> missing, one allele
     if [ -s "${haploid ?: 'no_haploid_list'}" ]; then
         bcftools query -l step0.bcf | sort > s0_samples.txt
-        sort -u ${haploid} | join - s0_samples.txt > hap_in_vcf.txt || true
+        awk 'NR == FNR {v[\$1]; next} \$1 in v' s0_samples.txt ${haploid} | sort -u > hap_in_vcf.txt
         if [ -s hap_in_vcf.txt ]; then
             awk '{print \$1" H"}' hap_in_vcf.txt > hap_sex.txt
             printf '* * * H 1\\n' > hap_ploidy.txt
@@ -61,7 +69,11 @@ process BCFTOOLS_FILTER {
     #    genotyped at a site. Old / low-coverage specimens then cost sites only in their own population.
     bcftools query -l step1.bcf | sort > vcf_samples.txt
     awk -v og="${og}" '!/^#/ && NF>=2 && \$2!=og {print \$1"\\t"\$2}' ${popmap} | sort -k1,1 > popmap_sorted.txt
-    join -t "\$(printf '\\t')" popmap_sorted.txt vcf_samples.txt > pop_of_sample.txt || true
+    awk 'NR == FNR {v[\$1]; next} \$1 in v' vcf_samples.txt popmap_sorted.txt > pop_of_sample.txt
+    if [ "${pop_rate}" != "0" ] && [ ! -s pop_of_sample.txt ]; then
+        echo "ERROR: no sample of ${vcf} is in an ingroup population of ${popmap}: the call rate per population cannot be checked." >&2
+        exit 1
+    fi
     # safe group ids: population names may contain characters bcftools expressions cannot parse
     cut -f2 pop_of_sample.txt | sort -u | awk '{print \$1"\\tg"NR}' > group_ids.txt
     awk 'NR==FNR{id[\$1]=\$2; next}{print \$1"\\t"id[\$2]}' group_ids.txt pop_of_sample.txt > groups.txt

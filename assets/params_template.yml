@@ -23,7 +23,7 @@ populations: 'PopA,PopB,PopC,PopD'      # blank/absent = every population in the
 # populations: /path/to/populations.csv
 # exclude_samples: 'S12,S40'             # or a file with one sample name per line
 
-pop_coords: /path/to/pop_coords.csv      # population,latitude,longitude (not needed with a populations table)
+pop_coords: /path/to/pop_coords.csv      # population,latitude,longitude (not needed with a populations table, or with skip_origin)
 
 # ------------------------------------------------------------------ outgroup (polarising alleles)
 outgroup_pop: OUTGROUP                   # population holding the outgroup samples (always kept)
@@ -32,19 +32,28 @@ outgroup_pop: OUTGROUP                   # population holding the outgroup sampl
 # ------------------------------------------------------------------ organism
 ploidy: auto                             # auto | haploid | diploid
 # sample_ploidy: /path/to/ploidy.csv     # sample,ploidy: a few haploid samples among diploid ones
-# sample_years: /path/to/years.csv       # sample,year: herbarium/museum specimens (old-sample analyses)
+# sample_years: /path/to/years.csv       # sample,year: museum/herbarium specimens (old-sample analyses)
 # old_sample_year: 1950                  # specimens before this count as old
 
+# ------------------------------------------------------------------ demographic method
+# demography: gadma                      # gadma (tree, sizes, times), diyabc (order of branching, arrivals, origin), 'gadma,diyabc' or none
+# diyabc_source: PopA                    # diyabc: the population nearest to where the others came from
+# diyabc_regions: 'PopB,PopC,PopD'       # diyabc: the 2-3 regions whose spread is asked about
+# diyabc_second_arrival: PopD            # diyabc: a region that may have been colonised twice
+# diyabc_test_origin: true               # diyabc: also test where the populations come from
+# recombination_rate: 1                  # cM per Mb, only if measured in your organism: ages of crashes in generations
+
 # ------------------------------------------------------------------ demographic models (GADMA)
-pop_sets: auto                           # 'A,B,C;A,D' (2-3 populations per set) or auto (from structure)
+pop_sets: auto                           # 'A,B,C;A,D' (2-3 populations per set) or auto (trios covering every pair)
 # topologies: all                        # all three trees of each set, supported (only the tree the data support), or fixed (order as given)
 # model_structures: '1,1,1;2,1,1'        # epochs per population in each model fitted
 # gadma_repeats: 4
 
 # ------------------------------------------------------------------ dates in years (optional)
-# Without a mutation rate, times stay in relative (genetic) units.
-# mutation_rate: 0.00000001              # per site per generation
-# mutation_rate_range: '0.000000005,0.00000002'
+# Without a mutation rate, times stay in relative (genetic) units. There is no default: use your organism's
+# (docs/usage.md, 'Which mutation rate?').
+# mutation_rate: 1.0e-8                  # per site per generation
+# mutation_rate_range: '5.0e-9,2.0e-8'   # its uncertainty
 # callable_length: 40000000              # VCF route: callable bp incl. invariant sites (reads route counts them)
 # generation_time: 1                     # years per generation
 # generation_time_range: '0.5,2'
@@ -57,7 +66,8 @@ origin_pops: 'PopA,PopB,PopC'            # populations of the native/source rang
 
 # ------------------------------------------------------------------ switch parts off
 # skip_structure: true
-# skip_origin: true
-# skip_gadma: true
+# skip_origin: true                      # no search for the geographic origin; then no coordinates are needed
+# skip_gadma: true                       # the same as leaving gadma out of demography
+# skip_haplotype_checks: true
 # skip_museum_bias: true
 # pilot: true                            # one quick GADMA fit to time the real run first

@@ -5,6 +5,7 @@ diversity-cline origin estimates into figures and a self-contained HTML report.
 
 Outputs (in --outdir):
   tree_check.tsv                 which tree each set's spectrum supports before any fit (tree_check.py)
+  haplotype_*.tsv, diyabc_*.tsv  tables of the haplotype checks and of DIYABC Random Forest, when they ran
   topology_ranking.tsv           every GADMA run, ranked within each population set
   origin_estimates.tsv           origin point from each line of evidence
   figures/*.png|pdf              static figures
@@ -18,6 +19,7 @@ import html
 import json
 import math
 import os
+import shutil
 import sys
 
 import numpy as np
@@ -146,6 +148,99 @@ def load_tree_checks(tree_dir):
     for f in sorted(glob.glob(os.path.join(tree_dir, "**", "*.tree_check.tsv"), recursive=True)):
         rows += read_tsv(f)
     return rows, sums
+
+
+def table(title, rows, cols, limit=25):
+    """An HTML table card of rows (dicts) with the given columns, numbers to four significant figures."""
+    if not rows:
+        return ""
+    def fmt(v):
+        if v is None:
+            return ""
+        try:
+            return f"{float(v):.4g}"
+        except (TypeError, ValueError):
+            return str(v)
+    body = "".join("<tr>" + "".join(f"<td>{html.escape(fmt(r.get(c, '')))}</td>" for c in cols) + "</tr>"
+                   for r in rows[:limit])
+    more = f"<p class=\"sub\">Showing {min(limit, len(rows))} of {len(rows)} rows; all rows are in the Excel workbook.</p>" if len(rows) > limit else ""
+    return (f"<h3>{html.escape(title)}</h3><div class=\"card scroll\"><table><thead><tr>"
+            + "".join(f"<th>{c}</th>" for c in cols) + f"</tr></thead><tbody>{body}</tbody></table></div>{more}")
+
+
+def load_findings(folder, name, outdir):
+    """A step that words its own findings (haplotype_checks.py, diyabc_summary.py): its JSON, its tables by name
+    (also copied to outdir, where the workbook reads them) and its figure. Empty without a folder."""
+    res = {"findings": [], "tables": {}, "figure": None}
+    if not folder:
+        return res
+    js = glob.glob(os.path.join(folder, "**", name), recursive=True)
+    res.update((load_json(js[0]) if js else None) or {})
+    for f in sorted(glob.glob(os.path.join(folder, "**", "*.tsv"), recursive=True)):
+        rows = read_tsv(f)
+        res["tables"][os.path.basename(f)[:-4]] = rows
+        write_tsv(os.path.join(outdir, os.path.basename(f)), rows)
+    png = glob.glob(os.path.join(folder, "**", name.replace(".json", ".png")), recursive=True)
+    if png:
+        os.makedirs(os.path.join(outdir, "figures"), exist_ok=True)
+        res["figure"] = shutil.copy(png[0], os.path.join(outdir, "figures", os.path.basename(png[0])))
+    return res
+
+
+def figure_html(path, caption):
+    return (f'<figure><img src="{b64(path)}" alt="{html.escape(caption)}"><figcaption>{html.escape(caption)}</figcaption></figure>'
+            if path else "")
+
+
+def diyabc_html(d, prefix="diyabc"):
+    if not d["tables"].get(prefix + "_groups"):
+        return ""
+    n = d.get("simulations")
+    title = ("Origin" if prefix.endswith("origin") else "Histories you gave" if d.get("custom") else "Order of branching and number of arrivals")
+    meaning = ("Every claim groups histories that pass through places nobody sampled with histories that do not. "
+               if d.get("question") == "route" else
+               "The regions are taken to descend from one ancestor nobody sampled: did it come from the source, the source from it, or both from "
+               "elsewhere? " if d.get("question") == "origin" else "")
+    out = (f"<h2>{title} (DIYABC Random Forest)</h2><p class=\"sub\">{meaning}"
+           + (f"{n:,} data sets were simulated per run under {d.get('histories')} histories, equally many for each claim, and a random "
+              f"forest of {d.get('trees')} trees voted on which of them the data resemble. " if n else "")
+           + "<i>probability</i>: that the winner is right. <i>recognised_pct</i>: how often simulations of a claim are recognised as such. "
+             "<i>as_low_if_true_pct</i>: share of a claim's own simulations that got as few votes as the data gives it; near 0 rules the "
+             "claim out.</p>")
+    out += figure_html(d["figure"], "Top: votes per claim in each run. Bottom: the simulated data sets (one dot each) and the real data (star) on "
+                                    "the two main axes of the summary statistics; the star should lie among the dots.")
+    for name, title in ((prefix + "_groups", "Votes per claim"), (prefix + "_histories", "Votes per history"),
+                        (prefix + "_runs", "The runs, and whether their simulations can reproduce the data")):
+        rows = d["tables"].get(name) or []
+        if rows:
+            out += table(title, rows, list(rows[0]), 60)
+    return out
+
+
+def haplotype_html(d):
+    if not d["tables"]:
+        return ""
+    out = ("<h2>Haplotype checks: crashes and founding events</h2><p class=\"sub\">Few founders leave descendants with long identical "
+           "stretches of genome, within a specimen and between specimens; recombination and mutation shorten them every generation. No "
+           "demographic model is used, so this checks the models. <i>age_vs</i> comparisons assume the same recombination and mutation rate "
+           "everywhere.</p>")
+    out += figure_html(d["figure"], "Left: share of each specimen's genome in long identical stretches. Middle: share of the genome that pairs of "
+                                    "specimens have in common in long stretches. Right: how fast linkage between SNPs fades with distance.")
+    lengths = d.get("length_columns") or ["pct_gt10kb", "pct_gt20kb", "pct_gt50kb", "pct_gt100kb"]
+    pops = [{"population": p, "specimens": v.get("specimens"), "het_vs_baseline_pct": v.get("het_vs_baseline_pct"),
+             lengths[1]: v.get(lengths[1]), lengths[3]: v.get(lengths[3]), "crash": "yes" if v.get("crash") else "no",
+             "age_vs_" + str(d.get("reference")): v.get("age_vs_reference"), "generations": v.get("generations"),
+             "generations_max": v.get("generations_max")} for p, v in (d.get("populations") or {}).items()]
+    pops = [{k: (f"{x:.3g}" if isinstance(x, float) else x) for k, x in r.items()} for r in pops]
+    if pops:
+        out += table("Per population (medians of unflagged diploid specimens; generations need --recombination_rate)", pops,
+                     [k for k in pops[0] if any(r[k] not in (None, "") for r in pops)], 40)
+    for name, title in (("haplotype_population_pairs", "Sharing between populations (% of the genome in shared stretches; median of pairs)"),
+                        ("haplotype_specimens", "Per specimen")):
+        rows = d["tables"].get(name) or []
+        if rows:
+            out += table(title, rows, list(rows[0]), 90)
+    return out
 
 
 def tree_check_notes(checks, summaries, best, status):
@@ -492,7 +587,7 @@ def place_demes(run, coords, origin):
 
 
 # --------------------------------------------------------------------------- #
-def fig_psi_surface(grid, boots, coords, origin, div_origin, outdir):
+def fig_psi_surface(grid, boots, coords, origin, div_origin, outdir, located=True):
     if not grid:
         return None
     la = np.array([float(r["latitude"]) for r in grid])
@@ -512,7 +607,7 @@ def fig_psi_surface(grid, boots, coords, origin, div_origin, outdir):
                    label="bootstrap origins", **kw)
     draw_pops(ax, coords, kw)
     ax.scatter([px(origin[1])], [origin[0]], marker="*", s=260, c=ACCENT, edgecolors="white", zorder=6,
-               label="ψ / TDOA origin", **kw)
+               label="ψ / TDOA origin" if located else "ψ / TDOA best point (edge of the search)", **kw)
     if div_origin:
         ax.scatter([px(div_origin[1])], [div_origin[0]], marker="D", s=70, c="#2563eb", edgecolors="white",
                    zorder=6, label="diversity-cline origin", **kw)
@@ -692,7 +787,10 @@ def lineage_dates(lin_dir, intro, a, samp_year):
                                  "--callable_length or the --input route)"}.get(r.get("units_mode"), "")
                        if r.get("units_mode") != "absolute" else ""))
         else:
-            when = "not fitted (" + (str(L.get("why_not")) if not L.get("fit") else "fit missing") + ")"
+            when = ("not dated with a model in this run" if not lin_dir else
+                    "not fitted (" + (str(L.get("why_not")) if not L.get("fit") else "fit missing") + ")")
+        if not r and not check and not lin_dir:             # no fits in this run (--demography without gadma): nothing to say
+            continue
         txt = f"Introduction dating: {name} ({L.get('n_samples')} samples{src}): {when}"
         if check:
             txt += f"; {check}"
@@ -700,7 +798,7 @@ def lineage_dates(lin_dir, intro, a, samp_year):
             txt += f"; oldest specimen {oldest}"
         if r.get("fit_issues"):
             txt += f". WARNING: {r['fit_issues']}"
-        notes.append((txt + ".", "caveat" if check.startswith("CONFLICT") or r.get("fit_issues") else "answer"))
+        notes.append((txt + ".", "caveat" if check.startswith("CONFLICT") or r.get("fit_issues") else "answer" if r or check else "note"))
     if rows and any(r_.get("fitted") == "yes" for r_ in rows):
         notes.append(("Introduction dates are split times from the lineage's sampled source; if its true source was "
                       "an unsampled population, the introduction is younger than the split. They are not corrected "
@@ -1075,7 +1173,7 @@ def fig_cline(div_rows, coords, origin, outdir, label, stat="He_snp_mean"):
         ax.annotate(rr["population"], (di, hi), xytext=(4, 3), textcoords="offset points", fontsize=7)
     xs = np.linspace(0, d.max() * 1.05, 50)
     ax.plot(xs, a + b * xs, color=ACCENT, lw=1.5)
-    ax.set_xlabel(f"Distance from {label} origin (km)")
+    ax.set_xlabel(f"Distance from the {label} (km)")
     ax.set_ylabel(CLINE_LABEL.get(stat, stat))
     ax.set_title(f"Serial-founder cline  r = {r:.2f}, R² = {r*r:.2f}", fontsize=10)
     style(ax)
@@ -1354,7 +1452,7 @@ TEMPORAL_FIELDS = ["n_specimens", "oldest_year", "newest_year", "year_span", "sn
 
 
 def choose_dating_rate(a):
-    """Which rate dates the splits, from --dating-rate, the temporal signal and the given/default rate.
+    """Which rate dates the splits, from --dating-rate, the temporal signal and the given rate.
 
     Returns (date_splits keyword arguments, [(verdict text, kind)], temporal-signal table rows). The keywords
     replace mu_range / g / g_range where needed; a.mutation_rate stays the rate GADMA used (needed to undo it)."""
@@ -1364,14 +1462,11 @@ def choose_dating_rate(a):
     kw = {"mu_range": parse_range(a.mutation_rate_range), "g": a.generation_time,
           "g_range": parse_range(a.generation_time_range), "rate_y": None, "cap_y": None}
     notes, rows = [], []
-    if a.mutation_rate and getattr(a, "mutation_rate_source", "given") == "default":
-        rng_ = f" (range {a.mutation_rate_range})" if a.mutation_rate_range else ""
-        src = (": the Schizophyllum commune parent-offspring estimate (Baranova et al. 2015), the only direct "
-               "per-generation estimate for a mushroom-forming fungus" if abs(a.mutation_rate - 2e-8) < 1e-12
-               else " (--mutation_rate_default)")
-        notes.append((f"No --mutation_rate was given, so GADMA fitted with the default {a.mutation_rate:.3g} per site per "
-                      f"generation{rng_}{src}. It sets only the time scale of the fits; the dates below say which rate "
-                      "dated them.", "note"))
+    if not a.mutation_rate and getattr(a, "summaries", True):
+        notes.append(("No --mutation_rate was given, so GADMA's times are relative: comparable between population sets, but not "
+                      "generations or years. Give your organism's rate per site per generation to date the splits"
+                      + (" (the specimens' collection years then set the time scale, see the temporal signal below)"
+                         if ts and ts.get("usable") else "") + ".", "caveat"))
     if ts:
         for k in TEMPORAL_FIELDS:
             v = ts.get(k)
@@ -1902,7 +1997,7 @@ def relatedness_notes(qs, mtests):
     for grp in groups:
         g, p = grp["samples"], grp.get("population")
         msg = (f"Related samples in {p}: {', '.join(g)} (relatedness up to {grp.get('max_relatedness', 0):.2f}; "
-               "about 0.5 for siblings or sister spores of one fruiting body, 1 for clones). "
+               "about 0.5 for siblings or parent and offspring, 1 for clones). "
                + ("One of them was kept (--remove_relatives)." if removed else
                   "All were kept: relatives share alleles beyond what drift explains, which inflates drift in "
                   "their population's SFS, as a smaller population would."))
@@ -2010,6 +2105,13 @@ def origin_ci_cells(ci, on_edge):
             why += f" ({fe:.0%} of bootstrap optima on the edge)"
         return why, why
     return ci.get("lat"), ci.get("lon")
+
+
+def cline_is_weak(uncertainty):
+    """The diversity cline does not place the origin: no better than chance, or it moves with the data or the populations."""
+    cu = uncertainty or {}
+    return ((cu.get("permutation_p") or 0) > 0.05 or cu.get("bootstrap_support_nearest", 1) < 0.7
+            or any(x["shift_km"] > 2000 for x in cu.get("leave_one_out") or []))
 
 
 def nearest_pop(pt, coords):
@@ -2147,6 +2249,23 @@ def build_html(ctx, outdir):
         "<tr>" + "".join(f"<td>{esc(str(v))}</td>" for v in r.values()) + "</tr>" for r in ctx["origin_rows"])
     verdict = verdict_html(ctx["verdict"])
     mapdata = json.dumps(ctx["mapdata"])
+    gadma_html = "" if not ctx["rank_rows"] else (
+        '<h2>GADMA fits ranked (topology × model)</h2><div class="card scroll"><table><thead><tr>'
+        + "".join(f"<th>{h}</th>" for h in ("set", "rank", "topology", "model", "first label (ancestral lineage)", "criterion", "Δ",
+                                            "logL (GADMA)", "converged", "repeats at best", "status"))
+        + f"</tr></thead><tbody>{rank_rows}</tbody></table></div>")
+    used = " + ".join((["GADMA topology comparison"] if ctx["rank_rows"] else [])
+                      + (["DIYABC Random Forest"] if ctx.get("diyabc_html") else [])
+                      + (["ψ/TDOA"] if any(r["evidence"] == "ψ / TDOA" for r in ctx["origin_rows"]) else [])
+                      + (["diversity cline"] if any(r["evidence"] == "diversity cline" for r in ctx["origin_rows"]) else []))
+    map_html = "" if not ctx["mapdata"]["pops"] else """<h2>Interactive map</h2>
+<div id="map"></div>
+<p class="sub">Shaded cells: ψ/TDOA fit (darker = better). ★ ψ origin, ◆ diversity-cline origin, small dots: bootstrap origins;
+an origin is marked only if the data place it (see the origin estimates below).
+Arrows: splits of the best GADMA topology per population set (ancestral demes placed at the origin estimate or the centroid of their descendants — a visual aid, not an inferred location).</p>"""
+    origin_html = "" if not ctx["origin_rows"] else (
+        '<h2>Origin estimates</h2><div class="card scroll"><table><thead><tr>'
+        + "".join(f"<th>{esc(k)}</th>" for k in ctx["origin_rows"][0]) + f"</tr></thead><tbody>{orig_rows}</tbody></table></div>")
     page = f"""<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Demographic Origin Report</title>
@@ -2169,32 +2288,31 @@ figcaption{{color:var(--muted);font-size:.85rem}} code{{font-size:.85em}}
 .legend{{background:#fff;color:#1f2933;padding:6px 9px;border-radius:6px;font-size:12px;line-height:1.5}}
 </style></head><body><main>
 <h1>Demographic origin &amp; spread</h1>
-<div class="sub">demorigin v{VERSION} · GADMA topology comparison + ψ/TDOA + diversity cline{(' · ' + esc(ctx.get('run_label', ''))) if ctx.get('run_label') else ''}</div>
+<div class="sub">demorigin v{VERSION} · {used}{(' · ' + esc(ctx.get('run_label', ''))) if ctx.get('run_label') else ''}</div>
 <h2>Summary</h2>{verdict}
 {ctx.get("qc_html", "")}
-<h2>Interactive map</h2>
-<div id="map"></div>
-<p class="sub">Shaded cells: ψ/TDOA fit (darker = better). ★ ψ origin, ◆ diversity-cline origin, small dots: bootstrap origins.
-Arrows: splits of the best GADMA topology per population set (ancestral demes placed at the origin estimate or the centroid of their descendants — a visual aid, not an inferred location).</p>
-<h2>Origin estimates</h2><div class="card scroll"><table><thead><tr>{''.join(f'<th>{esc(k)}</th>' for k in (ctx['origin_rows'][0].keys() if ctx['origin_rows'] else []))}</tr></thead><tbody>{orig_rows}</tbody></table></div>
+{map_html}
+{origin_html}
 {ctx.get("div_html", "")}
+{ctx.get("haplotype_html", "")}
+{ctx.get("diyabc_html", "")}
 {ctx.get("tree_html", "")}
-<h2>GADMA fits ranked (topology × model)</h2>
-<div class="card scroll"><table><thead><tr><th>set</th><th>rank</th><th>topology</th><th>model</th><th>first label (ancestral lineage)</th><th>criterion</th><th>Δ</th><th>logL (GADMA)</th><th>converged</th><th>repeats at best</th><th>status</th></tr></thead><tbody>{rank_rows}</tbody></table></div>
+{gadma_html}
 {ctx.get("ci_html", "")}
 {ctx.get("struct_html", "")}
 {ctx.get("sens_html", "")}
 <h2>Figures</h2>{fig_html}
 <h2>Caveats</h2><div class="card"><ul>
 <li>GADMA infers a population tree, sizes, times and migration rates; it does not place ancestors in space. Geographic origin comes from ψ/TDOA and the diversity cline, and the GADMA topology is used as an independent consistency check.</li>
-<li>SFS methods assume randomly mating populations. Strong clonality or selfing (common in fungi) inflates linkage and distorts the SFS — identical genotypes are collapsed by clone correction, and the r̄d test flags populations where the remaining genotypes still show clonal/inbred structure.</li>
+<li>SFS methods assume randomly mating populations. Strong clonality or selfing inflates linkage and distorts the SFS — identical genotypes are collapsed by clone correction, and the r̄d test flags populations where the remaining genotypes still show clonal/inbred structure.</li>
+{'<li>DIYABC compares only the histories it was given and assumes no migration after each founding; migration that went on for long can make the wrong one look best. Its times and sizes are relative.</li>' if ctx.get("diyabc_html") else ''}
 <li>ψ requires correctly polarised alleles; a reference genome from an ingroup isolate (<code>--ancestral ref</code>) biases ψ toward that isolate's population.</li>
 <li>TDOA assumes a single expansion from a point; admixture between expansions, long-distance dispersal or human-mediated movement violate this.</li>
 </ul></div>
 </main>
 <script>
 const D={mapdata};
-try{{
+if(D.pops.length)try{{
 const map=L.map('map');
 L.tileLayer('{TILE_URL}',{{attribution:'© OpenStreetMap, © CARTO',maxZoom:12}}).addTo(map);
 const b=[];
@@ -2225,17 +2343,17 @@ def main():
     ap.add_argument("--ci-dir", default=None, help="GADMA_CI *.ci.json files")
     ap.add_argument("--lineage-dir", default=None, help="LINEAGE_DATING summaries (*.summary.json) and CIs (*.ci.json)")
     ap.add_argument("--tree-dir", default=None, help="TREE_CHECK outputs (*.tree_check.json, *.tree_check.tsv)")
+    ap.add_argument("--haplotype-dir", default=None, help="HAPLOTYPE_CHECKS outputs (haplotype_checks.json, haplotype_*.tsv)")
+    ap.add_argument("--diyabc-dir", default=None, help="DIYABC_SUMMARY outputs (diyabc_summary.json, diyabc_*.tsv)")
     ap.add_argument("--popmap", default=None, help="(QC-cleaned) popmap, for labelling ADMIXTURE plots")
     ap.add_argument("--run-label", default="", help="free text shown under the report title")
-    ap.add_argument("--coords", required=True)
+    ap.add_argument("--coords", default=None, help="population,latitude,longitude; without it no maps are drawn")
     ap.add_argument("--pilot", action="store_true", help="add the pilot-run summary")
     ap.add_argument("--pilot-full-fits", type=int, default=0, help="GADMA fits in the full run")
     ap.add_argument("--max-cpus", type=int, default=0,
                     help="CPUs of the machine running the full run (local executor); 0 = a cluster, one job per fit")
     ap.add_argument("--mutation-rate", type=float, default=None)
     ap.add_argument("--mutation-rate-range", default=None, help="lo,hi per site per generation")
-    ap.add_argument("--mutation-rate-source", choices=["given", "default"], default="given",
-                    help="whether --mutation-rate was given by the user or is the pipeline default")
     ap.add_argument("--temporal-signal", default=None, help="TEMPORAL_SIGNAL json (temporal_signal.py)")
     ap.add_argument("--dating-rate", choices=["auto", "temporal", "given"], default="auto",
                     help="auto: the temporal rate if it is a clock, else the rate range trimmed to what the "
@@ -2261,8 +2379,9 @@ def main():
     MAP_DATA = a.map_data
     MIN_REPEATS_AGREE = max(1, a.min_repeats_agree)
     os.makedirs(a.outdir, exist_ok=True)
-    coords = read_coords(a.coords)
-    set_plot_frame([c[1] for c in coords.values()])
+    coords = read_coords(a.coords) if a.coords else {}      # none: a run without coordinates (--skip_origin)
+    if coords:
+        set_plot_frame([c[1] for c in coords.values()])
 
     summaries = [s for s in (load_json(p) for p in a.summaries) if s]
 
@@ -2291,6 +2410,9 @@ def main():
     best_ok = {sid: run for sid, run in best.items() if not status.get(sid)}
     tree_rows, tree_checks = load_tree_checks(a.tree_dir)
     write_tsv(os.path.join(a.outdir, "tree_check.tsv"), tree_rows)
+    haplotype = load_findings(a.haplotype_dir, "haplotype_checks.json", a.outdir)
+    diyabc = load_findings(a.diyabc_dir, "diyabc_summary.json", a.outdir)
+    diyabc_origin = load_findings(a.diyabc_dir, "diyabc_origin_summary.json", a.outdir)
     mtests = model_tests(rank_rows, summaries, status, cis)
     write_tsv(os.path.join(a.outdir, "model_tests.tsv"), mtests)
     psi_sum = load_json(a.psi_prefix + "_summary.json") if a.psi_prefix else None
@@ -2309,11 +2431,20 @@ def main():
     spec_pts = read_tsv(a.psi_prefix + "_specimen_points.tsv") if a.psi_prefix else []
     div_o = (div_sum["origin"]["latitude"], div_sum["origin"]["longitude"]) if div_sum and "origin" in div_sum else None
     origin = psi_o or div_o
+    # a best-fitting point is a location only inside the search grid (and, for the cline, if it beats chance); otherwise it
+    # must not read as an answer: no "nearest population", no marker on the map
+    psi_edge = bool(psi_o and psi_sum["origin"].get("on_grid_edge"))
+    div_edge = bool(div_o and div_sum["origin"].get("on_grid_edge"))
+    div_weak = bool(div_o and cline_is_weak(div_sum.get("origin_uncertainty")))
+    psi_loc = None if psi_edge else psi_o
+    div_loc = None if div_edge or div_weak else div_o
+    no_place = "none (not a location)"
 
     figs = []
     if psi_o:
-        figs.append((f"ψ/TDOA origin surface over {', '.join(coords_o)} with bootstrap replicates",
-                     fig_psi_surface(psi_grid, psi_boot, coords_o, psi_o, div_o, a.outdir)))
+        figs.append((f"ψ/TDOA origin surface over {', '.join(coords_o)} with bootstrap replicates"
+                     + ("" if psi_loc else ". The best point lies on the edge of the search: a direction, not a location"),
+                     fig_psi_surface(psi_grid, psi_boot, coords_o, psi_o, div_loc, a.outdir, located=bool(psi_loc))))
     if psi_pairs:
         figs.append(("Pairwise ψ matrix — all populations (direction of spread; independent of geography)",
                      fig_psi_heatmap(psi_pairs, a.outdir)))
@@ -2323,9 +2454,11 @@ def main():
     if div_rows:
         figs.append(("Diversity and Tajima's D by population", fig_div_stats(div_rows, a.outdir)))
     if div_rows and origin:
-        figs.append(("Diversity versus distance from the inferred origin",
+        figs.append(("Diversity versus distance from the " + ("inferred origin" if (psi_loc if psi_o else div_loc) else
+                     "best-fitting point, which is not a supported location (see the caveats)"),
                      fig_cline([r for r in div_rows if r["population"] in coords_o], coords, origin, a.outdir,
-                               "ψ" if psi_o else "diversity-cline",
+                               ("ψ" if psi_o else "diversity-cline") + (" origin" if (psi_loc if psi_o else div_loc) else
+                                                                        " best-fitting point"),
                                (div_sum or {}).get("cline_statistic", "He_snp_mean"))))
     if rank_rows:
         figs.append(("GADMA topology support", fig_topologies(rank_rows, a.outdir)))
@@ -2344,7 +2477,7 @@ def main():
     if intro and intro.get("fig"):
         figs.append(("Sample tree for counting introductions (neighbour joining on allele-sharing distance, rooted "
                      "on the outgroup; node labels: % of block-bootstrap trees)", intro["fig"]))
-    for sid, p in fig_spread(best, coords, origin, a.outdir, div_rows, set(coords_o)).items():
+    for sid, p in (fig_spread(best, coords, psi_loc or div_loc, a.outdir, div_rows, set(coords_o)) if coords else {}).items():
         figs.append((f"Inferred spread — {sid}", p))
     for sid, run in best.items():
         for suffix, title in ((".marginal_fit.png", "observed vs model SFS per population"),
@@ -2400,13 +2533,16 @@ def main():
         sp = psi_sum.get("specimen")
         if sp:
             so = sp["origin"]
-            verdict.append(f"Per-specimen ψ/TDOA ({sp['n_specimens']} specimens) places the origin at "
+            verdict.append(f"Per-specimen ψ/TDOA ({sp['n_specimens']} specimens) "
+                           + ("does not place the origin: its best point is " if so.get("on_grid_edge") else "places the origin at ") +
                            f"{so['latitude']:.2f}, {so['longitude']:.2f}; specimens nearest it: "
                            f"{', '.join(sp['closest_to_origin'])}."
-                           + (" (optimum on the grid edge — a direction, not a location.)" if so.get("on_grid_edge") else ""), kind="answer")
+                           + (" The point is on the edge of the search grid: a direction, not a location." if so.get("on_grid_edge")
+                              else ""), kind="caveat" if so.get("on_grid_edge") else "answer")
             origin_rows.append({"evidence": "ψ / TDOA per specimen", "latitude": round(so["latitude"], 3),
                                 "longitude": round(so["longitude"], 3),
-                                "nearest_population": nearest_pop((so["latitude"], so["longitude"]), coords_o),
+                                "nearest_population": no_place if so.get("on_grid_edge") else
+                                nearest_pop((so["latitude"], so["longitude"]), coords_o),
                                 "95% CI lat": origin_ci_cells(sp.get("bootstrap_origin_95ci") or {}, so.get("on_grid_edge"))[0],
                                 "95% CI lon": origin_ci_cells(sp.get("bootstrap_origin_95ci") or {}, so.get("on_grid_edge"))[1],
                                 "fit": f"SSR={so['ssr']:.3g}"})
@@ -2415,45 +2551,54 @@ def main():
         po = psi_sum["origin"]
         ci_lat, ci_lon = origin_ci_cells(ci, po.get("on_grid_edge"))
         origin_rows.append({"evidence": "ψ / TDOA", "latitude": round(psi_o[0], 3), "longitude": round(psi_o[1], 3),
-                            "nearest_population": nearest_pop(psi_o, coords_o),
+                            "nearest_population": nearest_pop(psi_o, coords_o) if psi_loc else no_place,
                             "95% CI lat": ci_lat, "95% CI lon": ci_lon,
                             "fit": f"SSR={po['ssr']:.3g}", "reading": "direction only" if po.get("on_grid_edge")
                             else "location", "grid_margin_deg": po.get("grid_margin_used", "")})
         if po.get("on_grid_edge"):
-            verdict.append("WARNING: the ψ/TDOA optimum lies on the edge of the search grid"
+            verdict.append(f"ψ/TDOA over {', '.join(coords_o)} does not place the origin: its best point "
+                           f"({psi_o[0]:.2f}, {psi_o[1]:.2f}) lies on the edge of the search grid"
                            + (f" even after widening it {po['grid_widenings']} time(s) to a {po['grid_margin_used']:g}° "
                               "margin" if po.get("grid_widenings") else "")
                            + ". The origin is only constrained to one side (typical when populations are sampled "
                            "along a line, or the origin is outside the sampled range), so the point is a direction, "
-                           "not a location, and its bootstrap interval is not reported."
+                           "not a location: no nearest population or bootstrap interval is given."
                            + ("" if po.get("grid_widenings") else " Raise --grid_margin_max to search further."),
                            kind="caveat")
         elif po.get("grid_widenings"):
             verdict.append(f"The ψ/TDOA optimum lay on the edge of the first search grid; widening the margin to "
                            f"{po['grid_margin_used']:g}° brought it inside.", kind="note")
-        verdict.append(f"ψ/TDOA over {', '.join(coords_o)} places the origin of spread at "
-                       f"{psi_o[0]:.2f}, {psi_o[1]:.2f} (nearest: {nearest_pop(psi_o, coords_o)}).", kind="answer")
+        if psi_loc:
+            verdict.append(f"ψ/TDOA over {', '.join(coords_o)} places the origin of spread at "
+                           f"{psi_o[0]:.2f}, {psi_o[1]:.2f} (nearest: {nearest_pop(psi_o, coords_o)}).", kind="answer")
     if div_o:
         o = div_sum["origin"]
-        if o.get("on_grid_edge"):
-            verdict.append("WARNING: the diversity-cline optimum lies on the edge of the search grid"
-                           + (f" even after widening it to a {o['grid_margin_used']:g}° margin"
-                              if o.get("grid_widenings") else "")
-                           + ", so it constrains only the direction of the origin (common with linear sampling).",
-                           kind="caveat")
         dci = ((div_sum.get("origin_uncertainty") or {}).get("bootstrap_origin_95ci")) or {}
         d_lat, d_lon = origin_ci_cells(dci, o.get("on_grid_edge"))
         origin_rows.append({"evidence": "diversity cline", "latitude": round(div_o[0], 3), "longitude": round(div_o[1], 3),
-                            "nearest_population": nearest_pop(div_o, coords_o), "95% CI lat": d_lat, "95% CI lon": d_lon,
-                            "fit": f"r={o['r']:.2f}, R²={o['r2']:.2f}", "reading": "direction only"
-                            if o.get("on_grid_edge") else "location", "grid_margin_deg": o.get("grid_margin_used", "")})
+                            "nearest_population": nearest_pop(div_o, coords_o) if div_loc else no_place,
+                            "95% CI lat": d_lat, "95% CI lon": d_lon,
+                            "fit": f"r={o['r']:.2f}, R²={o['r2']:.2f}", "reading": "direction only" if div_edge
+                            else "not supported" if div_weak else "location", "grid_margin_deg": o.get("grid_margin_used", "")})
         stat_txt = ((" (diversity measured as π per callable bp, which counts invariant sites"
                      + ("; refined populations divided by their original region's callable bp"
                         if div_sum.get("cline_statistic_note") else "") + ")")
                     if div_sum.get("cline_statistic") == "pi_per_callable_bp" else "")
-        verdict.append(f"Diversity declines with distance from {div_o[0]:.2f}, {div_o[1]:.2f} "
-                       f"(r = {o['r']:.2f}){stat_txt}; {'consistent with' if o['r'] < -0.5 else 'only weak support for'} "
-                       f"a serial-founder expansion.", kind="answer")
+        if div_loc:
+            verdict.append(f"Diversity declines with distance from {div_o[0]:.2f}, {div_o[1]:.2f} "
+                           f"(r = {o['r']:.2f}){stat_txt}; {'consistent with' if o['r'] < -0.5 else 'only weak support for'} "
+                           f"a serial-founder expansion.", kind="answer")
+        else:
+            why = []
+            if div_edge:
+                why.append("that point lies on the edge of the search grid"
+                           + (f", even after widening it to a {o['grid_margin_used']:g}° margin" if o.get("grid_widenings") else "")
+                           + ", so at most it gives a direction (common with linear sampling)")
+            if div_weak:
+                why.append("the checks below do not support it")
+            verdict.append(f"The diversity cline does not place the origin: diversity declines best with distance from "
+                           f"{div_o[0]:.2f}, {div_o[1]:.2f} (r = {o['r']:.2f}){stat_txt}, but " + " and ".join(why) + ".",
+                           kind="caveat")
         cu = (div_sum or {}).get("origin_uncertainty") or {}
         if cu:
             parts = []
@@ -2470,24 +2615,16 @@ def main():
                 worst = max(loo, key=lambda x: x["shift_km"])
                 parts.append(f"leaving one population out moves it by up to {worst['shift_km']:,.0f} km "
                              f"(without {worst['left_out']}; then nearest {worst['nearest_population']})")
-            weak = (cu.get("permutation_p") or 0) > 0.05 or (cu.get("bootstrap_support_nearest", 1) < 0.7) or \
-                any(x["shift_km"] > 2000 for x in loo)
             verdict.append("Diversity-cline origin: " + "; ".join(parts) + "."
                            + (" The cline does not place the origin robustly: with few populations a strong r is easy "
-                              "to find somewhere on the grid, so treat this origin as weak evidence." if weak else ""),
-                           kind="caveat" if weak else "answer")
-        if psi_o:
-            d_km = haversine(*psi_o, *div_o)
-            both_edge = (psi_sum.get("origin") or {}).get("on_grid_edge") and o.get("on_grid_edge")
-            if both_edge and d_km < 1:
-                verdict.append("The two origin estimates fall on the same grid-edge point: that is where both "
-                               "searches stop, not independent agreement on a location.", kind="caveat")
-            else:
-                verdict.append(f"The two origin estimates are {d_km:.0f} km apart.", kind="answer")
+                              "to find somewhere on the grid, so treat this origin as weak evidence." if div_weak else ""),
+                           kind="answer" if div_loc else "caveat")
+        if psi_loc and div_loc:
+            verdict.append(f"The two origin estimates are {haversine(*psi_o, *div_o):.0f} km apart.", kind="answer")
     origin_nearest = {}
-    if psi_o:
+    if psi_loc:
         origin_nearest["ψ/TDOA"] = nearest_pop(psi_o, coords_o)
-    if div_o:
+    if div_loc:
         origin_nearest["diversity cline"] = nearest_pop(div_o, coords_o)
     gq = qc.get("genotype") if qc else None
     mixq = load_json(glob.glob(os.path.join(a.qc_dir, "**", "mixture_qc_summary.json"), recursive=True)[0]) \
@@ -2504,6 +2641,8 @@ def main():
         for r_ in div_rows:
             v = pb.get(r_["population"])
             r_["pi_per_callable_bp"] = f"{v:.4g}" if v is not None else ""
+    for k_, n_ in dict.fromkeys(map(tuple, diyabc_origin["findings"] + diyabc["findings"] + haplotype["findings"])):
+        verdict.append(n_, kind=k_)
     for n_, k_ in tree_check_notes(tree_checks, summaries, best, status):
         verdict.append(n_, kind=k_)
     for sid, run in best.items():
@@ -2587,8 +2726,8 @@ def main():
                            + ") — topology conclusions depend on model choice.", kind="caveat")
         elif len(topo_by_model) > 1:
             verdict.append(f"{sid}: the same topology is preferred under every model fitted — robust to model choice.", kind="answer")
-        if origin is not None and all(p in coords_o for p in run["population_order"]):
-            near = nearest_pop(origin, {p: coords[p] for p in run["population_order"] if p in coords})
+        if (psi_loc or div_loc) and all(p in coords_o for p in run["population_order"]):
+            near = nearest_pop(psi_loc or div_loc, {p: coords[p] for p in run["population_order"] if p in coords})
             agree = near == run["ancestral_lineage"]
             verdict.append(f"{sid}: of the modelled populations, the one closest to the geographic origin is {near} — "
                            + ("the same as GADMA's first-diverging lineage." if agree else
@@ -2802,7 +2941,7 @@ def main():
     arrows = []
     palette = ["#0f766e", "#7c3aed", "#b45309", "#be185d"]
     for k, (sid, run) in enumerate(best.items()):
-        use_o = origin if all(p in coords_o for p in run["population_order"]) else None
+        use_o = (psi_loc or div_loc) if all(p in coords_o for p in run["population_order"]) else None
         loc = place_demes(run, coords, use_o)
         for s in run.get("splits", []):
             for an in s["ancestors"]:
@@ -2823,8 +2962,8 @@ def main():
         ar["from"], ar["to"] = pt(ar["from"]), pt(ar["to"])
     grid = [[g[0], lc(g[1]), g[2]] for g in grid]
     mapdata = {"pops": [{"name": p, "lat": c[0], "lon": lc(c[1]), "he": he.get(p, "NA"), "r": rad(p)} for p, c in coords.items()],
-               "psi_origin": pt(psi_o), "div_origin": pt(div_o),
-               "boots": [[float(b["latitude"]), lc(float(b["longitude"]))] for b in psi_boot],
+               "psi_origin": pt(psi_loc), "div_origin": pt(div_loc),
+               "boots": [[float(b["latitude"]), lc(float(b["longitude"]))] for b in psi_boot] if psi_loc else [],
                "grid": grid, "grid_step": step, "arrows": arrows}
     dcols = [("population", "population"), ("n_samples", "samples"), ("proj_n", "chromosomes (projected)"),
              ("He_snp_mean", "He"), ("pi_per_snp", "π / SNP"), ("thetaW_per_snp", "θW / SNP"),
@@ -2841,21 +2980,6 @@ def main():
                        for r in div_rows)
         div_html = ("<h2>Diversity and bottleneck statistics</h2><div class=\"card scroll\"><table><thead><tr>"
                     + "".join(f"<th>{h}</th>" for _, h in dcols) + f"</tr></thead><tbody>{body}</tbody></table></div>")
-    def table(title, rows, cols, limit=25):
-        if not rows:
-            return ""
-        def fmt(v):
-            if v is None:
-                return ""
-            try:
-                return f"{float(v):.4g}"
-            except (TypeError, ValueError):
-                return str(v)
-        body = "".join("<tr>" + "".join(f"<td>{html.escape(fmt(r.get(c, '')))}</td>" for c in cols) + "</tr>"
-                       for r in rows[:limit])
-        more = f"<p class=\"sub\">Showing {min(limit, len(rows))} of {len(rows)} rows; all rows are in the Excel workbook.</p>" if len(rows) > limit else ""
-        return (f"<h3>{html.escape(title)}</h3><div class=\"card scroll\"><table><thead><tr>"
-                + "".join(f"<th>{c}</th>" for c in cols) + f"</tr></thead><tbody>{body}</tbody></table></div>{more}")
     struct_html = ""
     if f3a or f4 or tmx:
         struct_html = "<h2>Population structure and admixture</h2>"
@@ -2966,7 +3090,7 @@ def main():
         tree_html += table("Tree check per population set", tree_rows,
                            ["set_id", "pair", "splits_first_if_closest", "difference", "fst", "shared_derived",
                             "support_difference", "support_shared", "closest", "status"], 90)
-    build_html({"figs": figs, "rank_rows": rank_rows, "origin_rows": origin_rows, "verdict": verdict,
+    build_html({"diyabc_html": diyabc_html(diyabc_origin, "diyabc_origin") + diyabc_html(diyabc), "haplotype_html": haplotype_html(haplotype), "figs": figs, "rank_rows": rank_rows, "origin_rows": origin_rows, "verdict": verdict,
                 "struct_html": struct_html, "ci_html": ci_html, "sens_html": sens_html, "tree_html": tree_html,
                 "run_label": a.run_label, "div_html": div_html,
                 "qc_html": pc_html + qc_html(qc),

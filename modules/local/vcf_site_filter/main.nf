@@ -33,6 +33,13 @@ process VCF_SITE_FILTER {
     # 0. input
     bcftools view --threads \$t "\$in" -Ob -o s0.bcf && bcftools index s0.bcf
     log input s0.bcf "raw VCF"
+    # the statistics read one or two alleles per genotype
+    ploidy=\$(bcftools query -f '[%GT\\n]' s0.bcf 2> /dev/null | head -n 200000 | awk '{n=split(\$1, a, /[\\/|]/); if (n > m) m = n} END {print m+0}' || true)
+    if [ "\${ploidy:-0}" -gt 2 ]; then
+        echo "ERROR: genotypes with \$ploidy alleles in ${vcf}: only haploid and diploid samples are supported." >&2
+        echo "Call the polyploid samples as diploid, or take them out of the VCF (bcftools view -s ^NAME)." >&2
+        exit 1
+    fi
 
     # 1. drop SNPs within ${params.snp_gap} bp of an indel, then keep biallelic SNPs only
     bcftools filter --threads \$t --SnpGap ${params.snp_gap} s0.bcf -Ou \\
@@ -97,10 +104,10 @@ process VCF_SITE_FILTER {
         bcftools +setGT s4.bcf -Ob -o s5.bcf -- -t q -n . -i 'GT="het"'
         hm="heterozygous genotypes set to missing (--ploidy haploid)"
     elif [ -s "${haploid ?: 'no_haploid_list'}" ]; then
-        # haploid samples among diploid ones (e.g. monokaryotic cultures): their heterozygous calls -> missing,
+        # haploid samples among diploid ones (e.g. haploid cultures, male bees): their heterozygous calls -> missing,
         # then one allele per genotype (0/0 -> 0), so each counts as one chromosome downstream
         bcftools query -l s4.bcf | sort > vcf_samples.txt
-        sort -u ${haploid} | join - vcf_samples.txt > hap_in_vcf.txt || true
+        awk 'NR == FNR {v[\$1]; next} \$1 in v' vcf_samples.txt ${haploid} | sort -u > hap_in_vcf.txt
         if [ -s hap_in_vcf.txt ]; then
             awk '{print \$1" H"}' hap_in_vcf.txt > hap_sex.txt
             printf '* * * H 1\\n' > hap_ploidy.txt
