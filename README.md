@@ -37,8 +37,8 @@ Both routes meet here. For a VCF you have already filtered, `--skip_qc` goes str
 
 1. Align outgroup genomes or reads ([`minimap2`](https://github.com/lh3/minimap2)) and write the ancestral allele of each SNP ([`bcftools`](https://samtools.github.io/bcftools/)) _(optional: `--outgroup_genomes`)_
 2. Site and genotype filters (`bcftools`)
-3. Sample QC: missingness, clones, relatedness, mislabelled samples, PCA
-4. Check for mixed or contaminated samples from allele depths
+3. Check for mixed or contaminated samples from allele depths
+4. Sample QC: missingness, clones, relatedness, mislabelled samples, PCA
 5. Final filter, giving one VCF with every SNP and one thinned for linkage (`bcftools`)
 6. Callable sites from the GVCFs (reads route only), for absolute units and diversity per base pair
 7. Genotype QC (reference bias, diversity) and clonality within populations
@@ -52,7 +52,7 @@ Several lines of analysis run from the filtered VCF. `--demography` chooses the 
 | **Population structure** | Introductions per region → f-statistics → [`TreeMix`](https://bitbucket.org/nygcresearch/treemix) → [`ADMIXTURE`](https://dalexander.github.io/admixture/) → GADMA2 dating of each lineage | How populations are related and mixed, and whether a region was colonised once or several times                     | `--skip_structure`               |
 | **Geographic origin**    | ψ directionality index with TDOA → diversity cline                                                                                                                                         | Where the expansion started. Both need at least 3 populations with coordinates; ψ also needs polarised alleles      | `--skip_origin`                  |
 | **Demography, GADMA**    | SFS → tree check → [`GADMA2`](https://github.com/ctlab/GADMA) → model summary → confidence intervals, refitted where needed → museum-date bias                                             | Which population is ancestral, with split times, sizes and gene flow. At most 3 populations per set                 | `--demography none`              |
-| **Demography, DIYABC**   | Candidate histories → simulations → [random forest](https://github.com/diyabc) vote → fit check                                                                                            | In which order two or three regions branched off, after how many arrivals, and from where; in hours. No dates      | off unless `--demography diyabc` |
+| **Demography, DIYABC**   | Candidate histories → simulations → [random forest](https://github.com/diyabc) vote → fit check                                                                                            | In which order two or three regions branched off, after how many arrivals and, if asked, from where; hours, no dates  | off unless `--demography diyabc` |
 | **Haplotype checks**     | Identical stretches within and between specimens → linkage decay                                                                                                                           | Recent crashes and their relative ages, one shared crash or several, mixed or inbred specimens. No model needed     | `--skip_haplotype_checks`        |
 | **Dated specimens**      | Old-specimen sensitivity → temporal signal                                                                                                                                                 | Whether old specimens change the results, and whether collection years give a mutation rate. Needs collection years | leave out the years              |
 

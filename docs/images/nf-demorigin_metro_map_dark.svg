@@ -13,7 +13,7 @@
 <path d="M90,715 L1712,715" fill="none" stroke="#5b9bff" stroke-width="9" stroke-linecap="round"/>
 <path d="M90,824 L312.0,824.0 Q338,824 338.0,798.0 L338,715" fill="none" stroke="#8b949e" stroke-width="5" stroke-linecap="round"/>
 <path d="M498,720 L498.0,794.0 Q498,820 524.0,820.0 L946.0,820.0 Q972,820 972.0,794.0 L972,724" fill="none" stroke="#8b949e" stroke-width="5" stroke-linecap="butt" stroke-dasharray="11 7"/>
-<path d="M752,693 V671" stroke="#8b949e" stroke-width="2.5"/>
+<path d="M895,693 V671" stroke="#8b949e" stroke-width="2.5"/>
 <path d="M1345,693 V671" stroke="#8b949e" stroke-width="2.5"/>
 <path d="M1490,693 V671" stroke="#8b949e" stroke-width="2.5"/>
 <path d="M1625,693 V671" stroke="#8b949e" stroke-width="2.5"/>
@@ -96,9 +96,9 @@
 <rect x="409" y="692" width="26" height="36" rx="13" fill="#0d1117" stroke="#f0f3f6" stroke-width="4" stroke-dasharray="6 4"/>
 <rect x="575" y="692" width="26" height="36" rx="13" fill="#0d1117" stroke="#f0f3f6" stroke-width="4"/>
 <rect x="739" y="692" width="26" height="36" rx="13" fill="#0d1117" stroke="#f0f3f6" stroke-width="4"/>
-<path d="M734.0,631.4 q0,-4 4,-4 H759.2 L770.0,638.1999999999999 V666.6 q0,4 -4,4 H738.0 q-4,0 -4,-4 Z" fill="#21262d" stroke="#c9d1d9" stroke-width="2.6"/><path d="M759.2,627.4 V638.1999999999999 H770.0" fill="none" stroke="#c9d1d9" stroke-width="2.6"/>
-<rect x="721.82" y="643.4000000000001" width="60.36" height="19.84" rx="4" fill="#21262d" stroke="#c9d1d9" stroke-width="2.2"/>
 <rect x="882" y="692" width="26" height="36" rx="13" fill="#0d1117" stroke="#f0f3f6" stroke-width="4"/>
+<path d="M877.0,631.4 q0,-4 4,-4 H902.2 L913.0,638.1999999999999 V666.6 q0,4 -4,4 H881.0 q-4,0 -4,-4 Z" fill="#21262d" stroke="#c9d1d9" stroke-width="2.6"/><path d="M902.2,627.4 V638.1999999999999 H913.0" fill="none" stroke="#c9d1d9" stroke-width="2.6"/>
+<rect x="864.82" y="643.4000000000001" width="60.36" height="19.84" rx="4" fill="#21262d" stroke="#c9d1d9" stroke-width="2.2"/>
 <rect x="1037" y="692" width="26" height="36" rx="13" fill="#0d1117" stroke="#f0f3f6" stroke-width="4"/>
 <rect x="1192" y="692" width="26" height="36" rx="13" fill="#0d1117" stroke="#f0f3f6" stroke-width="4"/>
 <circle cx="1226" cy="684" r="10" fill="#c9d1d9"/><text x="1226" y="688.6" font-size="13" font-weight="700" text-anchor="middle" fill="#0d1117">M</text>
@@ -250,11 +250,11 @@
 <text x="422" y="769" font-size="15" font-weight="400" text-anchor="middle" fill="#a5afba" stroke="#161b22" stroke-width="5" paint-order="stroke" stroke-linejoin="round">bcftools</text>
 <text x="588" y="750" font-size="17" font-weight="700" text-anchor="middle" fill="#f0f3f6" stroke="#161b22" stroke-width="5" paint-order="stroke" stroke-linejoin="round">Site + genotype filter</text>
 <text x="588" y="769" font-size="15" font-weight="400" text-anchor="middle" fill="#a5afba" stroke="#161b22" stroke-width="5" paint-order="stroke" stroke-linejoin="round">bcftools</text>
-<text x="752" y="750" font-size="17" font-weight="700" text-anchor="middle" fill="#f0f3f6" stroke="#161b22" stroke-width="5" paint-order="stroke" stroke-linejoin="round">Sample QC</text>
-<text x="752" y="769" font-size="15" font-weight="400" text-anchor="middle" fill="#a5afba" stroke="#161b22" stroke-width="5" paint-order="stroke" stroke-linejoin="round">vcf_sample_qc.py</text>
-<text x="752" y="658.0" font-size="13" font-weight="700" text-anchor="middle" fill="#f0f3f6">popmap</text>
-<text x="895" y="750" font-size="17" font-weight="700" text-anchor="middle" fill="#f0f3f6" stroke="#161b22" stroke-width="5" paint-order="stroke" stroke-linejoin="round">Mixture check</text>
-<text x="895" y="769" font-size="15" font-weight="400" text-anchor="middle" fill="#a5afba" stroke="#161b22" stroke-width="5" paint-order="stroke" stroke-linejoin="round">genotype_qc.py</text>
+<text x="752" y="750" font-size="17" font-weight="700" text-anchor="middle" fill="#f0f3f6" stroke="#161b22" stroke-width="5" paint-order="stroke" stroke-linejoin="round">Mixture check</text>
+<text x="752" y="769" font-size="15" font-weight="400" text-anchor="middle" fill="#a5afba" stroke="#161b22" stroke-width="5" paint-order="stroke" stroke-linejoin="round">genotype_qc.py</text>
+<text x="895" y="750" font-size="17" font-weight="700" text-anchor="middle" fill="#f0f3f6" stroke="#161b22" stroke-width="5" paint-order="stroke" stroke-linejoin="round">Sample QC</text>
+<text x="895" y="769" font-size="15" font-weight="400" text-anchor="middle" fill="#a5afba" stroke="#161b22" stroke-width="5" paint-order="stroke" stroke-linejoin="round">vcf_sample_qc.py</text>
+<text x="895" y="658.0" font-size="13" font-weight="700" text-anchor="middle" fill="#f0f3f6">popmap</text>
 <text x="1050" y="750" font-size="17" font-weight="700" text-anchor="middle" fill="#f0f3f6" stroke="#161b22" stroke-width="5" paint-order="stroke" stroke-linejoin="round">Final filter + thin</text>
 <text x="1050" y="769" font-size="15" font-weight="400" text-anchor="middle" fill="#a5afba" stroke="#161b22" stroke-width="5" paint-order="stroke" stroke-linejoin="round">bcftools</text>
 <text x="1205" y="750" font-size="17" font-weight="700" text-anchor="middle" fill="#f0f3f6" stroke="#161b22" stroke-width="5" paint-order="stroke" stroke-linejoin="round">VCF stats</text>
@@ -335,12 +335,13 @@
 <text x="895" y="1634" font-size="15" font-weight="400" text-anchor="middle" fill="#a5afba" stroke="#161b22" stroke-width="5" paint-order="stroke" stroke-linejoin="round">temporal_signal.py</text>
 <text x="895" y="1533.0" font-size="13" font-weight="700" text-anchor="middle" fill="#f0f3f6">json</text>
 <text x="84" y="1704" font-size="15" font-weight="400" text-anchor="start" fill="#a5afba">--demography diyabc</text>
+<text x="372" y="1702" font-size="15" font-weight="400" text-anchor="start" fill="#a5afba">order of branching and number of arrivals; with --diyabc_test_origin, also the origin</text>
 <text x="330" y="1761" font-size="17" font-weight="700" text-anchor="middle" fill="#f0f3f6" stroke="#161b22" stroke-width="5" paint-order="stroke" stroke-linejoin="round">Write histories</text>
 <text x="330" y="1780" font-size="15" font-weight="400" text-anchor="middle" fill="#a5afba" stroke="#161b22" stroke-width="5" paint-order="stroke" stroke-linejoin="round">diyabc_prepare.py</text>
 <text x="330" y="1679.0" font-size="13" font-weight="700" text-anchor="middle" fill="#f0f3f6">txt</text>
 <text x="560" y="1761" font-size="17" font-weight="700" text-anchor="middle" fill="#f0f3f6" stroke="#161b22" stroke-width="5" paint-order="stroke" stroke-linejoin="round">Simulate each history</text>
 <text x="560" y="1780" font-size="15" font-weight="400" text-anchor="middle" fill="#a5afba" stroke="#161b22" stroke-width="5" paint-order="stroke" stroke-linejoin="round">DIYABC</text>
-<text x="790" y="1761" font-size="17" font-weight="700" text-anchor="middle" fill="#f0f3f6" stroke="#161b22" stroke-width="5" paint-order="stroke" stroke-linejoin="round">Vote on the order</text>
+<text x="790" y="1761" font-size="17" font-weight="700" text-anchor="middle" fill="#f0f3f6" stroke="#161b22" stroke-width="5" paint-order="stroke" stroke-linejoin="round">Vote on the claims</text>
 <text x="790" y="1780" font-size="15" font-weight="400" text-anchor="middle" fill="#a5afba" stroke="#161b22" stroke-width="5" paint-order="stroke" stroke-linejoin="round">abcranger (random forest)</text>
 <text x="1040" y="1761" font-size="17" font-weight="700" text-anchor="middle" fill="#f0f3f6" stroke="#161b22" stroke-width="5" paint-order="stroke" stroke-linejoin="round">Fit check + verdict</text>
 <text x="1040" y="1780" font-size="15" font-weight="400" text-anchor="middle" fill="#a5afba" stroke="#161b22" stroke-width="5" paint-order="stroke" stroke-linejoin="round">diyabc_summary.py</text>

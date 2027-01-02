@@ -109,8 +109,8 @@ def draw(theme):
     m.station(245,824,["Align outgroup"],["minimap2, samtools"],opt=True)
     m.station(422,V,["Ancestral alleles"],["bcftools"],V+10,opt=True)
     m.station(588,V,["Site + genotype filter"],["bcftools"],V+10)
-    m.station(752,V,["Sample QC"],["vcf_sample_qc.py"],V+10); m.out(752,V,"popmap")
-    m.station(895,V,["Mixture check"],["genotype_qc.py"],V+10)
+    m.station(752,V,["Mixture check"],["genotype_qc.py"],V+10)
+    m.station(895,V,["Sample QC"],["vcf_sample_qc.py"],V+10); m.out(895,V,"popmap")
     m.station(1050,V,["Final filter + thin"],["bcftools"],V+10)
     m.station(1205,V,["VCF stats"],["bcftools stats"],V+10,mqc=True)
     m.station(1345,V,["Callable sites"],["callable_sites.py"],dy=10); m.out(1345,V,"json")
@@ -167,9 +167,10 @@ def draw(theme):
 
     B = 1726
     m.text(84, B-22, "--demography diyabc", 15, "sub", "start")
+    m.text(372, B-24, "order of branching and number of arrivals; with --diyabc_test_origin, also the origin", 15, "sub", "start")
     m.station(330,B,["Write histories"],["diyabc_prepare.py"],opt=True); m.out(330,B,"txt")
     m.station(560,B,["Simulate each history"],["DIYABC"],opt=True)
-    m.station(790,B,["Vote on the order"],["abcranger (random forest)"],opt=True)
+    m.station(790,B,["Vote on the claims"],["abcranger (random forest)"],opt=True)
     m.station(1040,B,["Fit check + verdict"],["diyabc_summary.py"],opt=True); m.out(1040,B,"tsv")
 
     # ---------------------------------------------------------------- 4. report
