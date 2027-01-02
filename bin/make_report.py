@@ -582,7 +582,7 @@ def place_demes(run, coords, origin):
 
 
 # --------------------------------------------------------------------------- #
-def fig_psi_surface(grid, boots, coords, origin, div_origin, outdir):
+def fig_psi_surface(grid, boots, coords, origin, div_origin, outdir, located=True):
     if not grid:
         return None
     la = np.array([float(r["latitude"]) for r in grid])
@@ -602,7 +602,7 @@ def fig_psi_surface(grid, boots, coords, origin, div_origin, outdir):
                    label="bootstrap origins", **kw)
     draw_pops(ax, coords, kw)
     ax.scatter([px(origin[1])], [origin[0]], marker="*", s=260, c=ACCENT, edgecolors="white", zorder=6,
-               label="ψ / TDOA origin", **kw)
+               label="ψ / TDOA origin" if located else "ψ / TDOA best point (edge of the search)", **kw)
     if div_origin:
         ax.scatter([px(div_origin[1])], [div_origin[0]], marker="D", s=70, c="#2563eb", edgecolors="white",
                    zorder=6, label="diversity-cline origin", **kw)
@@ -1168,7 +1168,7 @@ def fig_cline(div_rows, coords, origin, outdir, label, stat="He_snp_mean"):
         ax.annotate(rr["population"], (di, hi), xytext=(4, 3), textcoords="offset points", fontsize=7)
     xs = np.linspace(0, d.max() * 1.05, 50)
     ax.plot(xs, a + b * xs, color=ACCENT, lw=1.5)
-    ax.set_xlabel(f"Distance from {label} origin (km)")
+    ax.set_xlabel(f"Distance from the {label} (km)")
     ax.set_ylabel(CLINE_LABEL.get(stat, stat))
     ax.set_title(f"Serial-founder cline  r = {r:.2f}, R² = {r*r:.2f}", fontsize=10)
     style(ax)
@@ -2102,6 +2102,13 @@ def origin_ci_cells(ci, on_edge):
     return ci.get("lat"), ci.get("lon")
 
 
+def cline_is_weak(uncertainty):
+    """The diversity cline does not place the origin: no better than chance, or it moves with the data or the populations."""
+    cu = uncertainty or {}
+    return ((cu.get("permutation_p") or 0) > 0.05 or cu.get("bootstrap_support_nearest", 1) < 0.7
+            or any(x["shift_km"] > 2000 for x in cu.get("leave_one_out") or []))
+
+
 def nearest_pop(pt, coords):
     return min(coords, key=lambda p: haversine(pt[0], pt[1], *coords[p]))
 
@@ -2244,11 +2251,12 @@ def build_html(ctx, outdir):
         + f"</tr></thead><tbody>{rank_rows}</tbody></table></div>")
     used = " + ".join((["GADMA topology comparison"] if ctx["rank_rows"] else [])
                       + (["DIYABC Random Forest"] if ctx.get("diyabc_html") else [])
-                      + (["ψ/TDOA"] if ctx["mapdata"]["psi_origin"] else [])
-                      + (["diversity cline"] if ctx["mapdata"]["div_origin"] else []))
+                      + (["ψ/TDOA"] if any(r["evidence"] == "ψ / TDOA" for r in ctx["origin_rows"]) else [])
+                      + (["diversity cline"] if any(r["evidence"] == "diversity cline" for r in ctx["origin_rows"]) else []))
     map_html = "" if not ctx["mapdata"]["pops"] else """<h2>Interactive map</h2>
 <div id="map"></div>
-<p class="sub">Shaded cells: ψ/TDOA fit (darker = better). ★ ψ origin, ◆ diversity-cline origin, small dots: bootstrap origins.
+<p class="sub">Shaded cells: ψ/TDOA fit (darker = better). ★ ψ origin, ◆ diversity-cline origin, small dots: bootstrap origins;
+an origin is marked only if the data place it (see the origin estimates below).
 Arrows: splits of the best GADMA topology per population set (ancestral demes placed at the origin estimate or the centroid of their descendants — a visual aid, not an inferred location).</p>"""
     origin_html = "" if not ctx["origin_rows"] else (
         '<h2>Origin estimates</h2><div class="card scroll"><table><thead><tr>'
@@ -2417,11 +2425,20 @@ def main():
     spec_pts = read_tsv(a.psi_prefix + "_specimen_points.tsv") if a.psi_prefix else []
     div_o = (div_sum["origin"]["latitude"], div_sum["origin"]["longitude"]) if div_sum and "origin" in div_sum else None
     origin = psi_o or div_o
+    # a best-fitting point is a location only inside the search grid (and, for the cline, if it beats chance); otherwise it
+    # must not read as an answer: no "nearest population", no marker on the map
+    psi_edge = bool(psi_o and psi_sum["origin"].get("on_grid_edge"))
+    div_edge = bool(div_o and div_sum["origin"].get("on_grid_edge"))
+    div_weak = bool(div_o and cline_is_weak(div_sum.get("origin_uncertainty")))
+    psi_loc = None if psi_edge else psi_o
+    div_loc = None if div_edge or div_weak else div_o
+    no_place = "none (not a location)"
 
     figs = []
     if psi_o:
-        figs.append((f"ψ/TDOA origin surface over {', '.join(coords_o)} with bootstrap replicates",
-                     fig_psi_surface(psi_grid, psi_boot, coords_o, psi_o, div_o, a.outdir)))
+        figs.append((f"ψ/TDOA origin surface over {', '.join(coords_o)} with bootstrap replicates"
+                     + ("" if psi_loc else ". The best point lies on the edge of the search: a direction, not a location"),
+                     fig_psi_surface(psi_grid, psi_boot, coords_o, psi_o, div_loc, a.outdir, located=bool(psi_loc))))
     if psi_pairs:
         figs.append(("Pairwise ψ matrix — all populations (direction of spread; independent of geography)",
                      fig_psi_heatmap(psi_pairs, a.outdir)))
@@ -2431,9 +2448,11 @@ def main():
     if div_rows:
         figs.append(("Diversity and Tajima's D by population", fig_div_stats(div_rows, a.outdir)))
     if div_rows and origin:
-        figs.append(("Diversity versus distance from the inferred origin",
+        figs.append(("Diversity versus distance from the " + ("inferred origin" if (psi_loc if psi_o else div_loc) else
+                     "best-fitting point, which is not a supported location (see the caveats)"),
                      fig_cline([r for r in div_rows if r["population"] in coords_o], coords, origin, a.outdir,
-                               "ψ" if psi_o else "diversity-cline",
+                               ("ψ" if psi_o else "diversity-cline") + (" origin" if (psi_loc if psi_o else div_loc) else
+                                                                        " best-fitting point"),
                                (div_sum or {}).get("cline_statistic", "He_snp_mean"))))
     if rank_rows:
         figs.append(("GADMA topology support", fig_topologies(rank_rows, a.outdir)))
@@ -2452,7 +2471,7 @@ def main():
     if intro and intro.get("fig"):
         figs.append(("Sample tree for counting introductions (neighbour joining on allele-sharing distance, rooted "
                      "on the outgroup; node labels: % of block-bootstrap trees)", intro["fig"]))
-    for sid, p in (fig_spread(best, coords, origin, a.outdir, div_rows, set(coords_o)) if coords else {}).items():
+    for sid, p in (fig_spread(best, coords, psi_loc or div_loc, a.outdir, div_rows, set(coords_o)) if coords else {}).items():
         figs.append((f"Inferred spread — {sid}", p))
     for sid, run in best.items():
         for suffix, title in ((".marginal_fit.png", "observed vs model SFS per population"),
@@ -2508,13 +2527,16 @@ def main():
         sp = psi_sum.get("specimen")
         if sp:
             so = sp["origin"]
-            verdict.append(f"Per-specimen ψ/TDOA ({sp['n_specimens']} specimens) places the origin at "
+            verdict.append(f"Per-specimen ψ/TDOA ({sp['n_specimens']} specimens) "
+                           + ("does not place the origin: its best point is " if so.get("on_grid_edge") else "places the origin at ") +
                            f"{so['latitude']:.2f}, {so['longitude']:.2f}; specimens nearest it: "
                            f"{', '.join(sp['closest_to_origin'])}."
-                           + (" (optimum on the grid edge — a direction, not a location.)" if so.get("on_grid_edge") else ""), kind="answer")
+                           + (" The point is on the edge of the search grid: a direction, not a location." if so.get("on_grid_edge")
+                              else ""), kind="caveat" if so.get("on_grid_edge") else "answer")
             origin_rows.append({"evidence": "ψ / TDOA per specimen", "latitude": round(so["latitude"], 3),
                                 "longitude": round(so["longitude"], 3),
-                                "nearest_population": nearest_pop((so["latitude"], so["longitude"]), coords_o),
+                                "nearest_population": no_place if so.get("on_grid_edge") else
+                                nearest_pop((so["latitude"], so["longitude"]), coords_o),
                                 "95% CI lat": origin_ci_cells(sp.get("bootstrap_origin_95ci") or {}, so.get("on_grid_edge"))[0],
                                 "95% CI lon": origin_ci_cells(sp.get("bootstrap_origin_95ci") or {}, so.get("on_grid_edge"))[1],
                                 "fit": f"SSR={so['ssr']:.3g}"})
@@ -2523,45 +2545,54 @@ def main():
         po = psi_sum["origin"]
         ci_lat, ci_lon = origin_ci_cells(ci, po.get("on_grid_edge"))
         origin_rows.append({"evidence": "ψ / TDOA", "latitude": round(psi_o[0], 3), "longitude": round(psi_o[1], 3),
-                            "nearest_population": nearest_pop(psi_o, coords_o),
+                            "nearest_population": nearest_pop(psi_o, coords_o) if psi_loc else no_place,
                             "95% CI lat": ci_lat, "95% CI lon": ci_lon,
                             "fit": f"SSR={po['ssr']:.3g}", "reading": "direction only" if po.get("on_grid_edge")
                             else "location", "grid_margin_deg": po.get("grid_margin_used", "")})
         if po.get("on_grid_edge"):
-            verdict.append("WARNING: the ψ/TDOA optimum lies on the edge of the search grid"
+            verdict.append(f"ψ/TDOA over {', '.join(coords_o)} does not place the origin: its best point "
+                           f"({psi_o[0]:.2f}, {psi_o[1]:.2f}) lies on the edge of the search grid"
                            + (f" even after widening it {po['grid_widenings']} time(s) to a {po['grid_margin_used']:g}° "
                               "margin" if po.get("grid_widenings") else "")
                            + ". The origin is only constrained to one side (typical when populations are sampled "
                            "along a line, or the origin is outside the sampled range), so the point is a direction, "
-                           "not a location, and its bootstrap interval is not reported."
+                           "not a location: no nearest population or bootstrap interval is given."
                            + ("" if po.get("grid_widenings") else " Raise --grid_margin_max to search further."),
                            kind="caveat")
         elif po.get("grid_widenings"):
             verdict.append(f"The ψ/TDOA optimum lay on the edge of the first search grid; widening the margin to "
                            f"{po['grid_margin_used']:g}° brought it inside.", kind="note")
-        verdict.append(f"ψ/TDOA over {', '.join(coords_o)} places the origin of spread at "
-                       f"{psi_o[0]:.2f}, {psi_o[1]:.2f} (nearest: {nearest_pop(psi_o, coords_o)}).", kind="answer")
+        if psi_loc:
+            verdict.append(f"ψ/TDOA over {', '.join(coords_o)} places the origin of spread at "
+                           f"{psi_o[0]:.2f}, {psi_o[1]:.2f} (nearest: {nearest_pop(psi_o, coords_o)}).", kind="answer")
     if div_o:
         o = div_sum["origin"]
-        if o.get("on_grid_edge"):
-            verdict.append("WARNING: the diversity-cline optimum lies on the edge of the search grid"
-                           + (f" even after widening it to a {o['grid_margin_used']:g}° margin"
-                              if o.get("grid_widenings") else "")
-                           + ", so it constrains only the direction of the origin (common with linear sampling).",
-                           kind="caveat")
         dci = ((div_sum.get("origin_uncertainty") or {}).get("bootstrap_origin_95ci")) or {}
         d_lat, d_lon = origin_ci_cells(dci, o.get("on_grid_edge"))
         origin_rows.append({"evidence": "diversity cline", "latitude": round(div_o[0], 3), "longitude": round(div_o[1], 3),
-                            "nearest_population": nearest_pop(div_o, coords_o), "95% CI lat": d_lat, "95% CI lon": d_lon,
-                            "fit": f"r={o['r']:.2f}, R²={o['r2']:.2f}", "reading": "direction only"
-                            if o.get("on_grid_edge") else "location", "grid_margin_deg": o.get("grid_margin_used", "")})
+                            "nearest_population": nearest_pop(div_o, coords_o) if div_loc else no_place,
+                            "95% CI lat": d_lat, "95% CI lon": d_lon,
+                            "fit": f"r={o['r']:.2f}, R²={o['r2']:.2f}", "reading": "direction only" if div_edge
+                            else "not supported" if div_weak else "location", "grid_margin_deg": o.get("grid_margin_used", "")})
         stat_txt = ((" (diversity measured as π per callable bp, which counts invariant sites"
                      + ("; refined populations divided by their original region's callable bp"
                         if div_sum.get("cline_statistic_note") else "") + ")")
                     if div_sum.get("cline_statistic") == "pi_per_callable_bp" else "")
-        verdict.append(f"Diversity declines with distance from {div_o[0]:.2f}, {div_o[1]:.2f} "
-                       f"(r = {o['r']:.2f}){stat_txt}; {'consistent with' if o['r'] < -0.5 else 'only weak support for'} "
-                       f"a serial-founder expansion.", kind="answer")
+        if div_loc:
+            verdict.append(f"Diversity declines with distance from {div_o[0]:.2f}, {div_o[1]:.2f} "
+                           f"(r = {o['r']:.2f}){stat_txt}; {'consistent with' if o['r'] < -0.5 else 'only weak support for'} "
+                           f"a serial-founder expansion.", kind="answer")
+        else:
+            why = []
+            if div_edge:
+                why.append("that point lies on the edge of the search grid"
+                           + (f", even after widening it to a {o['grid_margin_used']:g}° margin" if o.get("grid_widenings") else "")
+                           + ", so at most it gives a direction (common with linear sampling)")
+            if div_weak:
+                why.append("the checks below do not support it")
+            verdict.append(f"The diversity cline does not place the origin: diversity declines best with distance from "
+                           f"{div_o[0]:.2f}, {div_o[1]:.2f} (r = {o['r']:.2f}){stat_txt}, but " + " and ".join(why) + ".",
+                           kind="caveat")
         cu = (div_sum or {}).get("origin_uncertainty") or {}
         if cu:
             parts = []
@@ -2578,24 +2609,16 @@ def main():
                 worst = max(loo, key=lambda x: x["shift_km"])
                 parts.append(f"leaving one population out moves it by up to {worst['shift_km']:,.0f} km "
                              f"(without {worst['left_out']}; then nearest {worst['nearest_population']})")
-            weak = (cu.get("permutation_p") or 0) > 0.05 or (cu.get("bootstrap_support_nearest", 1) < 0.7) or \
-                any(x["shift_km"] > 2000 for x in loo)
             verdict.append("Diversity-cline origin: " + "; ".join(parts) + "."
                            + (" The cline does not place the origin robustly: with few populations a strong r is easy "
-                              "to find somewhere on the grid, so treat this origin as weak evidence." if weak else ""),
-                           kind="caveat" if weak else "answer")
-        if psi_o:
-            d_km = haversine(*psi_o, *div_o)
-            both_edge = (psi_sum.get("origin") or {}).get("on_grid_edge") and o.get("on_grid_edge")
-            if both_edge and d_km < 1:
-                verdict.append("The two origin estimates fall on the same grid-edge point: that is where both "
-                               "searches stop, not independent agreement on a location.", kind="caveat")
-            else:
-                verdict.append(f"The two origin estimates are {d_km:.0f} km apart.", kind="answer")
+                              "to find somewhere on the grid, so treat this origin as weak evidence." if div_weak else ""),
+                           kind="answer" if div_loc else "caveat")
+        if psi_loc and div_loc:
+            verdict.append(f"The two origin estimates are {haversine(*psi_o, *div_o):.0f} km apart.", kind="answer")
     origin_nearest = {}
-    if psi_o:
+    if psi_loc:
         origin_nearest["ψ/TDOA"] = nearest_pop(psi_o, coords_o)
-    if div_o:
+    if div_loc:
         origin_nearest["diversity cline"] = nearest_pop(div_o, coords_o)
     gq = qc.get("genotype") if qc else None
     mixq = load_json(glob.glob(os.path.join(a.qc_dir, "**", "mixture_qc_summary.json"), recursive=True)[0]) \
@@ -2697,8 +2720,8 @@ def main():
                            + ") — topology conclusions depend on model choice.", kind="caveat")
         elif len(topo_by_model) > 1:
             verdict.append(f"{sid}: the same topology is preferred under every model fitted — robust to model choice.", kind="answer")
-        if origin is not None and all(p in coords_o for p in run["population_order"]):
-            near = nearest_pop(origin, {p: coords[p] for p in run["population_order"] if p in coords})
+        if (psi_loc or div_loc) and all(p in coords_o for p in run["population_order"]):
+            near = nearest_pop(psi_loc or div_loc, {p: coords[p] for p in run["population_order"] if p in coords})
             agree = near == run["ancestral_lineage"]
             verdict.append(f"{sid}: of the modelled populations, the one closest to the geographic origin is {near} — "
                            + ("the same as GADMA's first-diverging lineage." if agree else
@@ -2912,7 +2935,7 @@ def main():
     arrows = []
     palette = ["#0f766e", "#7c3aed", "#b45309", "#be185d"]
     for k, (sid, run) in enumerate(best.items()):
-        use_o = origin if all(p in coords_o for p in run["population_order"]) else None
+        use_o = (psi_loc or div_loc) if all(p in coords_o for p in run["population_order"]) else None
         loc = place_demes(run, coords, use_o)
         for s in run.get("splits", []):
             for an in s["ancestors"]:
@@ -2933,8 +2956,8 @@ def main():
         ar["from"], ar["to"] = pt(ar["from"]), pt(ar["to"])
     grid = [[g[0], lc(g[1]), g[2]] for g in grid]
     mapdata = {"pops": [{"name": p, "lat": c[0], "lon": lc(c[1]), "he": he.get(p, "NA"), "r": rad(p)} for p, c in coords.items()],
-               "psi_origin": pt(psi_o), "div_origin": pt(div_o),
-               "boots": [[float(b["latitude"]), lc(float(b["longitude"]))] for b in psi_boot],
+               "psi_origin": pt(psi_loc), "div_origin": pt(div_loc),
+               "boots": [[float(b["latitude"]), lc(float(b["longitude"]))] for b in psi_boot] if psi_loc else [],
                "grid": grid, "grid_step": step, "arrows": arrows}
     dcols = [("population", "population"), ("n_samples", "samples"), ("proj_n", "chromosomes (projected)"),
              ("He_snp_mean", "He"), ("pi_per_snp", "π / SNP"), ("thetaW_per_snp", "θW / SNP"),

@@ -557,3 +557,9 @@ Found on a cluster run and by a new test that looks in every image for the tools
 - **DIYABC's simulator did not compile under Singularity** (no `tar`), and gzipped reads could not be mapped (no `gzip`).
 - **Temporary files under Singularity** went to the compute node's `/tmp` after all: the folder set up for them was not mounted into the container.
 - **Tests:** `tests/image_tools.py` and a workflow that runs DIYABC, the reads route and the route from per-sample calls with the real Singularity images.
+
+**Mixed samples and failed origin searches**
+
+- **A mixed sample no longer costs the samples it resembles.** DNA of two individuals looks related to both, and its false heterozygotes make it look related to others too. With `--remove_relatives`, good samples were removed as its "relatives", and `--exclude_mixed` then removed the mixed one as well. The mixture check now comes first: with `--exclude_mixed` the sample leaves before clones and relatives are looked for, and without it its likeness to others is not counted as relatedness. Runs with both options can keep more samples than before.
+- **The mixture check leaves out samples that the missingness filter removes**, as before, though it now runs ahead of that filter.
+- **An origin search that found no location is no longer among the report's answers.** A best point on the edge of the search grid, or a diversity cline that does no better than chance, was given as "places the origin at …" with a nearest population, and its warning stood elsewhere. It is now a caveat that says what the point is, `origin_estimates.tsv` has `none (not a location)` as its nearest population, and the maps do not mark it. The order of the populations by ψ stays an answer.

@@ -149,6 +149,11 @@ def main():
     ap.add_argument("--ab-max-excess", type=float, default=0.05,
                     help="minimum excess share of lopsided hets for a flag (with the per-bp outlier test)")
     ap.add_argument("--min-hets", type=int, default=30)
+    ap.add_argument("--max-sample-missing", type=float, default=None,
+                    help="samples with more missing genotypes than this are neither flagged as mixed nor part of the cohort "
+                         "the others are compared with (the sample QC removes them)")
+    ap.add_argument("--max-sample-missing-old", type=float, default=None,
+                    help="the same for specimens collected before --old-year (default: --max-sample-missing)")
     ap.add_argument("--haploid", default=None,
                     help="haploid sample names, one per line, if the VCF still codes them as diploid (--skip_qc)")
     ap.add_argument("--permutations", type=int, default=999)
@@ -308,8 +313,12 @@ def main():
                 r["flags"] = "mixed_or_contaminated"
                 mixed.append(r)
     elif ab_ok:
+        def enough_data(r):
+            old = r["year"] is not None and r["year"] < a.old_year
+            cap = a.max_sample_missing_old if old and a.max_sample_missing_old is not None else a.max_sample_missing
+            return cap is None or (r["missing_frac"] is not None and r["missing_frac"] <= cap)
         cand = [r for r in rows if r["population"] != a.outgroup and r["hets_for_balance"] >= a.min_hets
-                and r["lopsided_excess_per_mb"] is not None]
+                and r["lopsided_excess_per_mb"] is not None and enough_data(r)]
         vals = sorted(r["lopsided_excess_per_mb"] for r in cand)
         if len(vals) >= 5:
             med = vals[len(vals) // 2] if len(vals) % 2 else (vals[len(vals) // 2 - 1] + vals[len(vals) // 2]) / 2

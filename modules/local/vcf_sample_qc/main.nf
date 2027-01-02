@@ -10,6 +10,7 @@ process VCF_SAMPLE_QC {
     path stats
     path popmap
     path sample_years   // [] if not provided
+    path mixture        // mixture_qc_summary.json (MIXTURE_QC) or []: samples flagged as mixed or contaminated
 
     output:
     tuple val(meta), path("qc/keep_samples.txt"), emit: keep
@@ -29,6 +30,7 @@ process VCF_SAMPLE_QC {
         --ploidy ${params.ploidy} \\
         --max-sample-missing ${params.max_sample_missing} \\
         ${clone} --relatedness-threshold ${params.relatedness_threshold} ${params.remove_relatives ? '--remove-relatives' : ''} \\
+        ${mixture ? "--mixture ${mixture}" : ''} ${mixture && params.exclude_mixed ? '--exclude-mixed' : ''} \\
         --max-sites ${params.qc_max_sites} \\
         --min-samples-per-pop ${params.min_samples_per_pop} \\
         --seed ${params.seed} \\
