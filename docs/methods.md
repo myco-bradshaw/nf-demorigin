@@ -316,7 +316,7 @@ With `--demography diyabc` the question is not "which model fits best" but "whic
 | 50–70% | 18% | 73% |
 | under 50% | 12% | 52% |
 
-A wrong claim was ruled out in 75% of cases, the true one in 1%. Another simulator (msprime) then made 28 data sets in which the regions left a chain of four unsampled places, one after the other and well apart in time, after an arrival from an unsampled relative of the source; in 8 of them the regions also exchanged migrants. The region that left first won all 28, with 79–100% of the votes.
+*More than one arrival* was recognised in 97% of cases, and with two regions one arrival and several were told apart in 99% (9,000 data sets). A wrong claim was ruled out in 75% of cases, the true one in 1%. Another simulator (msprime) then made 28 data sets in which the regions left a chain of four unsampled places, one after the other and well apart in time, after an arrival from an unsampled relative of the source; in 8 of them the regions also exchanged migrants. The region that left first won all 28, with 79–100% of the votes.
 
 **Tested: origin.** The three origins leave more similar data. On 9,000 simulated data sets the right one won in 57% (a guess: 33%). Winners with 70% of the votes or more were right in 81% of cases, but only 11% of data sets got there. So the report never calls an origin more than favoured. On the 28 data sets above, whose source had been near the sampled one, *near the source* won 21 and *elsewhere* 7, mostly with under 70% of the votes; none went to the regions. Adding an outgroup to the simulations did not help.
 
